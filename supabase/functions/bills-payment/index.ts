@@ -548,36 +548,19 @@ Deno.serve(async (req: Request) => {
                     // CRITICAL: Data plans have vendor-specific IDs! 
                     // Never fallback to an arbitrary vendor because plan IDs differ across providers!
                     const preferredVendor = (planVendor || (data && data.vendor) || vtuVendor || '').toLowerCase().trim();
-                    if (preferredVendor) {
+                    if (preferredVendor && preferredVendor !== 'clubkonnect') {
                         vendorOrder = [preferredVendor.split(',')[0].trim()];
                     } else if (bilalToken) {
-                        vendorOrder = ['bilalsadasub'];
+                        vendorOrder = ['bilalsadasub', 'bigi'];
                     } else if (bigiToken && bigiPin) {
-                        vendorOrder = ['bigi'];
+                        vendorOrder = ['bigi', 'bilalsadasub'];
                     } else {
-                        vendorOrder = ['clubkonnect'];
+                        vendorOrder = ['bilalsadasub', 'bigi'];
                     }
                     console.log(`[Bills] Resolved Data Vendor: ${vendorOrder[0]} (PlanVendor: ${planVendor || 'none'}, ReqVendor: ${data?.vendor || 'none'})`);
                 } else {
-                    // Airtime can safely fallback because amounts are generic
-                    if (vtuVendor && vtuVendor.includes(',')) {
-                        vendorOrder = vtuVendor.split(',').map((v: string) => v.trim()).filter(Boolean);
-                    } else if (vtuVendor === 'bilalsadasub') {
-                        vendorOrder = ['bilalsadasub', 'bigi', 'clubkonnect'];
-                    } else if (vtuVendor === 'clubkonnect') {
-                        vendorOrder = ['clubkonnect', 'bilalsadasub', 'bigi'];
-                    } else if (vtuVendor === 'bigi') {
-                        vendorOrder = ['bigi', 'bilalsadasub', 'clubkonnect'];
-                    } else {
-                        // Smart default fallback order based on configured secrets
-                        if (bigiToken && bigiPin) {
-                            vendorOrder = ['bigi', 'bilalsadasub', 'clubkonnect'];
-                        } else if (bilalToken) {
-                            vendorOrder = ['bilalsadasub', 'bigi', 'clubkonnect'];
-                        } else {
-                            vendorOrder = ['clubkonnect', 'bilalsadasub', 'bigi'];
-                        }
-                    }
+                    // Airtime can safely fallback because amounts are generic (Bilal is primary, Bigi is backup)
+                    vendorOrder = ['bilalsadasub', 'bigi'];
                 }
 
                 let lastError: any = null;
@@ -645,7 +628,7 @@ Deno.serve(async (req: Request) => {
                     const primaryVendor = vendorOrder[0];
                     console.log(`[Bills] Primary Data Vendor "${primaryVendor}" failed (${lastError?.message}). Attempting automated cross-vendor fallback...`);
                     
-                    const otherVendors = ['bilalsadasub', 'bigi', 'clubkonnect'].filter(v => v !== primaryVendor);
+                    const otherVendors = ['bilalsadasub', 'bigi'].filter(v => v !== primaryVendor);
                     for (const fbVendor of otherVendors) {
                         try {
                             if (fbVendor === 'bilalsadasub' && !bilalToken) continue;

@@ -1553,23 +1553,8 @@ Deno.serve(async (req: Request) => {
                     return reply(invNet, 'DATA_SELECT_NETWORK', sessionData);
                 }
 
-                // Exact match with Mobile App: Query active VTU vendors from app_settings
-                let activeVendors: string[] = ['bilalsadasub', 'bigi', 'clubkonnect'];
-                try {
-                    const { data: vendorSetting } = await supabaseAdmin
-                        .from('app_settings')
-                        .select('value')
-                        .eq('key', 'vtu_vendor')
-                        .maybeSingle();
-                    if (vendorSetting?.value) {
-                        const v = typeof vendorSetting.value === 'object' ? vendorSetting.value.vendor || vendorSetting.value : vendorSetting.value;
-                        const vStr = String(v).toLowerCase().trim();
-                        const parsed = vStr.split(',').map((s: string) => s.trim()).filter(Boolean);
-                        if (parsed.length > 0) {
-                            activeVendors = parsed;
-                        }
-                    }
-                } catch (_) {}
+                // Only use operational, verified active VTU vendors (bilalsadasub & bigi)
+                const activeVendors: string[] = ['bilalsadasub', 'bigi'];
 
                 // Built-in catalog for Smile / Kirani / Alpha (100% identical to App data.tsx)
                 const smileFallback = [
@@ -1709,10 +1694,13 @@ Deno.serve(async (req: Request) => {
                         if (matches.length === 0) continue;
 
                         // Sort candidates:
-                        // 1. 30 Days first
-                        // 2. SME / CG first
-                        // 3. Lowest selling price
+                        // 1. Prioritize bilalsadasub (live verified 2s delivery)
+                        // 2. 30 Days first
+                        // 3. SME / CG first
+                        // 4. Lowest selling price
                         matches.sort((a: any, b: any) => {
+                            if (a.api_vendor === 'bilalsadasub' && b.api_vendor !== 'bilalsadasub') return -1;
+                            if (b.api_vendor === 'bilalsadasub' && a.api_vendor !== 'bilalsadasub') return 1;
                             if (a.is30Days && !b.is30Days) return -1;
                             if (!a.is30Days && b.is30Days) return 1;
                             const aSme = a.planType === 'SME' || a.planType === 'CG';
@@ -1778,7 +1766,7 @@ Deno.serve(async (req: Request) => {
                     name: p.name,
                     clean_name: cleanPlanName(p.name),
                     selling_price: p.selling_price,
-                    api_vendor: p.api_vendor || '',
+                    api_vendor: p.api_vendor || 'bilalsadasub',
                     network: chosenNetwork
                 }));
 
