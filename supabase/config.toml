@@ -58,3 +58,9 @@ entrypoint = "./functions/sumsub-token/index.ts"
 enabled = true
 verify_jwt = true
 entrypoint = "./functions/verify-crypto-deposit/index.ts"
+
+[functions.whatsapp-bot]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/whatsapp-bot/index.ts"
+

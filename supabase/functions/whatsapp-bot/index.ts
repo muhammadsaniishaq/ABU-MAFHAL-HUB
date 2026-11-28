@@ -31,6 +31,13 @@ function waitUntil(promise: Promise<any>) {
     }
 }
 
+// Helper: Safe fire-and-forget log insert that never throws
+function safeLogInsert(supabaseAdmin: any, payload: any) {
+    try {
+        Promise.resolve(supabaseAdmin.from('whatsapp_bot_logs').insert(payload)).then(() => {}, () => {});
+    } catch (_) {}
+}
+
 // Helper: Extract data volume in GB for accurate bundle sorting
 function parseVolumeInGB(name: string, volume?: string): number {
     const text = `${volume || ''} ${name || ''}`.toLowerCase();
@@ -926,7 +933,7 @@ Deno.serve(async (req: Request) => {
             }
 
             // Fire-and-forget background log with rich media payload
-            supabaseAdmin.from('whatsapp_bot_logs').insert({
+            safeLogInsert(supabaseAdmin, {
                 phone_number: senderPhone,
                 direction: 'incoming',
                 message_type: message.type || 'text',
@@ -940,7 +947,7 @@ Deno.serve(async (req: Request) => {
                     caption: mediaCaption,
                     body
                 }
-            }).catch(() => {});
+            });
 
             // Fetch or create session
             let { data: session } = await supabaseAdmin
@@ -1003,12 +1010,12 @@ Deno.serve(async (req: Request) => {
                 });
 
                 // Fire-and-forget non-blocking log
-                supabaseAdmin.from('whatsapp_bot_logs').insert({
+                safeLogInsert(supabaseAdmin, {
                     phone_number: senderPhone,
                     direction: 'outgoing',
                     message_type: 'text',
                     content: msg
-                }).catch(() => {});
+                });
 
                 return new Response(JSON.stringify({ status: "success", step: nextStep }), {
                     headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -1866,12 +1873,12 @@ Deno.serve(async (req: Request) => {
                                 : `✅ *Data Purchase Successful!* 🎉\n\n📦 Package: *${cleanName}*\n📶 Network: *${network.toUpperCase()}*\n📱 Recipient: *${recipientPhone}*\n💰 Amount: *₦${planPrice.toLocaleString()}*\n💳 New Balance: *₦${newBal.toLocaleString()}*\n\n_Thank you for choosing Abu Mafhal Sub!_\n\n(Type '0' or 'menu' for main menu)`;
                             
                             await sendWhatsAppMessage(senderPhone, successMsg, phoneNumberId, accessToken);
-                            await supabaseAdmin.from('whatsapp_bot_logs').insert({
+                            safeLogInsert(supabaseAdmin, {
                                 phone_number: senderPhone,
                                 direction: 'outgoing',
                                 message_type: 'text',
                                 content: successMsg
-                            }).catch(() => {});
+                            });
                         } else {
                             const errMsg = billsData.error || billsData.message || "Could not process request.";
                             const failMsg = userLang === 'ha'
@@ -1879,12 +1886,12 @@ Deno.serve(async (req: Request) => {
                                 : `❌ *Transaction Failed:*\n${errMsg}\n\n_(Your wallet was not debited)._\n\nType '0' for main menu.`;
                             
                             await sendWhatsAppMessage(senderPhone, failMsg, phoneNumberId, accessToken);
-                            await supabaseAdmin.from('whatsapp_bot_logs').insert({
+                            safeLogInsert(supabaseAdmin, {
                                 phone_number: senderPhone,
                                 direction: 'outgoing',
                                 message_type: 'text',
                                 content: failMsg
-                            }).catch(() => {});
+                            });
                         }
                     } catch (e: any) {
                         console.error("[WhatsApp Bot] Background data execution error:", e);
@@ -2036,12 +2043,12 @@ Deno.serve(async (req: Request) => {
                                 : `✅ *Airtime Purchase Successful!* 🎉\n\n📶 Network: *${network.toUpperCase()}*\n📱 Recipient: *${recipientPhone}*\n💰 Amount: *₦${amount.toLocaleString()}*\n💳 New Balance: *₦${newBal.toLocaleString()}*\n\n_Thank you for choosing Abu Mafhal Sub!_\n\n(Type '0' or 'menu' for main menu)`;
                             
                             await sendWhatsAppMessage(senderPhone, successMsg, phoneNumberId, accessToken);
-                            await supabaseAdmin.from('whatsapp_bot_logs').insert({
+                            safeLogInsert(supabaseAdmin, {
                                 phone_number: senderPhone,
                                 direction: 'outgoing',
                                 message_type: 'text',
                                 content: successMsg
-                            }).catch(() => {});
+                            });
                         } else {
                             const errMsg = billsData.error || billsData.message || "Failed to process airtime.";
                             const failMsg = userLang === 'ha'
@@ -2049,12 +2056,12 @@ Deno.serve(async (req: Request) => {
                                 : `❌ *Transaction Failed:*\n${errMsg}\n\n(Type '0' for main menu)`;
                             
                             await sendWhatsAppMessage(senderPhone, failMsg, phoneNumberId, accessToken);
-                            await supabaseAdmin.from('whatsapp_bot_logs').insert({
+                            safeLogInsert(supabaseAdmin, {
                                 phone_number: senderPhone,
                                 direction: 'outgoing',
                                 message_type: 'text',
                                 content: failMsg
-                            }).catch(() => {});
+                            });
                         }
                     } catch (e: any) {
                         console.error("[WhatsApp Bot] Background airtime error:", e);
@@ -2176,23 +2183,23 @@ Deno.serve(async (req: Request) => {
                                 ? `✅ *Exam PIN Ya Yi Nasara!* 🎉\n\n🎓 Jarabawa: *${exam.name}*\n🔑 PIN/Token: *${pinDetails}*\n📱 Lamba: *${phone}*\n\n_Mun gode da amfani da Abu Mafhal Sub!_\n\n(Tura '0' don komawa babban menu)`
                                 : `✅ *Exam PIN Purchase Successful!* 🎉\n\n🎓 Exam: *${exam.name}*\n🔑 PIN/Token: *${pinDetails}*\n📱 Recipient: *${phone}*\n\n_Thank you for choosing Abu Mafhal Sub!_\n\n(Type '0' for main menu)`;
                             await sendWhatsAppMessage(senderPhone, succ, phoneNumberId, accessToken);
-                            await supabaseAdmin.from('whatsapp_bot_logs').insert({
+                            safeLogInsert(supabaseAdmin, {
                                 phone_number: senderPhone,
                                 direction: 'outgoing',
                                 message_type: 'text',
                                 content: succ
-                            }).catch(() => {});
+                            });
                         } else {
                             const err = userLang === 'ha'
                                 ? `❌ *Transaction bai tafi ba:*\n${data.error || "An samu matsala"}\n\n(Tura '0' don komawa babban menu)`
                                 : `❌ *Transaction Failed:*\n${data.error || "An error occurred"}\n\n(Type '0' for main menu)`;
                             await sendWhatsAppMessage(senderPhone, err, phoneNumberId, accessToken);
-                            await supabaseAdmin.from('whatsapp_bot_logs').insert({
+                            safeLogInsert(supabaseAdmin, {
                                 phone_number: senderPhone,
                                 direction: 'outgoing',
                                 message_type: 'text',
                                 content: err
-                            }).catch(() => {});
+                            });
                         }
                     } catch (_) {
                         const netErr = userLang === 'ha'
@@ -2322,23 +2329,23 @@ Deno.serve(async (req: Request) => {
                                 ? `✅ *Katin Wuta Ya Yi Nasara!* 🎉\n\n⚡ Token: *${token}*\n🔢 Meter: *${sessionData.meter_no}*\n💰 Kuɗi: *₦${Number(sessionData.amount).toLocaleString()}*\n\n_Mun gode da amfani da Abu Mafhal Sub!_\n\n(Tura '0' don komawa babban menu)`
                                 : `✅ *Electricity Bill Successful!* 🎉\n\n⚡ Token: *${token}*\n🔢 Meter No: *${sessionData.meter_no}*\n💰 Amount: *₦${Number(sessionData.amount).toLocaleString()}*\n\n_Thank you for choosing Abu Mafhal Sub!_\n\n(Type '0' for main menu)`;
                             await sendWhatsAppMessage(senderPhone, succ, phoneNumberId, accessToken);
-                            await supabaseAdmin.from('whatsapp_bot_logs').insert({
+                            safeLogInsert(supabaseAdmin, {
                                 phone_number: senderPhone,
                                 direction: 'outgoing',
                                 message_type: 'text',
                                 content: succ
-                            }).catch(() => {});
+                            });
                         } else {
                             const fail = userLang === 'ha'
                                 ? `❌ *Ba a samu nasara ba:*\n${data.error || "An samu matsala"}\n\n(Tura '0' don komawa babban menu)`
                                 : `❌ *Payment Failed:*\n${data.error || "An error occurred"}\n\n(Type '0' for main menu)`;
                             await sendWhatsAppMessage(senderPhone, fail, phoneNumberId, accessToken);
-                            await supabaseAdmin.from('whatsapp_bot_logs').insert({
+                            safeLogInsert(supabaseAdmin, {
                                 phone_number: senderPhone,
                                 direction: 'outgoing',
                                 message_type: 'text',
                                 content: fail
-                            }).catch(() => {});
+                            });
                         }
                     } catch (_) {
                         const netErr = userLang === 'ha'
@@ -2502,23 +2509,23 @@ Deno.serve(async (req: Request) => {
                                 ? `✅ *Biyan Cable TV Ya Yi Nasara!* 🎉\n\n📺 TV: *${sessionData.provider.name}*\n📦 Package: *${pkg.name}*\n🔢 SmartCard: *${sessionData.smart_card}*\n💰 Kuɗi: *₦${Number(pkg.price).toLocaleString()}*\n\n_Mun gode da amfani da Abu Mafhal Sub!_\n\n(Tura '0' don komawa babban menu)`
                                 : `✅ *Cable TV Subscription Successful!* 🎉\n\n📺 TV: *${sessionData.provider.name}*\n📦 Package: *${pkg.name}*\n🔢 SmartCard: *${sessionData.smart_card}*\n💰 Amount: *₦${Number(pkg.price).toLocaleString()}*\n\n_Thank you for choosing Abu Mafhal Sub!_\n\n(Type '0' for main menu)`;
                             await sendWhatsAppMessage(senderPhone, succ, phoneNumberId, accessToken);
-                            await supabaseAdmin.from('whatsapp_bot_logs').insert({
+                            safeLogInsert(supabaseAdmin, {
                                 phone_number: senderPhone,
                                 direction: 'outgoing',
                                 message_type: 'text',
                                 content: succ
-                            }).catch(() => {});
+                            });
                         } else {
                             const fail = userLang === 'ha'
                                 ? `❌ *Ba a samu nasara ba:*\n${data.error || "An samu matsala"}\n\n(Tura '0' don komawa babban menu)`
                                 : `❌ *Subscription Failed:*\n${data.error || "An error occurred"}\n\n(Type '0' for main menu)`;
                             await sendWhatsAppMessage(senderPhone, fail, phoneNumberId, accessToken);
-                            await supabaseAdmin.from('whatsapp_bot_logs').insert({
+                            safeLogInsert(supabaseAdmin, {
                                 phone_number: senderPhone,
                                 direction: 'outgoing',
                                 message_type: 'text',
                                 content: fail
-                            }).catch(() => {});
+                            });
                         }
                     } catch (_) {
                         const netErr = userLang === 'ha'
