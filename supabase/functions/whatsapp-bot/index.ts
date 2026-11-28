@@ -154,22 +154,23 @@ async function getLiveCACPricing(supabaseAdmin: any): Promise<{ business_name: n
 // Helper: Calculate data plan selling price ensuring profit (riba) is included
 function getSafePlanSellingPrice(plan: any, networkMarkup: number = 0, markupType: string = 'fixed'): number {
     const cost = Number(plan.cost_price || plan.price || 0);
-    let sell = Number(plan.selling_price || 0);
+    const dbSelling = Number(plan.selling_price || 0);
 
-    // If selling price is missing or less than or equal to cost price, strictly add profit!
-    if (!sell || sell <= cost) {
-        if (markupType === 'percentage' && networkMarkup > 0) {
-            sell = Math.round(cost * (1 + networkMarkup / 100));
-        } else if (networkMarkup > 0) {
-            sell = cost + networkMarkup;
-        } else {
-            // Guarantee minimum profit margin so it is never sold at cost or a loss:
-            // 5% profit or minimum ₦30 profit
-            const minProfit = Math.max(30, Math.round(cost * 0.05));
-            sell = cost + minProfit;
-        }
+    let markupPrice = cost;
+    if (markupType === 'percentage' && networkMarkup > 0) {
+        markupPrice = Math.round(cost * (1 + networkMarkup / 100));
+    } else if (networkMarkup > 0) {
+        markupPrice = cost + networkMarkup;
     }
-    return Math.round(sell);
+
+    // Always ensure healthy profit (riba):
+    let finalPrice = Math.max(dbSelling, markupPrice);
+    const minSafeProfit = Math.max(30, Math.round(cost * 0.07));
+    if (finalPrice < cost + minSafeProfit) {
+        finalPrice = cost + minSafeProfit;
+    }
+
+    return Math.round(finalPrice);
 }
 
 interface VerifyPinResult {
@@ -1597,6 +1598,21 @@ Deno.serve(async (req: Request) => {
 
                 let activePlans: any[] = [];
 
+                // 1. Fetch admin network markup configuration from data_configs (matching official App)
+                let netMarkupVal = 0;
+                let netMarkupType = 'fixed';
+                try {
+                    const { data: netCfg } = await supabaseAdmin
+                        .from('data_configs')
+                        .select('markup_value, markup_type')
+                        .ilike('network', chosenNetwork)
+                        .maybeSingle();
+                    if (netCfg && netCfg.markup_value !== null) {
+                        netMarkupVal = Number(netCfg.markup_value) || 0;
+                        netMarkupType = netCfg.markup_type || 'fixed';
+                    }
+                } catch (_) {}
+
                 if (chosenNetwork === 'smile') {
                     const { data: dbSmile } = await supabaseAdmin
                         .from('data_plans')
@@ -1656,40 +1672,58 @@ Deno.serve(async (req: Request) => {
                         return !pid.includes('_DATA') && !pid.includes('_VITAL');
                     });
 
-                    // Parse, sort by 30-days/SME/CG first, then by volume (GB), matching App
+                    // Parse, categorize, and calculate safe selling price with guaranteed profit (riba)
                     const parsed = filtered.map((p: any) => {
                         const cName = cleanPlanName(p.name);
                         const gb = parseVolumeInGB(p.name, p.volume);
-                        const is30Days = cName.toLowerCase().includes('30') || cName.toLowerCase().includes('month') || (!cName.toLowerCase().includes('day') && !cName.toLowerCase().includes('hour'));
-                        const isSmeOrCg = cName.toLowerCase().includes('sme') || cName.toLowerCase().includes('cooperate') || cName.toLowerCase().includes('cg');
+                        const low = cName.toLowerCase();
+
+                        let planType = 'Direct';
+                        if (low.includes('sme')) planType = 'SME';
+                        else if (low.includes('cg') || low.includes('corporate') || low.includes('cooperate')) planType = 'CG';
+                        else if (low.includes('gifting') || low.includes('gift')) planType = 'Gifting';
+
+                        let duration = '30 Days';
+                        if (low.includes('1 day') || low.includes('daily')) duration = '1 Day';
+                        else if (low.includes('2 day') || low.includes('2-day')) duration = '2 Days';
+                        else if (low.includes('7 day') || low.includes('weekly')) duration = '7 Days';
+
+                        const safeSelling = getSafePlanSellingPrice(p, netMarkupVal, netMarkupType);
+
                         return {
                             ...p,
                             clean_name: cName,
                             gb: gb,
-                            is30Days,
-                            isSmeOrCg,
-                            selling_price: Number(p.selling_price || 0)
+                            planType,
+                            duration,
+                            cost: Number(p.cost_price || p.price || 0),
+                            selling_price: safeSelling
                         };
-                    }).sort((a: any, b: any) => {
-                        if (a.is30Days !== b.is30Days) return a.is30Days ? -1 : 1;
-                        if (a.isSmeOrCg !== b.isSmeOrCg) return a.isSmeOrCg ? -1 : 1;
+                    });
+
+                    // Sort: SME first, then 30 days first, then by volume (GB), then by selling price
+                    parsed.sort((a: any, b: any) => {
+                        if (a.planType === 'SME' && b.planType !== 'SME') return -1;
+                        if (b.planType === 'SME' && a.planType !== 'SME') return 1;
+                        if (a.duration === '30 Days' && b.duration !== '30 Days') return -1;
+                        if (b.duration === '30 Days' && a.duration !== '30 Days') return 1;
                         if (a.gb !== b.gb) return a.gb - b.gb;
                         return a.selling_price - b.selling_price;
                     });
 
-                    // Deduplicate plans having identical name and price
-                    const seenKey = new Set<string>();
-                    const cleanPlans: any[] = [];
+                    // Strict deduplication: Exactly ONE entry per bundle (GB + Type + Duration) to eliminate all duplicate/double plans
+                    const uniqueMap = new Map<string, any>();
                     for (const p of parsed) {
-                        const dedupeKey = `${p.clean_name.toLowerCase().replace(/\s+/g, '')}_${p.selling_price}`;
-                        if (!seenKey.has(dedupeKey)) {
-                            seenKey.add(dedupeKey);
-                            cleanPlans.push(p);
+                        if (p.gb < 0.2) continue; // Skip tiny 20MB/75MB social media bundles
+                        const roundedGb = Math.round(p.gb * 100) / 100;
+                        const key = `${roundedGb}_${p.planType}_${p.duration}`;
+                        if (!uniqueMap.has(key)) {
+                            uniqueMap.set(key, p);
                         }
                     }
 
-                    // Display up to 14 top curated plans
-                    activePlans = cleanPlans.slice(0, 14);
+                    // Display up to 12 top unique curated plans
+                    activePlans = Array.from(uniqueMap.values()).slice(0, 12);
                 }
 
                 if (activePlans.length === 0) {
@@ -1699,22 +1733,7 @@ Deno.serve(async (req: Request) => {
                     return reply(noPlans, 'IDLE', sessionData);
                 }
 
-                // Fetch admin network markup configuration to ensure profit (riba) is never omitted
-                let netMarkupVal = 0;
-                let netMarkupType = 'fixed';
-                try {
-                    const { data: netCfg } = await supabaseAdmin
-                        .from('data_network_configs')
-                        .select('markup_value, markup_type')
-                        .ilike('network', chosenNetwork)
-                        .maybeSingle();
-                    if (netCfg && netCfg.markup_value !== null) {
-                        netMarkupVal = Number(netCfg.markup_value) || 0;
-                        netMarkupType = netCfg.markup_type || 'fixed';
-                    }
-                } catch (_) {}
-
-                // Strictly ensure selling_price includes profit (riba)
+                // Strictly ensure all activePlans include markup and safe profit (riba)
                 activePlans = activePlans.map(p => ({
                     ...p,
                     selling_price: getSafePlanSellingPrice(p, netMarkupVal, netMarkupType)
