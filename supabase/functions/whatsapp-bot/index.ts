@@ -151,26 +151,27 @@ async function getLiveCACPricing(supabaseAdmin: any): Promise<{ business_name: n
     return result;
 }
 
-// Helper: Calculate data plan selling price ensuring profit (riba) is included
+// Helper: Calculate data plan selling price ensuring 100% alignment with App & guaranteed profit (riba)
 function getSafePlanSellingPrice(plan: any, networkMarkup: number = 0, markupType: string = 'fixed'): number {
     const cost = Number(plan.cost_price || plan.price || 0);
     const dbSelling = Number(plan.selling_price || 0);
+
+    // If the database already has selling_price set and it covers the cost, use it directly!
+    // This matches the Mobile App (services/api.ts and app/(app)/data.tsx) 100%!
+    if (dbSelling > cost) {
+        return Math.round(dbSelling);
+    }
 
     let markupPrice = cost;
     if (markupType === 'percentage' && networkMarkup > 0) {
         markupPrice = Math.round(cost * (1 + networkMarkup / 100));
     } else if (networkMarkup > 0) {
         markupPrice = cost + networkMarkup;
+    } else {
+        markupPrice = cost + Math.max(20, Math.round(cost * 0.05));
     }
 
-    // Always ensure healthy profit (riba):
-    let finalPrice = Math.max(dbSelling, markupPrice);
-    const minSafeProfit = Math.max(30, Math.round(cost * 0.07));
-    if (finalPrice < cost + minSafeProfit) {
-        finalPrice = cost + minSafeProfit;
-    }
-
-    return Math.round(finalPrice);
+    return Math.round(Math.max(dbSelling, markupPrice));
 }
 
 interface VerifyPinResult {
@@ -1666,13 +1667,13 @@ Deno.serve(async (req: Request) => {
                         dbPlans = fbPlans || [];
                     }
 
-                    // Exclude legacy hardcoded test/catalog plans
+                    // Exclude legacy hardcoded test/catalog plans exactly like services/api.ts
                     const filtered = (dbPlans || []).filter((p: any) => {
                         const pid = String(p.plan_id || '');
-                        return !pid.includes('_DATA') && !pid.includes('_VITAL');
+                        return !pid.includes('_SME') && !pid.includes('_DATA') && !pid.includes('_CG') && !pid.includes('_VITAL');
                     });
 
-                    // Parse, categorize, and calculate safe selling price with guaranteed profit (riba)
+                    // Parse, categorize, and calculate safe selling price matching App exactly
                     const parsed = filtered.map((p: any) => {
                         const cName = cleanPlanName(p.name);
                         const gb = parseVolumeInGB(p.name, p.volume);
@@ -1683,10 +1684,7 @@ Deno.serve(async (req: Request) => {
                         else if (low.includes('cg') || low.includes('corporate') || low.includes('cooperate')) planType = 'CG';
                         else if (low.includes('gifting') || low.includes('gift')) planType = 'Gifting';
 
-                        let duration = '30 Days';
-                        if (low.includes('1 day') || low.includes('daily')) duration = '1 Day';
-                        else if (low.includes('2 day') || low.includes('2-day')) duration = '2 Days';
-                        else if (low.includes('7 day') || low.includes('weekly')) duration = '7 Days';
+                        const is30Days = low.includes('30 day') || low.includes('30days') || low.includes('monthly') || (!low.includes('day') && !low.includes('daily') && !low.includes('night') && !low.includes('weekly') && !low.includes('weekend'));
 
                         const safeSelling = getSafePlanSellingPrice(p, netMarkupVal, netMarkupType);
 
@@ -1695,35 +1693,56 @@ Deno.serve(async (req: Request) => {
                             clean_name: cName,
                             gb: gb,
                             planType,
-                            duration,
+                            is30Days,
                             cost: Number(p.cost_price || p.price || 0),
                             selling_price: safeSelling
                         };
                     });
 
-                    // Sort: SME first, then 30 days first, then by volume (GB), then by selling price
-                    parsed.sort((a: any, b: any) => {
-                        if (a.planType === 'SME' && b.planType !== 'SME') return -1;
-                        if (b.planType === 'SME' && a.planType !== 'SME') return 1;
-                        if (a.duration === '30 Days' && b.duration !== '30 Days') return -1;
-                        if (b.duration === '30 Days' && a.duration !== '30 Days') return 1;
-                        if (a.gb !== b.gb) return a.gb - b.gb;
-                        return a.selling_price - b.selling_price;
-                    });
+                    // Curate single unique plan per distinct volume tier (eliminate double/duplicate plans!)
+                    const targetTiers = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 10, 15, 20];
+                    const curated: any[] = [];
+                    const usedPlanIds = new Set<string>();
 
-                    // Strict deduplication: Exactly ONE entry per bundle (GB + Type + Duration) to eliminate all duplicate/double plans
-                    const uniqueMap = new Map<string, any>();
-                    for (const p of parsed) {
-                        if (p.gb < 0.2) continue; // Skip tiny 20MB/75MB social media bundles
-                        const roundedGb = Math.round(p.gb * 100) / 100;
-                        const key = `${roundedGb}_${p.planType}_${p.duration}`;
-                        if (!uniqueMap.has(key)) {
-                            uniqueMap.set(key, p);
-                        }
+                    for (const targetGb of targetTiers) {
+                        const matches = parsed.filter((p: any) => Math.abs(p.gb - targetGb) < 0.08 && !usedPlanIds.has(String(p.plan_id)));
+                        if (matches.length === 0) continue;
+
+                        // Sort candidates:
+                        // 1. 30 Days first
+                        // 2. SME / CG first
+                        // 3. Lowest selling price
+                        matches.sort((a: any, b: any) => {
+                            if (a.is30Days && !b.is30Days) return -1;
+                            if (!a.is30Days && b.is30Days) return 1;
+                            const aSme = a.planType === 'SME' || a.planType === 'CG';
+                            const bSme = b.planType === 'SME' || b.planType === 'CG';
+                            if (aSme && !bSme) return -1;
+                            if (!aSme && bSme) return 1;
+                            return a.selling_price - b.selling_price;
+                        });
+
+                        const best = matches[0];
+                        curated.push(best);
+                        usedPlanIds.add(String(best.plan_id));
                     }
 
-                    // Display up to 12 top unique curated plans
-                    activePlans = Array.from(uniqueMap.values()).slice(0, 12);
+                    if (curated.length >= 3) {
+                        activePlans = curated.slice(0, 12);
+                    } else {
+                        // Fallback deduplication: group by volume to guarantee single entry per bundle
+                        const uniqueMap = new Map<number, any>();
+                        for (const p of parsed) {
+                            if (p.gb < 0.2) continue;
+                            const rGb = Math.round(p.gb * 10) / 10;
+                            if (!uniqueMap.has(rGb) || p.selling_price < uniqueMap.get(rGb).selling_price) {
+                                uniqueMap.set(rGb, p);
+                            }
+                        }
+                        activePlans = Array.from(uniqueMap.values())
+                            .sort((a, b) => a.gb - b.gb)
+                            .slice(0, 12);
+                    }
                 }
 
                 if (activePlans.length === 0) {
