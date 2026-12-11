@@ -485,28 +485,39 @@ export default function AdminPushNotificationsScreen() {
             stopAnyPlayingAudio();
             setPlayingRingtone(toneId);
 
-            // 1. Browser Web Player
+            // 1. Browser Web Player (gentle 35% volume, max 4.5 seconds)
             if (Platform.OS === 'web' && typeof window !== 'undefined' && (window as any).Audio) {
                 const audio = new (window as any).Audio(tone.uri);
-                audio.volume = 1.0;
+                audio.volume = 0.35;
+                const stopTimer = setTimeout(() => {
+                    try {
+                        audio.pause();
+                        audio.currentTime = 0;
+                    } catch (_) {}
+                    setPlayingRingtone(null);
+                    if (webAudioRef.current === audio) webAudioRef.current = null;
+                }, 4500);
                 audio.onended = () => {
+                    clearTimeout(stopTimer);
                     setPlayingRingtone(null);
                     webAudioRef.current = null;
                 };
                 audio.onerror = (e: any) => {
+                    clearTimeout(stopTimer);
                     console.warn('HTML5 Audio playback error:', e);
                     setPlayingRingtone(null);
                     webAudioRef.current = null;
                 };
                 webAudioRef.current = audio;
                 await audio.play().catch((e: any) => {
+                    clearTimeout(stopTimer);
                     console.log('Audio play blocked/error:', e);
                     setPlayingRingtone(null);
                 });
                 return;
             }
 
-            // 2. Native Mobile Expo Audio Player
+            // 2. Native Mobile Expo Audio Player (gentle 35% volume, max 4.5 seconds)
             await Audio.setAudioModeAsync({
                 playsInSilentModeIOS: true,
                 staysActiveInBackground: false,
@@ -515,14 +526,23 @@ export default function AdminPushNotificationsScreen() {
 
             const { sound } = await Audio.Sound.createAsync(
                 { uri: tone.uri },
-                { shouldPlay: true, volume: 1.0 }
+                { shouldPlay: true, volume: 0.35 }
             );
             soundInstanceRef.current = sound;
 
+            const nativeStopTimer = setTimeout(() => {
+                sound.stopAsync().catch(() => {});
+                sound.unloadAsync().catch(() => {});
+                setPlayingRingtone(null);
+                if (soundInstanceRef.current === sound) soundInstanceRef.current = null;
+            }, 4500);
+
             sound.setOnPlaybackStatusUpdate((status) => {
                 if (status.isLoaded && !status.isPlaying && status.didJustFinish) {
+                    clearTimeout(nativeStopTimer);
                     setPlayingRingtone(null);
                     sound.unloadAsync().catch(() => {});
+                    if (soundInstanceRef.current === sound) soundInstanceRef.current = null;
                 }
             });
         } catch (e) {
@@ -541,19 +561,11 @@ export default function AdminPushNotificationsScreen() {
                     const newNotif = payload.new as AdminNotificationItem;
                     setNotifications(prev => [newNotif, ...prev]);
 
-                    // Play configured Admin Ringtone on incoming alert
-                    try {
-                        const targetToneId = newNotif.data?.ringtone || adminRingtone || 'executive_bell';
-                        playPreviewSound(targetToneId);
-                    } catch (soundErr) {
-                        console.log('Realtime sound playback error:', soundErr);
-                    }
-
-                    // Instant in-app heads-up trigger
+                    // Instant in-app heads-up trigger (handles gentle 35% ringtone, 4.5s auto-stop, and instant stop on swipe)
                     sendInstantNotification(
                         newNotif.title || 'New Admin Notification',
                         newNotif.body || 'You have an important platform alert.',
-                        newNotif.data || {},
+                        { ...(newNotif.data || {}), ringtone: newNotif.data?.ringtone || adminRingtone || 'executive_bell' },
                         newNotif.priority === 'urgent' ? 'security' : 'transactions'
                     );
                 }

@@ -23,10 +23,53 @@ export interface GlobalNotificationTune {
   name: string;
 }
 
+// Notification audio constraints: gentle volume, 4.5s max duration, instant stop on bar swipe/dismiss
+const NOTIFICATION_SOUND_VOLUME = 0.35; // 35% gentle volume (not loud)
+const NOTIFICATION_MAX_DURATION_MS = 4500; // Auto-stop after 4.5 seconds (4-5s window)
+
 // In-memory cache for instant zero-latency playback across all screens and notifications
 let cachedGlobalTune: GlobalNotificationTune | null = null;
 let activeSoundInstance: Audio.Sound | null = null;
 let activeWebAudioInstance: any = null;
+let activeSoundStopTimer: ReturnType<typeof setTimeout> | null = null;
+let activeDismissWatcher: ReturnType<typeof setInterval> | null = null;
+let activeNotificationId: string | null = null;
+let lastSoundTriggerMs = 0;
+
+/**
+ * Immediately stops any currently playing notification sound and clears timers/watchers.
+ * Called automatically after 4.5s OR the instant the user swipes/dismisses the notification from the bar.
+ */
+export async function stopDeviceAlertSound() {
+  if (activeSoundStopTimer) {
+    clearTimeout(activeSoundStopTimer);
+    activeSoundStopTimer = null;
+  }
+  if (activeDismissWatcher) {
+    clearInterval(activeDismissWatcher);
+    activeDismissWatcher = null;
+  }
+  activeNotificationId = null;
+
+  if (activeWebAudioInstance) {
+    try {
+      activeWebAudioInstance.pause();
+      activeWebAudioInstance.currentTime = 0;
+    } catch (_) {}
+    activeWebAudioInstance = null;
+  }
+
+  if (activeSoundInstance) {
+    const soundToStop = activeSoundInstance;
+    activeSoundInstance = null;
+    try {
+      await soundToStop.stopAsync();
+    } catch (_) {}
+    try {
+      await soundToStop.unloadAsync();
+    } catch (_) {}
+  }
+}
 
 /**
  * Synchronize the latest Global Notification Ringtone from Supabase app_settings & AsyncStorage
@@ -128,16 +171,28 @@ export async function getGlobalNotificationTune(): Promise<GlobalNotificationTun
 }
 
 /**
- * Bulletproof, zero-crash Audio player for incoming notifications
- * Ensures seamless playback on both Android, iOS and Web without resource leaks
+ * Bulletproof, zero-crash Audio player for incoming notifications.
+ * - Gentle volume (35%) so alerts are pleasant and never too loud
+ * - Strictly stops after 4.5 seconds (4–5s window)
+ * - Immediately stops if the user swipes/dismisses the notification from the notification bar
  */
-export async function playDeviceAlertSound(toneKeyOrUri?: string) {
+export async function playDeviceAlertSound(toneKeyOrUri?: string, notificationId?: string) {
   try {
     // Check if user has muted sound in preferences
     const isMuted = await AsyncStorage.getItem('user_notifications_muted');
     if (isMuted === 'true') {
       return;
     }
+
+    // Deduplicate rapid double-triggers (e.g. local schedule + received listener firing within 800ms)
+    const nowMs = Date.now();
+    if (nowMs - lastSoundTriggerMs < 800) {
+      if (notificationId && !activeNotificationId) {
+        activeNotificationId = notificationId;
+      }
+      return;
+    }
+    lastSoundTriggerMs = nowMs;
 
     let targetUri = '';
 
@@ -164,24 +219,29 @@ export async function playDeviceAlertSound(toneKeyOrUri?: string) {
       targetUri = GLOBAL_RINGTONES['executive_bell'];
     }
 
+    // Stop any previous sound & timers cleanly before starting the new alert
+    await stopDeviceAlertSound();
+    activeNotificationId = notificationId || null;
+
     // --- Web Audio Playback ---
     if (Platform.OS === 'web') {
       try {
         if (typeof window !== 'undefined' && (window as any).Audio) {
-          if (activeWebAudioInstance) {
-            try {
-              activeWebAudioInstance.pause();
-              activeWebAudioInstance = null;
-            } catch (_) {}
-          }
           const webAudio = new (window as any).Audio(targetUri);
-          webAudio.volume = 1.0;
+          webAudio.volume = NOTIFICATION_SOUND_VOLUME;
           activeWebAudioInstance = webAudio;
           webAudio.onended = () => {
-            if (activeWebAudioInstance === webAudio) activeWebAudioInstance = null;
+            if (activeWebAudioInstance === webAudio) {
+              stopDeviceAlertSound();
+            }
           };
+          activeSoundStopTimer = setTimeout(() => {
+            stopDeviceAlertSound();
+          }, NOTIFICATION_MAX_DURATION_MS);
+
           webAudio.play().catch((e: any) => {
             console.log('[PushSound] Web Audio blocked or error:', e);
+            stopDeviceAlertSound();
           });
           return;
         }
@@ -196,26 +256,57 @@ export async function playDeviceAlertSound(toneKeyOrUri?: string) {
       playThroughEarpieceAndroid: false,
     }).catch(() => {});
 
-    // Safely unload any playing sound to prevent concurrent stream crashes / memory exhaustion
-    if (activeSoundInstance) {
-      try {
-        await activeSoundInstance.stopAsync();
-        await activeSoundInstance.unloadAsync();
-      } catch (_) {}
-      activeSoundInstance = null;
-    }
-
     const { sound } = await Audio.Sound.createAsync(
       { uri: targetUri },
-      { shouldPlay: true, volume: 1.0 }
+      { shouldPlay: true, volume: NOTIFICATION_SOUND_VOLUME }
     );
     activeSoundInstance = sound;
 
+    // Hard 4.5-second cap so notification sound always stops cleanly within 4–5 seconds
+    activeSoundStopTimer = setTimeout(() => {
+      stopDeviceAlertSound();
+    }, NOTIFICATION_MAX_DURATION_MS);
+
+    // Watch notification bar: the instant the user swipes/clears the notification, stop sound immediately!
+    if (NotificationsModule?.getPresentedNotificationsAsync) {
+      let sawNotificationInTray = false;
+      activeDismissWatcher = setInterval(async () => {
+        if (!activeSoundInstance) {
+          if (activeDismissWatcher) {
+            clearInterval(activeDismissWatcher);
+            activeDismissWatcher = null;
+          }
+          return;
+        }
+        try {
+          const presented = await NotificationsModule.getPresentedNotificationsAsync();
+          const list = Array.isArray(presented) ? presented : [];
+          if (activeNotificationId) {
+            const stillPresent = list.some((n: any) => n?.request?.identifier === activeNotificationId);
+            if (stillPresent) {
+              sawNotificationInTray = true;
+            } else if (sawNotificationInTray) {
+              // User swiped/dismissed this notification from the notification bar!
+              stopDeviceAlertSound();
+            }
+          } else {
+            if (list.length > 0) {
+              sawNotificationInTray = true;
+            } else if (sawNotificationInTray) {
+              // User cleared all notifications from the notification bar!
+              stopDeviceAlertSound();
+            }
+          }
+        } catch (_) {}
+      }, 300);
+    }
+
     sound.setOnPlaybackStatusUpdate((status) => {
       if (status.isLoaded && !status.isPlaying && status.didJustFinish) {
-        sound.unloadAsync().catch(() => {});
         if (activeSoundInstance === sound) {
-          activeSoundInstance = null;
+          stopDeviceAlertSound();
+        } else {
+          sound.unloadAsync().catch(() => {});
         }
       }
     });
@@ -330,21 +421,21 @@ export async function sendInstantNotification(
     await setupChannels();
 
     const selectedChannel = channelId || 'transactions';
-    await NotificationsModule.scheduleNotificationAsync({
+    const scheduledId = await NotificationsModule.scheduleNotificationAsync({
       content: {
         title,
         body,
-        sound: 'default',
+        sound: false, // Controlled gently via playDeviceAlertSound (35% volume, 4.5s max, stops on swipe)
         channelId: selectedChannel,
         priority: NotificationsModule.AndroidNotificationPriority?.MAX || 'max',
-        vibrate: [0, 250, 250, 250],
+        vibrate: [0, 200, 150, 200],
         data,
       },
       trigger: null, // triggers instantly
     });
 
-    // Play configured ringtone audio chime on device
-    await playDeviceAlertSound(data?.ringtone);
+    // Play configured ringtone audio chime on device (gentle 35% volume, 4.5s max, stops on swipe)
+    await playDeviceAlertSound(data?.ringtone, scheduledId);
     console.log(`[Push] Instant notification dispatched to ${selectedChannel} channel: ${title}`);
   } catch (err) {
     console.warn('[Notification] Failed to dispatch instant notification:', err);
@@ -606,14 +697,17 @@ export function usePushNotifications() {
       notificationListener.current = NotificationsModule.addNotificationReceivedListener(
         async (notif: any) => {
           if (isMounted) setNotification(notif);
-          // Play the custom ringtone on any incoming remote push notification
+          // Play the custom ringtone on any incoming remote push notification (gentle 35%, 4.5s max, stops on swipe)
           const pushData = notif?.request?.content?.data;
-          await playDeviceAlertSound(pushData?.ringtone);
+          const notifId = notif?.request?.identifier;
+          await playDeviceAlertSound(pushData?.ringtone, notifId);
         }
       );
 
       responseListener.current = NotificationsModule.addNotificationResponseReceivedListener(
         async (response: any) => {
+          // Immediately silence alert sound when user taps or dismisses the notification in the bar
+          await stopDeviceAlertSound();
           const data = response?.notification?.request?.content?.data;
           const url =
             data?.url ||
