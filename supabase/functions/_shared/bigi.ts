@@ -167,7 +167,11 @@ export class BigiClient {
             (typeof data.data?.status_message === 'string' && data.data?.status_message.toLowerCase().includes('fail'));
 
         if (isExplicitFailure) {
-            const errorMsg = data?.message || data?.data?.status_message || data?.error || data?.detail || `BigiSub data purchase failed (HTTP ${res.status})`;
+            const fieldErrors = data?.errors
+                ? Object.entries(data.errors).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join('; ')
+                : '';
+            const baseMsg = data?.message || data?.data?.status_message || data?.error || data?.detail || `BigiSub data purchase failed (HTTP ${res.status})`;
+            const errorMsg = fieldErrors ? `${baseMsg} (${fieldErrors})` : baseMsg;
             throw new Error(errorMsg);
         }
 

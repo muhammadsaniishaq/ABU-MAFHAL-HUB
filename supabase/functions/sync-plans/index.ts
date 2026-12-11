@@ -200,18 +200,24 @@ Deno.serve(async (req) => {
                     for (const net of bigiNetworks) {
                         try {
                             const res = await fetch(`https://api.bigisub.ng/api/v2/vtu/data/plans/?network=${net.id}`, {
-                                headers: { 'Authorization': `Bearer ${bigiToken}` }
+                                headers: { 'Authorization': `Token ${bigiToken}`, 'Accept': 'application/json' }
                             });
                             const bigiRes = await res.json().catch(() => null);
                             if (bigiRes && bigiRes.success && Array.isArray(bigiRes.data)) {
-                                networksData[net.canonical] = bigiRes.data.map((p: any) => ({
-                                    PRODUCT_ID: p.id.toString(),
-                                    PRODUCT_AMOUNT: p.amount.toString(),
-                                    PRODUCT_NAME: `${p.size} ${p.plantype} - ${p.validity}`,
-                                    validity: p.validity,
-                                    volume: p.size,
-                                    raw_plan_type: p.plantype
-                                }));
+                                networksData[net.canonical] = bigiRes.data
+                                    .filter((p: any) => p.plan_disabled !== true)
+                                    .map((p: any) => {
+                                        const unit = (p.plan_volume || '').toString().trim();
+                                        const sizeVal = p.size !== undefined && p.size !== null ? `${p.size}${unit ? ' ' + unit : ''}` : '';
+                                        return {
+                                            PRODUCT_ID: `bigi_${p.id}`,
+                                            PRODUCT_AMOUNT: (p.corporate_amount || p.amount || p.plan_amount || 0).toString(),
+                                            PRODUCT_NAME: `${sizeVal} (${p.plantype}) - ${p.validity} [BIGI]`,
+                                            validity: p.validity,
+                                            volume: sizeVal,
+                                            raw_plan_type: p.plantype
+                                        };
+                                    });
                             }
                         } catch (err: any) {}
                     }

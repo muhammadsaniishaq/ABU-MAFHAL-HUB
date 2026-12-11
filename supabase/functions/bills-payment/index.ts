@@ -296,6 +296,7 @@ Deno.serve(async (req: Request) => {
         let providerParams: Record<string, string | number> = {};
 
         let planVendor = '';
+        let resolvedPlan: any = null;
         if (type === 'data') {
             const rawPlanId = String(data.planId || '').trim();
             const requestedVendor = (data.vendor || '').toString().toLowerCase().trim();
@@ -355,6 +356,7 @@ Deno.serve(async (req: Request) => {
             }
 
             const plan = (matchingPlans && matchingPlans.length > 0) ? matchingPlans[0] : null;
+            resolvedPlan = plan;
 
             if (!plan) {
                 throw new Error(`Data plan "${rawPlanId}" not found or inactive for ${targetNetwork.toUpperCase()}.`);
@@ -545,17 +547,19 @@ Deno.serve(async (req: Request) => {
                 let vendorOrder: string[] = [];
 
                 if (type === 'data') {
-                    // CRITICAL: Data plans have vendor-specific IDs! 
-                    // Never fallback to an arbitrary vendor because plan IDs differ across providers!
-                    const preferredVendor = (planVendor || (data && data.vendor) || vtuVendor || '').toLowerCase().trim();
-                    if (preferredVendor && preferredVendor !== 'clubkonnect') {
-                        vendorOrder = [preferredVendor.split(',')[0].trim()];
+                    // CRITICAL: Data plans have vendor-specific IDs!
+                    // NEVER send one vendor's plan_id (e.g. ClubKonnect "1000.00" or Bigi "169") to a different vendor!
+                    // Only try the plan's own vendor first; if it fails, Smart Cross-Vendor Failover below resolves
+                    // a matching plan_id for the backup vendor by network + volume.
+                    const preferredVendor = (planVendor || (data && data.vendor) || vtuVendor || '').toLowerCase().trim().split(',')[0].trim();
+                    if (preferredVendor === 'bilalsadasub' || preferredVendor === 'bigi' || preferredVendor === 'clubkonnect') {
+                        vendorOrder = [preferredVendor];
                     } else if (bilalToken) {
-                        vendorOrder = ['bilalsadasub', 'bigi'];
+                        vendorOrder = ['bilalsadasub'];
                     } else if (bigiToken && bigiPin) {
-                        vendorOrder = ['bigi', 'bilalsadasub'];
+                        vendorOrder = ['bigi'];
                     } else {
-                        vendorOrder = ['bilalsadasub', 'bigi'];
+                        vendorOrder = ['clubkonnect'];
                     }
                     console.log(`[Bills] Resolved Data Vendor: ${vendorOrder[0]} (PlanVendor: ${planVendor || 'none'}, ReqVendor: ${data?.vendor || 'none'})`);
                 } else {
@@ -624,11 +628,23 @@ Deno.serve(async (req: Request) => {
                 }
 
                 // SMART FAILOVER: If primary Data vendor failed, look for matching plan on other active vendors!
-                if (!result && type === 'data' && plan) {
+                if (!result && type === 'data' && resolvedPlan) {
                     const primaryVendor = vendorOrder[0];
                     console.log(`[Bills] Primary Data Vendor "${primaryVendor}" failed (${lastError?.message}). Attempting automated cross-vendor fallback...`);
-                    
-                    const otherVendors = ['bilalsadasub', 'bigi'].filter(v => v !== primaryVendor);
+
+                    const parseVolGB = (volStr?: string, nameStr?: string): number => {
+                        const txt = `${volStr || ''} ${nameStr || ''}`.toLowerCase();
+                        const tbM = txt.match(/(\d+(?:\.\d+)?)\s*tb/i);
+                        if (tbM) return parseFloat(tbM[1]) * 1024;
+                        const gbM = txt.match(/(\d+(?:\.\d+)?)\s*gb/i);
+                        if (gbM) return parseFloat(gbM[1]);
+                        const mbM = txt.match(/(\d+(?:\.\d+)?)\s*mb/i);
+                        if (mbM) return parseFloat(mbM[1]) / 1024;
+                        return 0;
+                    };
+                    const targetVolGB = parseVolGB(resolvedPlan.volume, resolvedPlan.name);
+
+                    const otherVendors = ['bilalsadasub', 'bigi', 'clubkonnect'].filter(v => v !== primaryVendor);
                     for (const fbVendor of otherVendors) {
                         try {
                             if (fbVendor === 'bilalsadasub' && !bilalToken) continue;
@@ -648,18 +664,26 @@ Deno.serve(async (req: Request) => {
                                 fbQuery = fbQuery.ilike('network', targetNetwork);
                             }
 
-                            if (plan.volume) {
-                                fbQuery = fbQuery.ilike('volume', plan.volume.trim());
-                            }
-
                             const { data: fbPlans } = await fbQuery;
                             if (!fbPlans || fbPlans.length === 0) continue;
 
-                            // Match compatible plan where cost price does not exceed charged amount
-                            let chosenFb = fbPlans.find(p => p.plan_type === plan.plan_type && Number(p.cost_price || 0) <= amountToCharge);
-                            if (!chosenFb) {
-                                chosenFb = fbPlans.find(p => Number(p.cost_price || 0) <= amountToCharge);
-                            }
+                            // Filter out legacy dummy catalog IDs and match by normalized GB volume (e.g. "1GB" === "1 GB" === "1024MB")
+                            const compatiblePlans = fbPlans.filter(p => {
+                                const pid = String(p.plan_id || '');
+                                if (pid.includes('_SME') || pid.includes('_DATA') || pid.includes('_CG') || pid.includes('_VITAL')) return false;
+                                const pCost = Number(p.cost_price || 0);
+                                if (pCost <= 0 || pCost > amountToCharge) return false;
+                                if (targetVolGB > 0) {
+                                    const pVolGB = parseVolGB(p.volume, p.name);
+                                    return pVolGB > 0 && Math.abs(pVolGB - targetVolGB) < Math.max(0.05, targetVolGB * 0.08);
+                                }
+                                return resolvedPlan.volume && String(p.volume || '').trim().toLowerCase() === String(resolvedPlan.volume).trim().toLowerCase();
+                            });
+
+                            if (compatiblePlans.length === 0) continue;
+
+                            // Prefer same plan_type (SME/CG/GIFTING), otherwise cheapest matching volume
+                            let chosenFb = compatiblePlans.find(p => p.plan_type === resolvedPlan.plan_type) || compatiblePlans[0];
                             if (!chosenFb) continue;
 
                             console.log(`[Bills] Found Cross-Vendor Fallback Plan on ${fbVendor}: "${chosenFb.name}" (ID: ${chosenFb.plan_id}, Cost: ₦${chosenFb.cost_price})`);

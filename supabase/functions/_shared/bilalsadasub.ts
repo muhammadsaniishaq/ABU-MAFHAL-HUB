@@ -103,7 +103,7 @@ export class BilalsadasubClient {
             network: networkId,
             phone: formattedPhone,
             data_plan: finalPlanId,
-            bypass: false,
+            bypass: true,
             "request-id": requestId
         };
 
