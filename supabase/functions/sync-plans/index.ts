@@ -310,17 +310,20 @@ Deno.serve(async (req) => {
                         const rawName = plan.PRODUCT_NAME || plan.NAME || plan.TITLE || plan.PACKAGE_NAME || getVal(/name|title|package/i);
                         let name = rawName || `${networkName.toUpperCase()} ${planId}`;
 
-                        // Config lookup with vitel / vital fallback
+                        // Config lookup with vitel / vital fallback + ZERO-LOSS PROFIT SHIELD
                         const config = configMap.get(networkName) || configMap.get('vitel') || configMap.get('vital');
                         let finalSellingPrice = costPrice;
-                        if (config) {
+                        if (config && Number(config.markup_value || 0) > 0) {
                             if (config.markup_type === 'percentage') {
                                 finalSellingPrice = costPrice * (1 + (parseFloat(config.markup_value) / 100));
                             } else {
                                 finalSellingPrice = costPrice + parseFloat(config.markup_value);
                             }
+                        } else if (costPrice > 0) {
+                            // Minimum 5% safety profit floor when no explicit markup config exists (prevents zero-profit/loss sales)
+                            finalSellingPrice = costPrice * 1.05;
                         }
-                        finalSellingPrice = Math.round(finalSellingPrice);
+                        finalSellingPrice = Math.max(Math.ceil(costPrice), Math.round(finalSellingPrice));
 
                         const detectPlanType = (planName: string): string => {
                             const n = (planName || '').toLowerCase();

@@ -6,6 +6,21 @@ export class BilalsadasubClient {
         this.token = token;
     }
 
+    private async fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 18000): Promise<Response> {
+        const controller = new AbortController();
+        const id = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+            return await fetch(url, { ...options, signal: controller.signal });
+        } catch (err: any) {
+            if (err?.name === 'AbortError') {
+                throw new Error(`Provider request timed out after ${Math.round(timeoutMs / 1000)}s`);
+            }
+            throw err;
+        } finally {
+            clearTimeout(id);
+        }
+    }
+
     private getHeaders() {
         return {
             'Authorization': `Token ${this.token}`,
@@ -47,7 +62,7 @@ export class BilalsadasubClient {
     async buyAirtime(network: string, phone: string, amount: number, requestId: string) {
         const networkId = this.getNetworkId(network);
         const formattedPhone = this.cleanPhone(phone);
-        let res = await fetch(`${this.baseUrl}/api/topup/`, {
+        let res = await this.fetchWithTimeout(`${this.baseUrl}/api/topup/`, {
             method: 'POST',
             headers: this.getHeaders(),
             body: JSON.stringify({
@@ -61,7 +76,7 @@ export class BilalsadasubClient {
         });
 
         if (res.status === 404 || res.status === 405) {
-            res = await fetch(`${this.baseUrl}/api/topup`, {
+            res = await this.fetchWithTimeout(`${this.baseUrl}/api/topup`, {
                 method: 'POST',
                 headers: this.getHeaders(),
                 body: JSON.stringify({
@@ -109,14 +124,14 @@ export class BilalsadasubClient {
 
         console.log(`[Bilalsadasub] Dispatching Data: Network=${networkId}, Phone=${formattedPhone}, Plan=${finalPlanId}`);
 
-        let res = await fetch(`${this.baseUrl}/api/data/`, {
+        let res = await this.fetchWithTimeout(`${this.baseUrl}/api/data/`, {
             method: 'POST',
             headers: this.getHeaders(),
             body: JSON.stringify(payload)
         });
 
         if (res.status === 404 || res.status === 405) {
-            res = await fetch(`${this.baseUrl}/api/data`, {
+            res = await this.fetchWithTimeout(`${this.baseUrl}/api/data`, {
                 method: 'POST',
                 headers: this.getHeaders(),
                 body: JSON.stringify(payload)

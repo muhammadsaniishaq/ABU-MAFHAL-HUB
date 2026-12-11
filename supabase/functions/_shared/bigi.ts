@@ -8,6 +8,21 @@ export class BigiClient {
         this.pin = pin;
     }
 
+    private async fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 18000): Promise<Response> {
+        const controller = new AbortController();
+        const id = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+            return await fetch(url, { ...options, signal: controller.signal });
+        } catch (err: any) {
+            if (err?.name === 'AbortError') {
+                throw new Error(`Provider request timed out after ${Math.round(timeoutMs / 1000)}s`);
+            }
+            throw err;
+        } finally {
+            clearTimeout(id);
+        }
+    }
+
     private getHeaders() {
         const auth = this.token.startsWith('Bearer ') || this.token.startsWith('Token ')
             ? this.token
@@ -46,7 +61,7 @@ export class BigiClient {
 
         console.log(`[BigiClient] Dispatching Airtime: Network=${networkId}, Phone=${formattedPhone}, Amount=${roundedAmount}`);
 
-        let res = await fetch(`${this.baseUrl}/vtu/airtime/purchase/`, {
+        let res = await this.fetchWithTimeout(`${this.baseUrl}/vtu/airtime/purchase/`, {
             method: 'POST',
             headers: this.getHeaders(),
             body: JSON.stringify({
@@ -59,7 +74,7 @@ export class BigiClient {
         });
 
         if (res.status === 404 || res.status === 405) {
-            res = await fetch(`${this.baseUrl}/vtu/airtime/purchase`, {
+            res = await this.fetchWithTimeout(`${this.baseUrl}/vtu/airtime/purchase`, {
                 method: 'POST',
                 headers: this.getHeaders(),
                 body: JSON.stringify({
@@ -126,14 +141,14 @@ export class BigiClient {
 
         console.log(`[BigiClient] Dispatching Data: Network=${networkId}, Phone=${formattedPhone}, Plan=${finalPlanId}`);
 
-        let res = await fetch(`${this.baseUrl}/vtu/data/purchase/`, {
+        let res = await this.fetchWithTimeout(`${this.baseUrl}/vtu/data/purchase/`, {
             method: 'POST',
             headers: this.getHeaders(),
             body: JSON.stringify(payload)
         });
 
         if (res.status === 404 || res.status === 405) {
-            res = await fetch(`${this.baseUrl}/vtu/data/purchase`, {
+            res = await this.fetchWithTimeout(`${this.baseUrl}/vtu/data/purchase`, {
                 method: 'POST',
                 headers: this.getHeaders(),
                 body: JSON.stringify(payload)
@@ -142,7 +157,7 @@ export class BigiClient {
 
         // If 401 Unauthorized with Token, try Bearer
         if (res.status === 401 && this.token) {
-            res = await fetch(`${this.baseUrl}/vtu/data/purchase/`, {
+            res = await this.fetchWithTimeout(`${this.baseUrl}/vtu/data/purchase/`, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${this.token}`,

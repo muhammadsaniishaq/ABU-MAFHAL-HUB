@@ -28,15 +28,22 @@ export class ClubKonnectClient {
       url.searchParams.append(key, value);
     }
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 18000);
     try {
-      const response = await fetch(url.toString());
+      const response = await fetch(url.toString(), { signal: controller.signal });
       if (!response.ok) {
         throw new Error(`ClubKonnect API Error: ${response.statusText}`);
       }
       return await response.json();
-    } catch (error) {
+    } catch (error: any) {
+      if (error?.name === 'AbortError') {
+        throw new Error('ClubKonnect request timed out after 18s');
+      }
       console.error(`ClubKonnect Request Failed (${endpoint}):`, error);
       throw error;
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 

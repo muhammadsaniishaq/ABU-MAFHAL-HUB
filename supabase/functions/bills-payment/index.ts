@@ -627,10 +627,13 @@ Deno.serve(async (req: Request) => {
                     }
                 }
 
-                // SMART FAILOVER: If primary Data vendor failed, look for matching plan on other active vendors!
+                // SMART MULTI-TIER FAILOVER (ZERO-ERROR + ZERO-LOSS):
+                // 1. Try matching volume plans on OTHER active vendors first (Bilal -> Bigi -> ClubKonnect)
+                // 2. If still failed, try alternative plan types (e.g. CG / Gifting) on the SAME vendor
+                // 3. STRICT PROFIT SHIELD: NEVER execute any fallback plan whose cost_price > amountToCharge!
                 if (!result && type === 'data' && resolvedPlan) {
                     const primaryVendor = vendorOrder[0];
-                    console.log(`[Bills] Primary Data Vendor "${primaryVendor}" failed (${lastError?.message}). Attempting automated cross-vendor fallback...`);
+                    console.log(`[Bills] Primary Data Vendor "${primaryVendor}" failed (${lastError?.message}). Attempting multi-tier zero-loss failover...`);
 
                     const parseVolGB = (volStr?: string, nameStr?: string): number => {
                         const txt = `${volStr || ''} ${nameStr || ''}`.toLowerCase();
@@ -644,8 +647,15 @@ Deno.serve(async (req: Request) => {
                     };
                     const targetVolGB = parseVolGB(resolvedPlan.volume, resolvedPlan.name);
 
-                    const otherVendors = ['bilalsadasub', 'bigi', 'clubkonnect'].filter(v => v !== primaryVendor);
-                    for (const fbVendor of otherVendors) {
+                    // Order: reliable other vendors first, then same vendor alternative plan types (different plan_id)
+                    const failoverVendorQueue = [
+                        ...['bilalsadasub', 'bigi', 'clubkonnect'].filter(v => v !== primaryVendor),
+                        primaryVendor
+                    ];
+
+                    let fbAttemptCounter = 0;
+                    outerFailover:
+                    for (const fbVendor of failoverVendorQueue) {
                         try {
                             if (fbVendor === 'bilalsadasub' && !bilalToken) continue;
                             if (fbVendor === 'bigi' && (!bigiToken || !bigiPin)) continue;
@@ -667,10 +677,11 @@ Deno.serve(async (req: Request) => {
                             const { data: fbPlans } = await fbQuery;
                             if (!fbPlans || fbPlans.length === 0) continue;
 
-                            // Filter out legacy dummy catalog IDs and match by normalized GB volume (e.g. "1GB" === "1 GB" === "1024MB")
+                            // Filter out legacy dummy catalog IDs, exact failed primary plan, and enforce STRICT PROFIT SHIELD (cost <= amountToCharge)
                             const compatiblePlans = fbPlans.filter(p => {
                                 const pid = String(p.plan_id || '');
                                 if (pid.includes('_SME') || pid.includes('_DATA') || pid.includes('_CG') || pid.includes('_VITAL')) return false;
+                                if (fbVendor === primaryVendor && pid === String(resolvedPlan.plan_id)) return false;
                                 const pCost = Number(p.cost_price || 0);
                                 if (pCost <= 0 || pCost > amountToCharge) return false;
                                 if (targetVolGB > 0) {
@@ -682,50 +693,64 @@ Deno.serve(async (req: Request) => {
 
                             if (compatiblePlans.length === 0) continue;
 
-                            // Prefer same plan_type (SME/CG/GIFTING), otherwise cheapest matching volume
-                            let chosenFb = compatiblePlans.find(p => p.plan_type === resolvedPlan.plan_type) || compatiblePlans[0];
-                            if (!chosenFb) continue;
+                            // Sort: prefer same plan_type first, then lowest cost_price (maximizes profit & avoids loss)
+                            compatiblePlans.sort((a, b) => {
+                                const aMatch = a.plan_type === resolvedPlan.plan_type ? 0 : 1;
+                                const bMatch = b.plan_type === resolvedPlan.plan_type ? 0 : 1;
+                                if (aMatch !== bMatch) return aMatch - bMatch;
+                                return Number(a.cost_price || 0) - Number(b.cost_price || 0);
+                            });
 
-                            console.log(`[Bills] Found Cross-Vendor Fallback Plan on ${fbVendor}: "${chosenFb.name}" (ID: ${chosenFb.plan_id}, Cost: ₦${chosenFb.cost_price})`);
+                            // Try up to 2 best candidate plans per vendor (e.g., SME then CG/Gifting)
+                            const candidatesToTry = compatiblePlans.slice(0, 2);
+                            for (const chosenFb of candidatesToTry) {
+                                fbAttemptCounter++;
+                                const fbReqId = `${requestId}_FB${fbAttemptCounter}`;
+                                console.log(`[Bills] Failover #${fbAttemptCounter} via ${fbVendor}: "${chosenFb.name}" (ID: ${chosenFb.plan_id}, Cost: ₦${chosenFb.cost_price} <= Charged: ₦${amountToCharge})`);
 
-                            let fbResult: any = null;
-                            if (fbVendor === 'bigi') {
-                                const bigiClient = new BigiClient(bigiToken, bigiPin);
-                                fbResult = await bigiClient.buyData(providerParams.network as string, providerParams.phone as string, chosenFb.plan_id, requestId);
-                            } else if (fbVendor === 'bilalsadasub') {
-                                const bilalClient = new BilalsadasubClient(bilalToken);
-                                fbResult = await bilalClient.buyData(providerParams.network as string, providerParams.phone as string, chosenFb.plan_id, requestId);
-                            } else if (fbVendor === 'clubkonnect') {
-                                const ckClient = new ClubKonnectClient(ckUserId, ckApiKey);
-                                const netParam = (providerParams.networkCode as string) || (providerParams.network as string);
-                                fbResult = await ckClient.buyData(netParam, providerParams.phone as string, chosenFb.plan_id, requestId);
-                            }
+                                try {
+                                    let fbResult: any = null;
+                                    if (fbVendor === 'bigi') {
+                                        const bigiClient = new BigiClient(bigiToken, bigiPin);
+                                        fbResult = await bigiClient.buyData(providerParams.network as string, providerParams.phone as string, chosenFb.plan_id, fbReqId);
+                                    } else if (fbVendor === 'bilalsadasub') {
+                                        const bilalClient = new BilalsadasubClient(bilalToken);
+                                        fbResult = await bilalClient.buyData(providerParams.network as string, providerParams.phone as string, chosenFb.plan_id, fbReqId);
+                                    } else if (fbVendor === 'clubkonnect') {
+                                        const ckClient = new ClubKonnectClient(ckUserId, ckApiKey);
+                                        const netParam = (providerParams.networkCode as string) || (providerParams.network as string);
+                                        fbResult = await ckClient.buyData(netParam, providerParams.phone as string, chosenFb.plan_id, fbReqId);
+                                    }
 
-                            const fbStatusStr = String(fbResult?.status || fbResult?.msg || '').toUpperCase();
-                            const isFbFailed = fbStatusStr.includes('FAIL') || fbStatusStr.includes('ERR') || fbStatusStr.includes('REJECT') || fbStatusStr.includes('CANCEL') || fbStatusStr.includes('INVALID') || fbStatusStr.includes('INSUFFICIENT');
-                            const isFbOk = !isFbFailed && (
-                                fbStatusStr.includes('RECEIVED') || 
-                                fbStatusStr.includes('COMPLETED') || 
-                                fbStatusStr.includes('SUCCESS') || 
-                                fbStatusStr === '00' || 
-                                fbStatusStr === '0' || 
-                                fbStatusStr === '200' ||
-                                fbStatusStr === '100' ||
-                                fbResult?.statuscode === '100' ||
-                                fbResult?.statuscode === '200' ||
-                                fbResult?.success === true
-                            );
+                                    const fbStatusStr = String(fbResult?.status || fbResult?.msg || '').toUpperCase();
+                                    const isFbFailed = fbStatusStr.includes('FAIL') || fbStatusStr.includes('ERR') || fbStatusStr.includes('REJECT') || fbStatusStr.includes('CANCEL') || fbStatusStr.includes('INVALID') || fbStatusStr.includes('INSUFFICIENT');
+                                    const isFbOk = !isFbFailed && (
+                                        fbStatusStr.includes('RECEIVED') || 
+                                        fbStatusStr.includes('COMPLETED') || 
+                                        fbStatusStr.includes('SUCCESS') || 
+                                        fbStatusStr === '00' || 
+                                        fbStatusStr === '0' || 
+                                        fbStatusStr === '200' ||
+                                        fbStatusStr === '100' ||
+                                        fbResult?.statuscode === '100' ||
+                                        fbResult?.statuscode === '200' ||
+                                        fbResult?.success === true
+                                    );
 
-                            if (fbResult && isFbOk) {
-                                console.log(`[Bills] Cross-Vendor Fallback Succeeded via ${fbVendor}!`);
-                                result = fbResult;
-                                lastError = null;
-                                break;
-                            } else {
-                                console.warn(`[Bills] Fallback Vendor ${fbVendor} non-success:`, JSON.stringify(fbResult));
+                                    if (fbResult && isFbOk) {
+                                        console.log(`[Bills] Failover Succeeded via ${fbVendor} (Plan ${chosenFb.plan_id})!`);
+                                        result = fbResult;
+                                        lastError = null;
+                                        break outerFailover;
+                                    } else {
+                                        console.warn(`[Bills] Failover ${fbVendor} (Plan ${chosenFb.plan_id}) non-success:`, JSON.stringify(fbResult));
+                                    }
+                                } catch (candErr: any) {
+                                    console.warn(`[Bills] Failover ${fbVendor} (Plan ${chosenFb.plan_id}) error: ${candErr.message}`);
+                                }
                             }
                         } catch (fbErr: any) {
-                            console.warn(`[Bills] Fallback Vendor ${fbVendor} error: ${fbErr.message}`);
+                            console.warn(`[Bills] Fallback Vendor ${fbVendor} query error: ${fbErr.message}`);
                         }
                     }
                 }
@@ -917,25 +942,61 @@ Deno.serve(async (req: Request) => {
             let errorMessage = error instanceof Error ? error.message : "Provider transaction failed";
             console.error("[Bills] Execution Failed:", errorMessage);
 
-            // 🛡️ Fail-Safe Auto-Refund: If wallet was pre-deducted and provider failed, refund 100% immediately
+            // 🛡️ Fail-Safe Auto-Refund (ZERO USER LOSS): Retry up to 3 times + direct fallback so user NEVER loses money
             if (hasDeducted && amountToCharge > 0) {
-                try {
-                    await rpcClient.rpc('credit_balance', {
-                        user_id: userId,
-                        amount: amountToCharge
-                    });
+                let refundSucceeded = false;
+                for (let rAttempt = 1; rAttempt <= 3; rAttempt++) {
+                    try {
+                        const { data: refData, error: refErr } = await rpcClient.rpc('credit_balance', {
+                            user_id: userId,
+                            amount: amountToCharge
+                        });
+                        if (!refErr && refData?.success !== false) {
+                            refundSucceeded = true;
+                            break;
+                        }
+                        console.warn(`[Bills] Auto-refund RPC attempt ${rAttempt} issue:`, refErr?.message || JSON.stringify(refData));
+                    } catch (refundErr: any) {
+                        console.warn(`[Bills] Auto-refund RPC attempt ${rAttempt} exception:`, refundErr.message);
+                    }
+                }
 
+                // Emergency direct balance credit fallback if RPC failed 3 times
+                if (!refundSucceeded) {
+                    try {
+                        const { data: prof } = await rpcClient.from('profiles').select('balance').eq('id', userId).single();
+                        if (prof) {
+                            const newBal = Math.round((Number(prof.balance || 0) + amountToCharge) * 100) / 100;
+                            const { error: updErr } = await rpcClient.from('profiles').update({ balance: newBal }).eq('id', userId);
+                            if (!updErr) refundSucceeded = true;
+                        }
+                    } catch (fbRefErr: any) {
+                        console.error("[Bills] CRITICAL: Emergency fallback refund failed:", fbRefErr.message);
+                    }
+                }
+
+                try {
                     await rpcClient.from('transactions').insert({
                         user_id: userId,
                         type: 'refund',
                         amount: amountToCharge,
-                        status: 'success',
+                        status: refundSucceeded ? 'success' : 'pending',
                         reference: `REF_${requestId}`,
                         description: `Auto-Refund: Failed ${type.toUpperCase()} transaction at provider network`
                     });
-                    console.log(`[Bills] Auto-refund of ₦${amountToCharge} issued to user ${userId} for ref ${requestId}`);
-                } catch (refundErr: any) {
-                    console.error("[Bills] Auto-refund execution error:", refundErr.message);
+                    if (refundSucceeded) {
+                        console.log(`[Bills] Auto-refund of ₦${amountToCharge} GUARANTEED to user ${userId} for ref ${requestId}`);
+                    } else {
+                        await rpcClient.from('admin_audit_logs').insert({
+                            admin_id: 'SYSTEM_REFUND_ALERT',
+                            action: 'CRITICAL_REFUND_NEEDED',
+                            target_resource: `User ${userId}`,
+                            details: { userId, amountToCharge, requestId, type, errorMessage },
+                            created_at: new Date().toISOString()
+                        });
+                    }
+                } catch (logRefErr: any) {
+                    console.error("[Bills] Auto-refund log note:", logRefErr.message);
                 }
             }
             
