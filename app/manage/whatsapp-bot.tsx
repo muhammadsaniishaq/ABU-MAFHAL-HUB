@@ -150,8 +150,10 @@ export default function WhatsAppBotAdmin() {
     const [replyText, setReplyText] = useState('');
     const [sendingReply, setSendingReply] = useState(false);
 
-    // Broadcast Messenger Tool: 'all_registered' | 'bot_chatters' | 'active_7d' | 'custom'
-    const [broadcastAudience, setBroadcastAudience] = useState<'all_registered' | 'bot_chatters' | 'active_7d' | 'custom'>('all_registered');
+    // Broadcast Messenger Tool: 'all_registered' | 'bot_chatters' | 'active_24h' | 'active_7d' | 'custom'
+    const [broadcastAudience, setBroadcastAudience] = useState<'all_registered' | 'bot_chatters' | 'active_24h' | 'active_7d' | 'custom'>('active_24h');
+    const [broadcastTemplateName, setBroadcastTemplateName] = useState('');
+    const [broadcastProgressText, setBroadcastProgressText] = useState('');
     const [customBroadcastPhones, setCustomBroadcastPhones] = useState('');
     const parsedCustomPhones = useMemo(() => {
         return parseNigerianPhoneNumbers(customBroadcastPhones);
@@ -715,6 +717,18 @@ export default function WhatsAppBotAdmin() {
                     return p;
                 })
                 .filter(Boolean);
+        } else if (broadcastAudience === 'active_24h') {
+            label = 'Active Customers (Last 24 Hours — Instant Free-Form)';
+            const oneDayAgo = Date.now() - (24 * 60 * 60 * 1000);
+            recipients = customerThreads
+                .filter(c => new Date(c.last_interaction || 0).getTime() >= oneDayAgo)
+                .map(c => {
+                    let p = (c.clean_phone || '').replace(/\D/g, '');
+                    if (p.startsWith('0') && p.length === 11) p = '234' + p.slice(1);
+                    else if (p.length === 10) p = '234' + p;
+                    return p;
+                })
+                .filter(Boolean);
         } else if (broadcastAudience === 'active_7d') {
             label = 'Active Customers (Last 7 Days)';
             const sevenDaysAgo = Date.now() - (7 * 24 * 60 * 60 * 1000);
@@ -752,7 +766,7 @@ export default function WhatsAppBotAdmin() {
         setShowBroadcastConfirmModal(true);
     };
 
-    // Execute Broadcast via Edge Function / Meta API
+    // Execute Broadcast via Edge Function / Meta API in Safe 20-Recipient Batches (Prevents 60s Timeout!)
     const executeBroadcast = async () => {
         if (preparedRecipients.length === 0) return;
 
@@ -762,75 +776,91 @@ export default function WhatsAppBotAdmin() {
         setBroadcastError(null);
         setShowBroadcastDebugJson(false);
 
+        const CHUNK_SIZE = 20;
+        let totalSuccess = 0;
+        let totalFail = 0;
+        const allResults: any[] = [];
+        let outside24hNoTemplateCount = 0;
+
         try {
-            let data: any = null;
+            const totalBatches = Math.ceil(preparedRecipients.length / CHUNK_SIZE);
 
-            // 1. First attempt: invoke Supabase edge function
-            try {
-                const { data: fnData, error: fnError } = await supabase.functions.invoke('whatsapp-bot', {
-                    body: {
-                        action: 'admin_broadcast',
-                        recipients: preparedRecipients,
-                        message: broadcastMessage.trim(),
-                        media_url: broadcastMediaUrl.trim() || undefined,
-                        media_type: broadcastMediaType || undefined,
-                    }
-                });
+            for (let bIdx = 0; bIdx < totalBatches; bIdx++) {
+                const batchRecipients = preparedRecipients.slice(bIdx * CHUNK_SIZE, (bIdx + 1) * CHUNK_SIZE);
+                setBroadcastProgressText(`Sending batch ${bIdx + 1}/${totalBatches} (${Math.min((bIdx + 1) * CHUNK_SIZE, preparedRecipients.length)}/${preparedRecipients.length})...`);
 
-                if (!fnError && fnData) {
+                const reqPayload = {
+                    action: 'admin_broadcast',
+                    recipients: batchRecipients,
+                    message: broadcastMessage.trim(),
+                    media_url: broadcastMediaUrl.trim() || undefined,
+                    media_type: broadcastMediaType || undefined,
+                    template_name: broadcastTemplateName.trim() || undefined,
+                    template_language: 'en_US',
+                };
+
+                let data: any = null;
+                try {
+                    const res = await fetch(webhookUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(reqPayload)
+                    });
+                    data = await res.json().catch(() => null);
+                } catch (fetchErr) {
+                    const { data: fnData } = await supabase.functions.invoke('whatsapp-bot', { body: reqPayload });
                     data = fnData;
-                } else if (fnError) {
-                    console.warn('Supabase edge invoke notice, will fallback to direct webhook POST:', fnError);
-                }
-            } catch (invokeErr) {
-                console.warn('Edge function invoke catch:', invokeErr);
-            }
-
-            // 2. Direct HTTP POST fallback to webhookUrl
-            if (!data || (!data.status && data.success_count === undefined)) {
-                const res = await fetch(webhookUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        action: 'admin_broadcast',
-                        recipients: preparedRecipients,
-                        message: broadcastMessage.trim(),
-                        media_url: broadcastMediaUrl.trim() || undefined,
-                        media_type: broadcastMediaType || undefined,
-                    })
-                });
-                data = await res.json();
-            }
-
-            setBroadcastResult(data);
-
-            if (data?.status === 'completed' || data?.success_count !== undefined) {
-                const sCount = Number(data.success_count || 0);
-                const fCount = Number(data.fail_count || 0);
-                setBroadcastSuccessStats({
-                    successCount: sCount,
-                    failCount: fCount,
-                    total: preparedRecipients.length
-                });
-                setShowBroadcastConfirmModal(false);
-
-                if (sCount === 0 && fCount > 0) {
-                    const sampleErr = data?.results?.find((r: any) => r.error)?.error;
-                    setBroadcastError(`Delivery failed for ${fCount} recipient(s)${sampleErr ? `: ${sampleErr}` : '. Please verify recipient phone numbers or Meta WhatsApp Cloud API credentials in settings.'}`);
                 }
 
-                if (Platform.OS !== 'web') {
-                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                if (data) {
+                    totalSuccess += Number(data.success_count || 0);
+                    totalFail += Number(data.fail_count || 0);
+                    if (Array.isArray(data.results)) {
+                        allResults.push(...data.results);
+                        data.results.forEach((r: any) => {
+                            if (r.in_24h_window === false && r.status !== 'template_sent' && r.status !== 'failed') {
+                                outside24hNoTemplateCount++;
+                            }
+                        });
+                    }
+                } else {
+                    totalFail += batchRecipients.length;
                 }
-                loadAll();
-            } else {
-                setBroadcastError(data?.error || 'Broadcast completed with notices or partial delivery.');
             }
+
+            const combinedResult = {
+                status: 'completed',
+                total: preparedRecipients.length,
+                success_count: totalSuccess,
+                fail_count: totalFail,
+                results: allResults
+            };
+
+            setBroadcastResult(combinedResult);
+            setBroadcastSuccessStats({
+                successCount: totalSuccess,
+                failCount: totalFail,
+                total: preparedRecipients.length
+            });
+            setShowBroadcastConfirmModal(false);
+
+            if (totalSuccess === 0 && totalFail > 0) {
+                const sampleErr = allResults.find((r: any) => r.error)?.error;
+                setBroadcastError(`Delivery failed for ${totalFail} recipient(s)${sampleErr ? `: ${sampleErr}` : '. Please verify Meta WhatsApp Cloud API credentials.'}`);
+            } else if (outside24hNoTemplateCount > 0 && !broadcastTemplateName.trim()) {
+                setBroadcastError(`Notice: ${outside24hNoTemplateCount} recipient(s) have not chatted with the bot in the last 24h. Meta WhatsApp requires an Approved Template Name (e.g. hello_world or your approved promo template) to deliver to users outside 24 hours.`);
+            }
+
+            if (Platform.OS !== 'web') {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            }
+            loadAll();
         } catch (err: any) {
             console.error('Broadcast execution error:', err);
             setBroadcastError(err.message || 'Network error while broadcasting.');
         } finally {
             setBroadcasting(false);
+            setBroadcastProgressText('');
         }
     };
 
@@ -1290,6 +1320,15 @@ export default function WhatsAppBotAdmin() {
                                 <Text style={s.inputLabel}>Target Audience:</Text>
                                 <View style={s.audienceRow}>
                                     <TouchableOpacity
+                                        onPress={() => setBroadcastAudience('active_24h')}
+                                        style={[s.audienceBtn, broadcastAudience === 'active_24h' && s.audienceBtnActive]}
+                                    >
+                                        <Text style={[s.audienceBtnText, broadcastAudience === 'active_24h' && s.audienceBtnTextActive]}>
+                                            🟢 Active 24h (Instant)
+                                        </Text>
+                                    </TouchableOpacity>
+
+                                    <TouchableOpacity
                                         onPress={() => setBroadcastAudience('all_registered')}
                                         style={[s.audienceBtn, broadcastAudience === 'all_registered' && s.audienceBtnActive]}
                                     >
@@ -1364,6 +1403,27 @@ export default function WhatsAppBotAdmin() {
                                         )}
                                     </View>
                                 )}
+
+                                {/* Optional Meta Approved Template Name (Required by Meta for users outside 24h window) */}
+                                <View style={{ marginTop: 12 }}>
+                                    <Text style={s.inputLabel}>Meta Template Name (Optional — for users outside 24h window):</Text>
+                                    <TextInput
+                                        value={broadcastTemplateName}
+                                        onChangeText={setBroadcastTemplateName}
+                                        placeholder="e.g. hello_world or your approved Meta template name"
+                                        autoCapitalize="none"
+                                        style={[s.input, { height: 42 }]}
+                                    />
+                                    <Text style={{ fontSize: 10, color: C.slate500, marginTop: 4 }}>
+                                        💡 Active 24h users receive your custom text/media directly. For users who haven&apos;t messaged in 24h, enter an approved Meta Template name.
+                                    </Text>
+                                </View>
+
+                                {broadcastProgressText ? (
+                                    <View style={{ marginTop: 10, padding: 10, borderRadius: 8, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE' }}>
+                                        <Text style={{ fontSize: 12, color: '#1D4ED8', fontWeight: '700' }}>⏳ {broadcastProgressText}</Text>
+                                    </View>
+                                ) : null}
 
                                 {/* Message Composer */}
                                 <View style={{ marginTop: 14 }}>

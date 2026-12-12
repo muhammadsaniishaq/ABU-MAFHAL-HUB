@@ -322,16 +322,17 @@ async function findUserProfileByPhone(supabaseAdmin: any, waPhone: string): Prom
 
 
 // Helper: Send message back to user via WhatsApp Meta Cloud API
-async function sendWhatsAppMessage(
+async function sendWhatsAppMessageDetailed(
     toPhone: string,
     messageText: string,
     phoneNumberId: string,
     accessToken: string
-): Promise<boolean> {
+): Promise<{ ok: boolean; error?: string; messageId?: string }> {
     try {
         if (!phoneNumberId || !accessToken) {
-            console.error("[WhatsApp Bot] Missing WHATSAPP_PHONE_NUMBER_ID or WHATSAPP_ACCESS_TOKEN");
-            return false;
+            const msg = "Missing WHATSAPP_PHONE_NUMBER_ID or WHATSAPP_ACCESS_TOKEN";
+            console.error("[WhatsApp Bot]", msg);
+            return { ok: false, error: msg };
         }
 
         const url = `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`;
@@ -354,15 +355,76 @@ async function sendWhatsAppMessage(
 
         const data = await res.json().catch(() => null);
         if (!res.ok) {
+            const errMsg = data?.error?.error_user_msg || data?.error?.message || `Meta API HTTP ${res.status}`;
             console.error("[WhatsApp Bot] Send error:", res.status, JSON.stringify(data));
-            return false;
+            return { ok: false, error: errMsg };
         }
 
         console.log(`[WhatsApp Bot] Message sent successfully to ${toPhone}`);
-        return true;
-    } catch (err) {
+        return { ok: true, messageId: data?.messages?.[0]?.id };
+    } catch (err: any) {
         console.error("[WhatsApp Bot] Exception in sendWhatsAppMessage:", err);
-        return false;
+        return { ok: false, error: err?.message || 'Network exception' };
+    }
+}
+
+async function sendWhatsAppMessage(
+    toPhone: string,
+    messageText: string,
+    phoneNumberId: string,
+    accessToken: string
+): Promise<boolean> {
+    const res = await sendWhatsAppMessageDetailed(toPhone, messageText, phoneNumberId, accessToken);
+    return res.ok;
+}
+
+async function sendWhatsAppTemplate(
+    toPhone: string,
+    templateName: string,
+    languageCode: string,
+    bodyParams: string[],
+    phoneNumberId: string,
+    accessToken: string
+): Promise<{ ok: boolean; error?: string; messageId?: string }> {
+    try {
+        if (!phoneNumberId || !accessToken) {
+            return { ok: false, error: "Missing WHATSAPP_PHONE_NUMBER_ID or WHATSAPP_ACCESS_TOKEN" };
+        }
+        const payload: any = {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: toPhone,
+            type: 'template',
+            template: {
+                name: templateName.trim(),
+                language: { code: (languageCode || 'en_US').trim() }
+            }
+        };
+        if (bodyParams && bodyParams.length > 0) {
+            payload.template.components = [
+                {
+                    type: 'body',
+                    parameters: bodyParams.map(p => ({ type: 'text', text: String(p).slice(0, 1024) }))
+                }
+            ];
+        }
+        const res = await fetch(`https://graph.facebook.com/v21.0/${phoneNumberId}/messages`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${accessToken}`,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+            const errMsg = data?.error?.error_user_msg || data?.error?.message || `Meta Template HTTP ${res.status}`;
+            console.error(`[WhatsApp Bot] Template "${templateName}" send error to ${toPhone}:`, res.status, JSON.stringify(data));
+            return { ok: false, error: errMsg };
+        }
+        return { ok: true, messageId: data?.messages?.[0]?.id };
+    } catch (err: any) {
+        return { ok: false, error: err?.message || 'Template network exception' };
     }
 }
 
@@ -696,6 +758,26 @@ Deno.serve(async (req: Request) => {
                 }
 
                 const uniqueRecipients = Array.from(new Set(validRecipients));
+                const templateName = String(body.template_name || '').trim();
+                const templateLang = String(body.template_language || 'en_US').trim();
+                const forceTemplate = body.force_template === true;
+
+                // Identify which recipients are inside Meta's active 24-hour customer service window
+                const active24hSet = new Set<string>();
+                try {
+                    const sinceIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+                    const { data: recentSessions } = await supabaseAdmin
+                        .from('whatsapp_bot_sessions')
+                        .select('phone_number')
+                        .gte('last_interaction', sinceIso);
+                    if (recentSessions) {
+                        recentSessions.forEach((s: any) => {
+                            let c = String(s.phone_number || '').replace(/\D/g, '');
+                            if (c.startsWith('0') && c.length === 11) c = '234' + c.slice(1);
+                            if (c) active24hSet.add(c);
+                        });
+                    }
+                } catch (_) {}
 
                 const mediaUrl = body.media_url ? String(body.media_url).trim() : '';
                 const mediaType = body.media_type || (
@@ -755,7 +837,19 @@ Deno.serve(async (req: Request) => {
                         let textSent = false;
                         let errorReason = '';
 
-                        if (mediaUrl && (mediaType === 'image' || mediaType === 'video' || mediaType === 'document')) {
+                        const in24hWindow = active24hSet.has(clean);
+                        let deliveredViaTemplate = false;
+
+                        if (templateName && (forceTemplate || !in24hWindow)) {
+                            // Outside 24h window (or forced template): use approved Meta WhatsApp Template
+                            const bodyParams = Array.isArray(body.template_params) ? body.template_params : [];
+                            const tplRes = await sendWhatsAppTemplate(clean, templateName, templateLang, bodyParams, phoneNumberId, accessToken);
+                            sent = tplRes.ok;
+                            deliveredViaTemplate = tplRes.ok;
+                            if (!tplRes.ok) {
+                                errorReason = tplRes.error || `Failed to send template "${templateName}"`;
+                            }
+                        } else if (mediaUrl && (mediaType === 'image' || mediaType === 'video' || mediaType === 'document')) {
                             try {
                                 const payload: any = {
                                     messaging_product: 'whatsapp',
@@ -791,8 +885,10 @@ Deno.serve(async (req: Request) => {
 
                                     // Fallback to sending text if media attachment was rejected by Meta
                                     if (msg) {
-                                        textSent = await sendWhatsAppMessage(clean, msg, phoneNumberId, accessToken);
-                                        sent = textSent;
+                                        const txtRes = await sendWhatsAppMessageDetailed(clean, msg, phoneNumberId, accessToken);
+                                        textSent = txtRes.ok;
+                                        sent = txtRes.ok;
+                                        if (!txtRes.ok && txtRes.error) errorReason = txtRes.error;
                                     }
                                 } else {
                                     // If message exceeded 1024 characters, send full text as follow-up
@@ -804,48 +900,57 @@ Deno.serve(async (req: Request) => {
                                 errorReason = metaEx?.message || 'Network exception';
                                 console.error(`[WhatsApp Broadcast] Exception sending media to ${clean}:`, metaEx);
                                 if (msg) {
-                                    textSent = await sendWhatsAppMessage(clean, msg, phoneNumberId, accessToken);
-                                    sent = textSent;
+                                    const txtRes = await sendWhatsAppMessageDetailed(clean, msg, phoneNumberId, accessToken);
+                                    textSent = txtRes.ok;
+                                    sent = txtRes.ok;
+                                    if (!txtRes.ok && txtRes.error) errorReason = txtRes.error;
                                 }
                             }
                         } else {
-                            sent = await sendWhatsAppMessage(clean, msg, phoneNumberId, accessToken);
-                            textSent = sent;
-                            if (!sent) {
-                                errorReason = 'Failed to deliver text message via Meta API';
+                            const txtRes = await sendWhatsAppMessageDetailed(clean, msg, phoneNumberId, accessToken);
+                            sent = txtRes.ok;
+                            textSent = txtRes.ok;
+                            if (!txtRes.ok) {
+                                errorReason = txtRes.error || 'Failed to deliver text message via Meta API';
                             }
                         }
 
                         if (sent) {
                             successCount++;
-                            const deliveryStatus = mediaSent ? 'sent' : (textSent ? 'text_only' : 'sent');
+                            const deliveryStatus = deliveredViaTemplate ? 'template_sent' : (mediaSent ? 'sent' : 'text_sent');
                             results.push({
                                 to: clean,
                                 status: deliveryStatus,
+                                in_24h_window: in24hWindow,
                                 media_delivered: mediaSent,
                                 ...(mediaSent ? { media: mediaType } : {}),
-                                ...(textSent && !mediaSent ? { warning: `Media failed (${errorReason}), text message delivered instead` } : {})
+                                ...(mediaUrl && textSent && !mediaSent ? { warning: `Media failed (${errorReason}), text message delivered instead` } : {}),
+                                ...(!in24hWindow && !deliveredViaTemplate ? { note: 'Outside 24h window — Meta may hold free-form text unless a Template Name is used' } : {})
                             });
 
                             try {
                                 await supabaseAdmin.from('whatsapp_bot_logs').insert({
                                     phone_number: clean,
                                     direction: 'outgoing',
-                                    message_type: mediaSent ? mediaType : 'text',
-                                    content: msg || (mediaType === 'video' ? '🎥 [Video Sent]' : mediaType === 'image' ? '📷 [Image Sent]' : '📄 [Document Sent]'),
+                                    message_type: deliveredViaTemplate ? 'template' : (mediaSent ? mediaType : 'text'),
+                                    content: deliveredViaTemplate
+                                        ? `📋 [Template: ${templateName}] ${msg || ''}`.trim()
+                                        : (msg || (mediaType === 'video' ? '🎥 [Video Sent]' : mediaType === 'image' ? '📷 [Image Sent]' : '📄 [Document Sent]')),
                                     raw_payload: {
-                                        media_url: mediaUrl,
-                                        media_type: mediaType,
+                                        media_url: mediaUrl || undefined,
+                                        media_type: mediaUrl ? mediaType : undefined,
                                         media_id: metaMediaId || undefined,
+                                        template_name: deliveredViaTemplate ? templateName : undefined,
                                         filename: body.filename,
                                         caption: mediaCaption,
-                                        delivered_as: deliveryStatus
+                                        delivered_as: deliveryStatus,
+                                        in_24h_window: in24hWindow
                                     }
                                 });
                             } catch (_) {}
                         } else {
                             failCount++;
-                            results.push({ to: clean, status: 'failed', error: errorReason || 'Failed to deliver via Meta API' });
+                            results.push({ to: clean, status: 'failed', in_24h_window: in24hWindow, error: errorReason || 'Failed to deliver via Meta API' });
                         }
                     }));
                 }
@@ -862,12 +967,31 @@ Deno.serve(async (req: Request) => {
                 });
             }
 
-            // Ignore delivery status updates or read receipts
+            // Log failed delivery status callbacks from Meta (e.g. 131047 24-hour window expired)
             const entry = body?.entry?.[0];
             const change = entry?.changes?.[0]?.value;
             const message = change?.messages?.[0];
 
             if (!message) {
+                const statuses = change?.statuses;
+                if (Array.isArray(statuses) && statuses.length > 0) {
+                    for (const st of statuses) {
+                        if (st?.status === 'failed') {
+                            const errObj = st?.errors?.[0] || {};
+                            const errSummary = `⚠️ Meta Delivery Failed (${errObj.code || 'ERR'}): ${errObj.title || errObj.message || 'Rejected by WhatsApp'}`;
+                            console.warn(`[WhatsApp Delivery Failed] to=${st.recipient_id} -> ${errSummary}`);
+                            try {
+                                await supabaseAdmin.from('whatsapp_bot_logs').insert({
+                                    phone_number: String(st.recipient_id || ''),
+                                    direction: 'outgoing',
+                                    message_type: 'delivery_error',
+                                    content: errSummary,
+                                    raw_payload: st
+                                });
+                            } catch (_) {}
+                        }
+                    }
+                }
                 return new Response(JSON.stringify({ status: "ignored_non_message" }), {
                     headers: { ...corsHeaders, "Content-Type": "application/json" },
                     status: 200
