@@ -12,6 +12,9 @@ const jsonRes = (body: Record<string, unknown>, status = 200) =>
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
 
+// In-memory cache for neural HD IVR voice audio (instant repeat playback, zero delay)
+const ttsAudioCache = new Map<string, string>();
+
 // Base64URL helper for LiveKit JWT generation via Web Crypto HMAC-SHA256
 function base64UrlEncode(input: Uint8Array | string): string {
     const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
@@ -136,44 +139,82 @@ async function pickBestAvailableAgent(
         .eq('status', 'available')
         .order('priority', { ascending: true });
 
-    if (error || !agents || agents.length === 0) return null;
-
     const attemptedSet = new Set(attemptedIds.map(String));
-    const eligible = agents.filter((a: any) => !attemptedSet.has(String(a.id)));
-    if (eligible.length === 0) return null;
 
-    const deptLower = (department || 'general').toLowerCase();
-    const langLower = (language || 'en').toLowerCase();
+    if (!error && agents && agents.length > 0) {
+        const eligible = agents.filter((a: any) => !attemptedSet.has(String(a.id)));
+        if (eligible.length > 0) {
+            const deptLower = (department || 'general').toLowerCase();
+            const langLower = (language || 'en').toLowerCase();
 
-    const hasDept = (a: any) =>
-        Array.isArray(a.departments) &&
-        (a.departments.map((d: string) => d.toLowerCase()).includes(deptLower) ||
-            a.departments.map((d: string) => d.toLowerCase()).includes('all'));
+            const hasDept = (a: any) =>
+                Array.isArray(a.departments) &&
+                (a.departments.map((d: string) => d.toLowerCase()).includes(deptLower) ||
+                    a.departments.map((d: string) => d.toLowerCase()).includes('all'));
 
-    const hasLang = (a: any) =>
-        Array.isArray(a.languages) &&
-        a.languages.map((l: string) => l.toLowerCase()).includes(langLower);
+            const hasLang = (a: any) =>
+                Array.isArray(a.languages) &&
+                a.languages.map((l: string) => l.toLowerCase()).includes(langLower);
 
-    // Tier 1: Department Agent + Language match
-    const t1 = eligible.find((a: any) => a.role === 'agent' && hasDept(a) && hasLang(a));
-    if (t1) return t1;
+            // Tier 1: Department Agent + Language match
+            const t1 = eligible.find((a: any) => a.role === 'agent' && hasDept(a) && hasLang(a));
+            if (t1) return t1;
 
-    // Tier 2: Department Agent (any language)
-    const t2 = eligible.find((a: any) => a.role === 'agent' && hasDept(a));
-    if (t2) return t2;
+            // Tier 2: Department Agent (any language)
+            const t2 = eligible.find((a: any) => a.role === 'agent' && hasDept(a));
+            if (t2) return t2;
 
-    // Tier 3: Any available Agent (overflow)
-    const t3 = eligible.find((a: any) => a.role === 'agent');
-    if (t3) return t3;
+            // Tier 3: Any available Agent (overflow)
+            const t3 = eligible.find((a: any) => a.role === 'agent');
+            if (t3) return t3;
 
-    // Tier 4: Admin Fallback (language match first, then any available admin)
-    const t4Lang = eligible.find((a: any) => a.role === 'admin' && hasLang(a));
-    if (t4Lang) return t4Lang;
+            // Tier 4: Admin Fallback (language match first, then any available admin)
+            const t4Lang = eligible.find((a: any) => a.role === 'admin' && hasLang(a));
+            if (t4Lang) return t4Lang;
 
-    const t4Any = eligible.find((a: any) => a.role === 'admin');
-    if (t4Any) return t4Any;
+            const t4Any = eligible.find((a: any) => a.role === 'admin');
+            if (t4Any) return t4Any;
 
-    return eligible[0];
+            return eligible[0];
+        }
+    }
+
+    // Tier 5 Auto-Bootstrap: If no call_center_agents row was configured for Admin yet,
+    // auto-register the main Admin account as 'available' fallback unless they manually set offline/busy.
+    const { data: allExisting } = await supabaseAdmin.from('call_center_agents').select('user_id');
+    const registeredUserIds = new Set((allExisting || []).map((x: any) => String(x.user_id)));
+
+    const { data: adminProfiles } = await supabaseAdmin
+        .from('profiles')
+        .select('id, full_name, phone')
+        .eq('role', 'admin')
+        .limit(3);
+
+    if (adminProfiles && adminProfiles.length > 0) {
+        for (const adm of adminProfiles) {
+            if (!registeredUserIds.has(String(adm.id))) {
+                const { data: insertedAdmin } = await supabaseAdmin
+                    .from('call_center_agents')
+                    .upsert({
+                        user_id: adm.id,
+                        display_name: adm.full_name || 'Admin Support',
+                        phone: adm.phone || '',
+                        role: 'admin',
+                        departments: ['data', 'airtime', 'nin', 'bvn', 'cac', 'wallet'],
+                        languages: ['en', 'ha'],
+                        status: 'available',
+                        priority: 99,
+                    }, { onConflict: 'user_id' })
+                    .select('*')
+                    .single();
+                if (insertedAdmin && !attemptedSet.has(String(insertedAdmin.id))) {
+                    return insertedAdmin;
+                }
+            }
+        }
+    }
+
+    return null;
 }
 
 async function getLiveKitVault(supabaseAdmin: any) {
@@ -236,6 +277,72 @@ Deno.serve(async (req: Request) => {
         const isAdmin = ['admin', 'super_admin', 'owner'].includes(String(callerProfile?.role || '').toLowerCase());
         const body = await req.json().catch(() => ({}));
         const action = String(body?.action || '').trim();
+
+        // ─── 0. NEURAL HD TTS (Crystal Clear Hausa & English IVR Voice) ─────
+        if (action === 'tts') {
+            const text = String(body?.text || '').trim();
+            const lang = String(body?.language || 'en').toLowerCase();
+            if (!text) return jsonRes({ success: false, fallbackTts: true });
+
+            const cacheKey = `${lang}:${text}`;
+            const cached = ttsAudioCache.get(cacheKey);
+            if (cached) {
+                return jsonRes({ success: true, audioBase64: cached, mimeType: 'audio/mpeg', cached: true });
+            }
+
+            let openAiKey = Deno.env.get('OPENAI_API_KEY') || Deno.env.get('EXPO_PUBLIC_OPENAI_KEY') || '';
+            if (!openAiKey) {
+                try {
+                    const { data: keyRows } = await supabaseAdmin
+                        .from('system_secrets')
+                        .select('key, value')
+                        .in('key', ['OPENAI_API_KEY', 'EXPO_PUBLIC_OPENAI_KEY']);
+                    if (keyRows && keyRows.length > 0) {
+                        openAiKey = String(keyRows[0].value || '').trim();
+                    }
+                } catch (_) {}
+            }
+
+            if (!openAiKey) {
+                return jsonRes({ success: false, fallbackTts: true, reason: 'no_openai_key' });
+            }
+
+            try {
+                const ttsRes = await fetch('https://api.openai.com/v1/audio/speech', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${openAiKey}`,
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        model: 'tts-1',
+                        voice: lang === 'ha' ? 'onyx' : 'nova',
+                        input: text,
+                        response_format: 'mp3',
+                        speed: lang === 'ha' ? 0.9 : 0.96,
+                    }),
+                });
+
+                if (!ttsRes.ok) {
+                    return jsonRes({ success: false, fallbackTts: true, reason: `openai_${ttsRes.status}` });
+                }
+
+                const arrBuf = await ttsRes.arrayBuffer();
+                const bytes = new Uint8Array(arrBuf);
+                let binary = '';
+                const chunkSize = 0x8000;
+                for (let i = 0; i < bytes.length; i += chunkSize) {
+                    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+                }
+                const b64 = btoa(binary);
+                if (ttsAudioCache.size < 40) {
+                    ttsAudioCache.set(cacheKey, b64);
+                }
+                return jsonRes({ success: true, audioBase64: b64, mimeType: 'audio/mpeg', cached: false });
+            } catch (ttsErr: any) {
+                return jsonRes({ success: false, fallbackTts: true, reason: ttsErr?.message });
+            }
+        }
 
         // ─── 1. START CALL (Initialize IVR Session) ──────────────────────────
         if (action === 'start_call') {

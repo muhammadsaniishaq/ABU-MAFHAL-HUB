@@ -11,7 +11,7 @@ import {
     RefreshControl,
     Linking,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../../services/supabase';
@@ -28,6 +28,7 @@ const ALL_DEPARTMENTS = [
 
 export default function AdminCallCenterConsole() {
     const router = useRouter();
+    const insets = useSafeAreaInsets();
     const [tab, setTab] = useState<'queue' | 'agents' | 'logs'>('queue');
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -234,7 +235,7 @@ export default function AdminCallCenterConsole() {
             </View>
 
             <ScrollView
-                contentContainerStyle={s.body}
+                contentContainerStyle={[s.body, { paddingBottom: Math.max(insets.bottom + 36, 48) }]}
                 refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => loadData()} />}
             >
                 {loading ? (

@@ -9,16 +9,21 @@ import {
     Animated,
     Easing,
     ScrollView,
+    Image,
     Linking,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
+import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
+import { Audio } from 'expo-av';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '../../services/supabase';
 import { buildLiveKitMeetUrl } from '../../services/livekit';
+
+const BRAND_LOGO = require('../../assets/images/logo.png');
 
 type CallPhase =
     | 'IDLE'
@@ -36,22 +41,23 @@ interface ServiceOption {
     id: string;
     labelEn: string;
     labelHa: string;
+    spokenHa: string;
     icon: keyof typeof Ionicons.glyphMap;
 }
 
 const SERVICE_OPTIONS: ServiceOption[] = [
-    { key: '1', id: 'data', labelEn: 'Data Support', labelHa: 'Taimakon Data', icon: 'wifi' },
-    { key: '2', id: 'airtime', labelEn: 'Airtime Support', labelHa: 'Taimakon Airtime', icon: 'call' },
-    { key: '3', id: 'nin', labelEn: 'NIN Services', labelHa: 'Ayyukan NIN', icon: 'card' },
-    { key: '4', id: 'bvn', labelEn: 'BVN Services', labelHa: 'Ayyukan BVN', icon: 'finger-print' },
-    { key: '5', id: 'cac', labelEn: 'CAC Registration', labelHa: 'Rajistar CAC', icon: 'business' },
-    { key: '6', id: 'wallet', labelEn: 'Wallet & Others', labelHa: 'Walet & Sauransu', icon: 'wallet' },
+    { key: '1', id: 'data', labelEn: 'Data Support', labelHa: 'Taimakon Data', spokenHa: 'taimakon data', icon: 'wifi' },
+    { key: '2', id: 'airtime', labelEn: 'Airtime', labelHa: 'Katin Kira', spokenHa: 'taimakon katin kira', icon: 'call' },
+    { key: '3', id: 'nin', labelEn: 'NIN Services', labelHa: 'Aikin NIN', spokenHa: 'ayyukan NIN', icon: 'card' },
+    { key: '4', id: 'bvn', labelEn: 'BVN Services', labelHa: 'Aikin BVN', spokenHa: 'ayyukan BVN', icon: 'finger-print' },
+    { key: '5', id: 'cac', labelEn: 'CAC Reg', labelHa: 'Rajistar CAC', spokenHa: 'rajistar kasuwanci ta CAC', icon: 'business' },
+    { key: '6', id: 'wallet', labelEn: 'Wallet & More', labelHa: 'Walet & Wasu', spokenHa: 'walet da sauran ayyuka', icon: 'wallet' },
 ];
 
 const KEYPAD_ROWS = [
     [
-        { digit: '1', sub: 'DATA / EN' },
-        { digit: '2', sub: 'AIR / HA' },
+        { digit: '1', sub: 'DATA • EN' },
+        { digit: '2', sub: 'AIR • HA' },
         { digit: '3', sub: 'NIN' },
     ],
     [
@@ -71,17 +77,29 @@ const KEYPAD_ROWS = [
     ],
 ];
 
+// Authentic DTMF frequency pairs (Hz) used by flagship phone dialers
+const DTMF_FREQS: Record<string, [number, number]> = {
+    '1': [697, 1209], '2': [697, 1336], '3': [697, 1477],
+    '4': [770, 1209], '5': [770, 1336], '6': [770, 1477],
+    '7': [852, 1209], '8': [852, 1336], '9': [852, 1477],
+    '*': [941, 1209], '0': [941, 1336], '#': [941, 1477],
+};
+
 export default function InAppVoiceCallScreen() {
     const router = useRouter();
+    const insets = useSafeAreaInsets();
 
     const [phase, setPhase] = useState<CallPhase>('IDLE');
-    const [callId, setCallId] = useState<string | null>(null);
+    const [preferredIntroLang, setPreferredIntroLang] = useState<'en' | 'ha'>('ha');
     const [selectedService, setSelectedService] = useState<ServiceOption | null>(null);
     const [selectedLang, setSelectedLang] = useState<'en' | 'ha' | null>(null);
     const [agentName, setAgentName] = useState<string>('');
-    const [agentRole, setAgentRole] = useState<string>('agent');
     const [statusHeadline, setStatusHeadline] = useState('Abu Mafhal Voice Care');
-    const [ivrSubtitle, setIvrSubtitle] = useState('Tap Start Call to connect with our automated IVR & live support team');
+    const [ivrSubtitle, setIvrSubtitle] = useState('HD Encrypted IVR & Direct Support');
+    const [spokenCaption, setSpokenCaption] = useState(
+        'Zaɓi yaren maraba (Hausa ko English) sannan ka danna kiran waya domin magana da wakilinmu.'
+    );
+    const [isSpeaking, setIsSpeaking] = useState(false);
     const [isMuted, setIsMuted] = useState(false);
     const [isSpeaker, setIsSpeaker] = useState(true);
     const [showKeypad, setShowKeypad] = useState(true);
@@ -89,55 +107,135 @@ export default function InAppVoiceCallScreen() {
     const [ringCountdown, setRingCountdown] = useState(25);
     const [livekitUrl, setLivekitUrl] = useState<string>('');
     const [ivrPath, setIvrPath] = useState<any[]>([]);
+    const [dialedDigits, setDialedDigits] = useState<string>('');
 
     const callIdRef = useRef<string | null>(null);
     const phaseRef = useRef<CallPhase>('IDLE');
     const ringTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const callTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const realtimeChannelRef = useRef<any>(null);
-    const pulseAnim = useRef(new Animated.Value(1)).current;
+    const activeSoundRef = useRef<Audio.Sound | null>(null);
+    const activeWebAudioRef = useRef<any>(null);
+    const audioCtxRef = useRef<any>(null);
+    const speechEpochRef = useRef<number>(0);
+
+    // Smooth flagship animations
+    const sonar1 = useRef(new Animated.Value(0)).current;
+    const sonar2 = useRef(new Animated.Value(0)).current;
+    const eqBars = useRef([
+        new Animated.Value(0.35),
+        new Animated.Value(0.65),
+        new Animated.Value(0.95),
+        new Animated.Value(0.55),
+        new Animated.Value(0.4),
+    ]).current;
 
     useEffect(() => {
         phaseRef.current = phase;
     }, [phase]);
 
+    // Continuous flagship sonar rings
     useEffect(() => {
-        const loop = Animated.loop(
-            Animated.sequence([
-                Animated.timing(pulseAnim, { toValue: 1.18, duration: 1000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-                Animated.timing(pulseAnim, { toValue: 1, duration: 1000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-            ])
-        );
-        loop.start();
-        return () => loop.stop();
-    }, []);
+        const makeRing = (val: Animated.Value, delayMs: number) =>
+            Animated.loop(
+                Animated.sequence([
+                    Animated.delay(delayMs),
+                    Animated.timing(val, { toValue: 1, duration: 2200, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+                    Animated.timing(val, { toValue: 0, duration: 0, useNativeDriver: true }),
+                ])
+            );
 
-    // Safe TTS voice prompt helper (Mobile Expo Speech + Web Speech API)
-    const speakPrompt = useCallback((text: string, lang: 'en' | 'ha' = 'en') => {
-        try {
-            if (Platform.OS === 'web') {
-                if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                    window.speechSynthesis.cancel();
-                    const utter = new SpeechSynthesisUtterance(text);
-                    utter.lang = lang === 'ha' ? 'ha-NG' : 'en-NG';
-                    utter.rate = 0.94;
-                    utter.pitch = 1.0;
-                    window.speechSynthesis.speak(utter);
-                }
-                return;
-            }
-            Speech.stop();
-            Speech.speak(text, {
-                language: lang === 'ha' ? 'en-NG' : 'en-US',
-                rate: 0.92,
-                pitch: 1.0,
-            });
-        } catch (err) {
-            console.warn('[VoiceCall] TTS note:', err);
+        const a1 = makeRing(sonar1, 0);
+        const a2 = makeRing(sonar2, 1100);
+        a1.start();
+        a2.start();
+        return () => {
+            a1.stop();
+            a2.stop();
+        };
+    }, [sonar1, sonar2]);
+
+    // Animated voice equalizer bars while speaking or connected
+    useEffect(() => {
+        if (!isSpeaking && phase !== 'CONNECTED' && phase !== 'RINGING') {
+            eqBars.forEach(b => b.setValue(0.3));
+            return;
         }
+        const anims = eqBars.map((bar, i) =>
+            Animated.loop(
+                Animated.sequence([
+                    Animated.timing(bar, {
+                        toValue: 0.95,
+                        duration: 240 + i * 75,
+                        easing: Easing.inOut(Easing.ease),
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(bar, {
+                        toValue: 0.25,
+                        duration: 260 + i * 65,
+                        easing: Easing.inOut(Easing.ease),
+                        useNativeDriver: true,
+                    }),
+                ])
+            )
+        );
+        anims.forEach(a => a.start());
+        return () => anims.forEach(a => a.stop());
+    }, [isSpeaking, phase, eqBars]);
+
+    // Flagship Phone Keypad DTMF Tone Generator
+    const playDtmfTone = useCallback((digit: string) => {
+        if (Platform.OS !== 'web') {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+            return;
+        }
+        try {
+            const pair = DTMF_FREQS[digit];
+            if (!pair || typeof window === 'undefined') return;
+            const AudioContextCls = (window as any).AudioContext || (window as any).webkitAudioContext;
+            if (!AudioContextCls) return;
+            if (!audioCtxRef.current) {
+                audioCtxRef.current = new AudioContextCls();
+            }
+            const ctx = audioCtxRef.current;
+            if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+            const osc1 = ctx.createOscillator();
+            const osc2 = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc1.frequency.value = pair[0];
+            osc2.frequency.value = pair[1];
+            gain.gain.setValueAtTime(0.08, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+            osc1.connect(gain);
+            osc2.connect(gain);
+            gain.connect(ctx.destination);
+            osc1.start();
+            osc2.start();
+            osc1.stop(ctx.currentTime + 0.15);
+            osc2.stop(ctx.currentTime + 0.15);
+        } catch (_) {}
     }, []);
 
-    const stopSpeech = useCallback(() => {
+    const stopSpeech = useCallback(async () => {
+        speechEpochRef.current += 1;
+        setIsSpeaking(false);
+        try {
+            if (activeWebAudioRef.current) {
+                activeWebAudioRef.current.pause();
+                activeWebAudioRef.current.currentTime = 0;
+                activeWebAudioRef.current = null;
+            }
+        } catch (_) {}
+
+        try {
+            if (activeSoundRef.current) {
+                const s = activeSoundRef.current;
+                activeSoundRef.current = null;
+                await s.stopAsync().catch(() => {});
+                await s.unloadAsync().catch(() => {});
+            }
+        } catch (_) {}
+
         try {
             if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
                 window.speechSynthesis.cancel();
@@ -146,6 +244,109 @@ export default function InAppVoiceCallScreen() {
             }
         } catch (_) {}
     }, []);
+
+    // Crystal-Clear Neural HD TTS with automatic device speech fallback
+    const speakPrompt = useCallback(async (text: string, lang: 'en' | 'ha' = 'en') => {
+        await stopSpeech();
+        const myEpoch = speechEpochRef.current;
+        setSpokenCaption(text);
+        setIsSpeaking(true);
+
+        // 1. Try Server-Side Neural HD Voice (crystal clear Hausa & English MP3)
+        try {
+            const { data } = await supabase.functions.invoke('voice-call-center', {
+                body: { action: 'tts', text, language: lang },
+            });
+
+            if (speechEpochRef.current !== myEpoch) return;
+
+            if (data?.success && data?.audioBase64) {
+                const dataUri = `data:${data.mimeType || 'audio/mpeg'};base64,${data.audioBase64}`;
+                if (Platform.OS === 'web' && typeof window !== 'undefined' && (window as any).Audio) {
+                    const audio = new (window as any).Audio(dataUri);
+                    audio.volume = isSpeaker ? 1.0 : 0.6;
+                    activeWebAudioRef.current = audio;
+                    audio.onended = () => {
+                        if (speechEpochRef.current === myEpoch) setIsSpeaking(false);
+                        if (activeWebAudioRef.current === audio) activeWebAudioRef.current = null;
+                    };
+                    audio.onerror = () => {
+                        if (speechEpochRef.current === myEpoch) setIsSpeaking(false);
+                    };
+                    await audio.play();
+                    return;
+                } else {
+                    await Audio.setAudioModeAsync({
+                        playsInSilentModeIOS: true,
+                        staysActiveInBackground: false,
+                        shouldDuckAndroid: true,
+                        playThroughEarpieceAndroid: !isSpeaker,
+                    }).catch(() => {});
+
+                    const { sound } = await Audio.Sound.createAsync(
+                        { uri: dataUri },
+                        { shouldPlay: true, volume: 1.0 }
+                    );
+                    if (speechEpochRef.current !== myEpoch) {
+                        await sound.unloadAsync().catch(() => {});
+                        return;
+                    }
+                    activeSoundRef.current = sound;
+                    sound.setOnPlaybackStatusUpdate((st) => {
+                        if (st.isLoaded && !st.isPlaying && st.didJustFinish) {
+                            if (speechEpochRef.current === myEpoch) setIsSpeaking(false);
+                            sound.unloadAsync().catch(() => {});
+                            if (activeSoundRef.current === sound) activeSoundRef.current = null;
+                        }
+                    });
+                    return;
+                }
+            }
+        } catch (neuralErr) {
+            console.warn('[VoiceCall] Neural TTS note, using crisp device fallback:', neuralErr);
+        }
+
+        if (speechEpochRef.current !== myEpoch) return;
+
+        // 2. Fallback: Crisp slowed device TTS (with best available Nigerian/UK/Hausa voice)
+        try {
+            if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+                const utter = new SpeechSynthesisUtterance(text);
+                const voices = window.speechSynthesis.getVoices() || [];
+                const preferred =
+                    voices.find(v => v.lang.toLowerCase().startsWith(lang === 'ha' ? 'ha' : 'en-ng')) ||
+                    voices.find(v => v.lang.toLowerCase().startsWith('en-gb')) ||
+                    voices[0];
+                if (preferred) utter.voice = preferred;
+                utter.lang = lang === 'ha' ? 'ha-NG' : 'en-NG';
+                utter.rate = lang === 'ha' ? 0.84 : 0.92;
+                utter.onend = () => {
+                    if (speechEpochRef.current === myEpoch) setIsSpeaking(false);
+                };
+                utter.onerror = () => {
+                    if (speechEpochRef.current === myEpoch) setIsSpeaking(false);
+                };
+                window.speechSynthesis.speak(utter);
+                return;
+            }
+
+            Speech.stop();
+            Speech.speak(text, {
+                language: lang === 'ha' ? 'en-NG' : 'en-US',
+                rate: lang === 'ha' ? 0.82 : 0.9,
+                pitch: 1.0,
+                onDone: () => {
+                    if (speechEpochRef.current === myEpoch) setIsSpeaking(false);
+                },
+                onError: () => {
+                    if (speechEpochRef.current === myEpoch) setIsSpeaking(false);
+                },
+            });
+        } catch (_) {
+            setIsSpeaking(false);
+        }
+    }, [isSpeaker, stopSpeech]);
 
     const clearAllTimers = useCallback(() => {
         if (ringTimerRef.current) {
@@ -178,57 +379,77 @@ export default function InAppVoiceCallScreen() {
         };
     }, [stopSpeech, clearAllTimers, cleanupRealtime]);
 
-    const playWelcomeAndServiceMenu = useCallback(() => {
+    const playWelcomeAndServiceMenu = useCallback((langOverride?: 'en' | 'ha') => {
+        const promptLang = langOverride || preferredIntroLang;
         setPhase('IVR_SERVICE');
         setSelectedService(null);
         setSelectedLang(null);
-        setStatusHeadline('Welcome to Abu Mafhal Sub');
-        setIvrSubtitle('Press 1: Data • 2: Airtime • 3: NIN • 4: BVN • 5: CAC • 6: Wallet');
-        speakPrompt(
-            'Welcome to Abu Mafhal Sub Customer Care. ' +
-            'For Data support, press 1. ' +
-            'For Airtime support, press 2. ' +
-            'For NIN services, press 3. ' +
-            'For BVN services, press 4. ' +
-            'For CAC registration, press 5. ' +
-            'For Wallet and other support, press 6. ' +
-            'Press 0 to repeat this menu.',
-            'en'
-        );
-    }, [speakPrompt]);
+        setDialedDigits('');
+        setShowKeypad(true);
+
+        if (promptLang === 'ha') {
+            setStatusHeadline('Barka da Zuwa Abu Mafhal');
+            setIvrSubtitle('Danna: 1 Data • 2 Airtime • 3 NIN • 4 BVN • 5 CAC • 6 Walet');
+            speakPrompt(
+                'Barka da zuwa cibiyar kula da abokan ciniki ta Abu Mafhal Sub. ' +
+                'Domin taimakon Data, danna ɗaya. ' +
+                'Domin taimakon katin kira na Airtime, danna biyu. ' +
+                'Domin aikin NIN, danna uku. ' +
+                'Domin aikin BVN, danna huɗu. ' +
+                'Domin rajistar CAC, danna biyar. ' +
+                'Domin Walet ko sauran ayyuka, danna shida. ' +
+                'Danna sifili domin sake ji.',
+                'ha'
+            );
+        } else {
+            setStatusHeadline('Welcome to Abu Mafhal Care');
+            setIvrSubtitle('Press: 1 Data • 2 Airtime • 3 NIN • 4 BVN • 5 CAC • 6 Wallet');
+            speakPrompt(
+                'Welcome to Abu Mafhal Sub Customer Care. ' +
+                'For Data support, press 1. ' +
+                'For Airtime support, press 2. ' +
+                'For NIN services, press 3. ' +
+                'For BVN services, press 4. ' +
+                'For CAC registration, press 5. ' +
+                'For Wallet and other enquiries, press 6. ' +
+                'Press 0 to repeat.',
+                'en'
+            );
+        }
+    }, [preferredIntroLang, speakPrompt]);
 
     const playLanguageMenu = useCallback((service: ServiceOption) => {
         setPhase('IVR_LANGUAGE');
-        setStatusHeadline(`${service.labelEn} Selected`);
-        setIvrSubtitle('For English press 1 • Domin Hausa danna 2 • Press * to go back');
+        setStatusHeadline(preferredIntroLang === 'ha' ? `${service.labelHa}` : `${service.labelEn}`);
+        setIvrSubtitle('For English press 1  •  Domin Hausa danna 2');
         speakPrompt(
-            `You selected ${service.labelEn}. ` +
-            'Please choose your preferred language. ' +
+            `Kun zaɓi ${service.spokenHa}. ` +
+            'Yanzu zaɓi yaren da kuke son magana da shi. ' +
             'For English, press 1. ' +
-            'Domin Hausa, danna 2. ' +
-            'Press star to go back, or 0 to repeat.',
-            'en'
+            'Domin yaren Hausa mai tsabta, danna biyu. ' +
+            'Danna alamar tauraro domin komawa baya.',
+            'ha'
         );
-    }, [speakPrompt]);
+    }, [preferredIntroLang, speakPrompt]);
 
     const enterApologyState = useCallback((lang: 'en' | 'ha') => {
         clearAllTimers();
         setPhase('APOLOGY');
         setShowKeypad(true);
         if (lang === 'ha') {
-            setStatusHeadline('Muna Ba Ka Haƙuri');
-            setIvrSubtitle('Dukkan wakilanmu suna aiki. Danna 1 don mu sake kiranka, ko 0 don komawa farko.');
+            setStatusHeadline('Muna Ba Ku Haƙuri');
+            setIvrSubtitle('Danna 1 domin mu sake kiranku • Danna 0 domin komawa farko');
             speakPrompt(
-                'Muna ba ka hakuri sosai. Dukkan wakilanmu suna tare da wasu kwastomomi ko ba su kusa a wannan lokacin. ' +
-                'Danna 1 domin mu sake kiranka da zarar sun samu dama, ko danna 0 don komawa farko.',
+                'Muna ba ku haƙuri sosai. Dukkan wakilanmu suna tare da wasu kwastomomi ko ba su kusa a wannan lokacin. ' +
+                'Danna ɗaya domin mu sake kiranku da zarar an samu dama, ko ku danna sifili don komawa menu na farko.',
                 'ha'
             );
         } else {
             setStatusHeadline('All Agents Currently Busy');
-            setIvrSubtitle('Press 1 to request an instant callback • Press 0 for main menu');
+            setIvrSubtitle('Press 1 to request priority callback • Press 0 for main menu');
             speakPrompt(
-                'We sincerely apologize. All our support agents are currently assisting other customers or unavailable right now. ' +
-                'Press 1 to request a priority callback from our team, or press 0 to return to the main menu.',
+                'We sincerely apologize. All our support agents are currently busy with other customers or unavailable right now. ' +
+                'Press 1 to request a priority callback, or press 0 to return to the main menu.',
                 'en'
             );
         }
@@ -247,18 +468,17 @@ export default function InAppVoiceCallScreen() {
         setPhase('CONNECTED');
         setAgentName(connectedAgentName || 'Support Agent');
         setShowKeypad(false);
-        setStatusHeadline(`Connected • ${connectedAgentName || 'Support Agent'}`);
-        setIvrSubtitle(lang === 'ha' ? 'An haɗa kiranka da wakilinmu cikin nasara' : 'Live voice session active');
+        setStatusHeadline(connectedAgentName || 'Support Agent');
+        setIvrSubtitle(lang === 'ha' ? 'An haɗa kiranku • Murya a kunne' : 'Connected • HD Voice Active');
         startConnectedTimer();
 
         speakPrompt(
             lang === 'ha'
-                ? `An hada kiranka da ${connectedAgentName || 'wakilinmu'}. Kana iya magana yanzu.`
-                : `You are now connected to ${connectedAgentName || 'a support agent'}.`,
+                ? `An haɗa kiranku da ${connectedAgentName || 'wakilinmu'} lafiya. Kuna iya fara magana yanzu.`
+                : `You are now connected with ${connectedAgentName || 'our support specialist'}. You may speak now.`,
             lang
         );
 
-        // Fetch LiveKit room token if configured in Admin Vault
         try {
             const { data } = await supabase.functions.invoke('voice-call-center', {
                 body: { action: 'get_token', callId: cId },
@@ -282,7 +502,6 @@ export default function InAppVoiceCallScreen() {
                 clearAllTimers();
                 if (phaseRef.current !== 'RINGING') return;
 
-                // Automatically overflow to NEXT available agent or Admin!
                 try {
                     const { data } = await supabase.functions.invoke('voice-call-center', {
                         body: { action: 'reroute_next_agent', callId: cId },
@@ -292,17 +511,16 @@ export default function InAppVoiceCallScreen() {
 
                     if (data?.routed && data?.agent) {
                         setAgentName(data.agent.name);
-                        setAgentRole(data.agent.role || 'agent');
-                        setStatusHeadline(`Transferring to ${data.agent.name}...`);
+                        setStatusHeadline(`Transferring • ${data.agent.name}`);
                         setIvrSubtitle(
                             lang === 'ha'
-                                ? 'Wakilin farko bai ɗaga ba — muna tura kiranka zuwa wani wakili...'
-                                : 'Agent busy — transferring to next available support agent...'
+                                ? 'Wakilin farko yana tare da wani — ana tura kira zuwa wani wakili...'
+                                : 'Agent busy — transferring to next available specialist...'
                         );
                         speakPrompt(
                             lang === 'ha'
-                                ? 'Wakilinmu yana tare da wani. Muna tura kiranka zuwa wani wakili, da fatan a dan jira.'
-                                : 'Our agent is currently busy. Transferring your call to the next available agent. Please hold.',
+                                ? 'Wakilinmu yana tare da wani kwastoma a yanzu. Muna tura kiranku zuwa wani wakili, da fatan a ɗan dakata.'
+                                : 'Our agent is currently assisting another customer. Transferring your call to the next available agent, please hold.',
                             lang
                         );
                         startRingCountdownAndOverflow(cId, data.ringTimeoutSeconds || 25, lang);
@@ -350,17 +568,13 @@ export default function InAppVoiceCallScreen() {
         if (!activeCallId) return;
 
         setPhase('ROUTING');
-        setStatusHeadline(lang === 'ha' ? 'Ana Haɗa Kira...' : 'Connecting to Agent...');
-        setIvrSubtitle(
-            lang === 'ha'
-                ? `${service.labelHa} • Yaren Hausa`
-                : `${service.labelEn} • English`
-        );
+        setStatusHeadline(lang === 'ha' ? 'Ana Tura Kiranku...' : 'Connecting Your Call...');
+        setIvrSubtitle(lang === 'ha' ? `${service.labelHa} • Yaren Hausa` : `${service.labelEn} • English`);
 
         speakPrompt(
             lang === 'ha'
-                ? `Mun gode. Da fatan za ka dan jira yayin da muke hada kiranka na ${service.labelHa} da wakilinmu.`
-                : `Thank you. Please hold while we connect your ${service.labelEn} call to an available support agent.`,
+                ? `Mun gode sosai. Da fatan za ku ɗan jira yayin da muke tura kiranku na ${service.spokenHa} zuwa ga wakilinmu.`
+                : `Thank you. Please hold while we connect your ${service.labelEn} request to an available support agent.`,
             lang
         );
 
@@ -385,12 +599,11 @@ export default function InAppVoiceCallScreen() {
             if (data.routed && data.agent) {
                 setPhase('RINGING');
                 setAgentName(data.agent.name);
-                setAgentRole(data.agent.role || 'agent');
-                setStatusHeadline(`Ringing ${data.agent.name}...`);
+                setStatusHeadline(data.agent.name);
                 setIvrSubtitle(
                     lang === 'ha'
-                        ? `Ana kiran ${data.agent.role === 'admin' ? 'Admin' : 'Wakili'} • ${service.labelHa}`
-                        : `Calling ${data.agent.role === 'admin' ? 'Admin Support' : 'Department Agent'} • ${service.labelEn}`
+                        ? `Ana kira (${data.agent.role === 'admin' ? 'Admin Support' : 'Wakili'}) • ${service.labelHa}`
+                        : `Ringing (${data.agent.role === 'admin' ? 'Admin Support' : 'Specialist'}) • ${service.labelEn}`
                 );
                 startRingCountdownAndOverflow(activeCallId, data.ringTimeoutSeconds || 25, lang);
             } else {
@@ -403,14 +616,15 @@ export default function InAppVoiceCallScreen() {
 
     const handleStartCall = async () => {
         if (Platform.OS !== 'web') {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
         }
         setLivekitUrl('');
         setIvrPath([]);
         setAgentName('');
+        setDialedDigits('');
         setShowKeypad(true);
-        setStatusHeadline('Dialing Abu Mafhal Care...');
-        setIvrSubtitle('Establishing secure voice gateway...');
+        setStatusHeadline(preferredIntroLang === 'ha' ? 'Ana Haɗa Kira...' : 'Dialing Care Center...');
+        setIvrSubtitle('Connecting to secure Abu Mafhal Voice Gateway...');
 
         try {
             const { data, error } = await supabase.functions.invoke('voice-call-center', {
@@ -418,15 +632,14 @@ export default function InAppVoiceCallScreen() {
             });
             if (error || !data?.success || !data?.call?.id) {
                 setStatusHeadline('Connection Notice');
-                setIvrSubtitle(data?.error || error?.message || 'Unable to start call session. Please try again.');
+                setIvrSubtitle(data?.error || error?.message || 'Unable to connect right now. Please try again.');
                 return;
             }
-            setCallId(data.call.id);
             callIdRef.current = data.call.id;
-            playWelcomeAndServiceMenu();
+            playWelcomeAndServiceMenu(preferredIntroLang);
         } catch (err: any) {
-            setStatusHeadline('Connection Error');
-            setIvrSubtitle(err?.message || 'Please check your internet connection and retry.');
+            setStatusHeadline('Network Error');
+            setIvrSubtitle(err?.message || 'Please check your internet connection.');
         }
     };
 
@@ -434,7 +647,7 @@ export default function InAppVoiceCallScreen() {
         if (Platform.OS !== 'web') {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
         }
-        stopSpeech();
+        await stopSpeech();
         clearAllTimers();
         cleanupRealtime();
 
@@ -445,13 +658,15 @@ export default function InAppVoiceCallScreen() {
             }).catch(() => {});
         }
         setPhase('ENDED');
-        setStatusHeadline(selectedLang === 'ha' ? 'An Yanke Kira' : 'Call Ended');
-        setIvrSubtitle(selectedLang === 'ha' ? 'Mun gode da amfani da Abu Mafhal Sub.' : 'Thank you for calling Abu Mafhal Sub.');
+        const lang = selectedLang || preferredIntroLang;
+        setStatusHeadline(lang === 'ha' ? 'An Yanke Kira' : 'Call Ended');
+        setIvrSubtitle(lang === 'ha' ? 'Mun gode da kiran Abu Mafhal Sub.' : 'Thank you for calling Abu Mafhal Sub.');
+        setSpokenCaption(lang === 'ha' ? 'Kira ya ƙare lafiya.' : 'Call ended cleanly.');
     };
 
     const handleRequestCallback = async () => {
         const activeId = callIdRef.current;
-        const lang = selectedLang || 'en';
+        const lang = selectedLang || preferredIntroLang;
         if (!activeId) return;
 
         await supabase.functions.invoke('voice-call-center', {
@@ -466,19 +681,18 @@ export default function InAppVoiceCallScreen() {
         setShowKeypad(false);
         if (lang === 'ha') {
             setStatusHeadline('An Karɓi Buƙatar Sake Kira ✅');
-            setIvrSubtitle('Wakilinmu ko Admin zai sake kiranka da zarar ya samu dama.');
-            speakPrompt('Mun gode. An karbi bukatarka. Wakilinmu zai sake kiranka nan ba da dadewa ba.', 'ha');
+            setIvrSubtitle('Wakilinmu ko Admin zai sake kiranku da zarar an samu dama.');
+            speakPrompt('Mun gode. An karɓi buƙatarku. Wakilinmu ko Admin zai sake kiranku nan ba da daɗewa ba.', 'ha');
         } else {
             setStatusHeadline('Callback Request Confirmed ✅');
-            setIvrSubtitle('A support agent or admin will contact you shortly.');
-            speakPrompt('Thank you. Your callback request has been received. Our support team will reach out to you shortly.', 'en');
+            setIvrSubtitle('A support specialist or admin will reach out to you shortly.');
+            speakPrompt('Thank you. Your callback request has been received. Our team will reach out to you shortly.', 'en');
         }
     };
 
     const handleKeypadPress = (digit: string) => {
-        if (Platform.OS !== 'web') {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-        }
+        playDtmfTone(digit);
+        setDialedDigits(prev => (prev + digit).slice(-12));
 
         if (phase === 'IVR_SERVICE') {
             if (digit === '0') {
@@ -492,7 +706,12 @@ export default function InAppVoiceCallScreen() {
                 setIvrPath(nextPath);
                 playLanguageMenu(found);
             } else {
-                speakPrompt('Invalid selection. Please press a number from 1 to 6, or 0 to repeat.', 'en');
+                speakPrompt(
+                    preferredIntroLang === 'ha'
+                        ? 'Lambar da aka danna ba ta daidai ba. Ku danna ɗaya zuwa shida, ko sifili don sake ji.'
+                        : 'Invalid key. Please press 1 to 6, or press 0 to repeat.',
+                    preferredIntroLang
+                );
             }
             return;
         }
@@ -516,7 +735,7 @@ export default function InAppVoiceCallScreen() {
                 setIvrPath(nextPath);
                 routeCallToAgent(selectedService, chosenLang, nextPath);
             } else {
-                speakPrompt('Invalid choice. For English press 1. Domin Hausa, danna 2.', 'en');
+                speakPrompt('Ba a gane wannan lambar ba. For English press 1. Domin Hausa, danna biyu.', 'ha');
             }
             return;
         }
@@ -538,416 +757,626 @@ export default function InAppVoiceCallScreen() {
 
     const isActiveCall = ['IVR_SERVICE', 'IVR_LANGUAGE', 'ROUTING', 'RINGING', 'CONNECTED', 'APOLOGY'].includes(phase);
 
-    return (
-        <SafeAreaView style={styles.safeArea}>
-            <Stack.Screen options={{ headerShown: false }} />
-            <StatusBar barStyle="light-content" backgroundColor="#030816" />
+    const sonarRingStyle = (anim: Animated.Value) => ({
+        opacity: anim.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0.55, 0.18, 0] }),
+        transform: [{ scale: anim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.85] }) }],
+    });
 
+    return (
+        <View style={styles.root}>
+            <Stack.Screen options={{ headerShown: false }} />
+            <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
+
+            {/* Flagship Phone Call Midnight Ambient Backdrop */}
             <LinearGradient
-                colors={['#030816', '#0A1936', '#061126']}
+                colors={['#020617', '#0A193A', '#040B1C']}
+                locations={[0, 0.45, 1]}
                 style={StyleSheet.absoluteFillObject}
             />
+            <View style={styles.ambientGlowTop} />
+            <View style={styles.ambientGlowBottom} />
 
-            {/* Top Bar */}
-            <View style={styles.topBar}>
-                <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-                    <Ionicons name="chevron-back" size={20} color="#E2E8F0" />
+            {/* Top Safe Header */}
+            <View style={[styles.topBar, { paddingTop: Math.max(insets.top + 8, 18) }]}>
+                <TouchableOpacity onPress={() => router.back()} style={styles.glassIconBtn} activeOpacity={0.8}>
+                    <Ionicons name="chevron-down" size={20} color="#E2E8F0" />
                 </TouchableOpacity>
-                <View style={styles.securePill}>
-                    <View style={[styles.liveDot, { backgroundColor: phase === 'CONNECTED' ? '#22C55E' : '#F5A623' }]} />
-                    <Text style={styles.securePillText}>ABU MAFHAL VOICE IVR</Text>
+
+                <View style={styles.hdPill}>
+                    <View
+                        style={[
+                            styles.hdDot,
+                            { backgroundColor: phase === 'CONNECTED' ? '#22C55E' : isActiveCall ? '#F5A623' : '#38BDF8' },
+                        ]}
+                    />
+                    <Text style={styles.hdPillText}>
+                        {phase === 'CONNECTED' ? 'HD VOICE ACTIVE' : '256-BIT ENCRYPTED IVR'}
+                    </Text>
                 </View>
+
                 <TouchableOpacity
                     onPress={() => setShowKeypad(k => !k)}
-                    style={[styles.backBtn, showKeypad && { borderColor: '#F5A623' }]}
+                    style={[styles.glassIconBtn, showKeypad && isActiveCall && styles.glassIconBtnActive]}
+                    activeOpacity={0.8}
                 >
-                    <Ionicons name="keypad" size={18} color={showKeypad ? '#F5A623' : '#94A3B8'} />
+                    <Ionicons name="keypad" size={18} color={showKeypad && isActiveCall ? '#F5A623' : '#CBD5E1'} />
                 </TouchableOpacity>
             </View>
 
-            <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-                {/* Caller / IVR Status Header */}
-                <View style={styles.avatarSection}>
-                    <Animated.View
-                        style={[
-                            styles.pulseRing,
-                            {
-                                transform: [{ scale: isActiveCall ? pulseAnim : 1 }],
-                                borderColor: phase === 'CONNECTED' ? 'rgba(34,197,94,0.45)' : 'rgba(245,166,35,0.4)',
-                            },
-                        ]}
-                    />
+            {/* Scrollable Center Stage (Leaves generous room above bottom call dock) */}
+            <ScrollView
+                style={styles.centerScroll}
+                contentContainerStyle={styles.centerContent}
+                showsVerticalScrollIndicator={false}
+            >
+                {/* Flagship Avatar Medallion with Multi-Wave Sonar */}
+                <View style={styles.avatarStage}>
+                    {isActiveCall && (
+                        <>
+                            <Animated.View
+                                style={[
+                                    styles.sonarCircle,
+                                    sonarRingStyle(sonar1),
+                                    { borderColor: phase === 'CONNECTED' ? '#22C55E' : '#F5A623' },
+                                ]}
+                            />
+                            <Animated.View
+                                style={[
+                                    styles.sonarCircle,
+                                    sonarRingStyle(sonar2),
+                                    { borderColor: phase === 'CONNECTED' ? '#34D399' : '#38BDF8' },
+                                ]}
+                            />
+                        </>
+                    )}
+
                     <LinearGradient
-                        colors={phase === 'CONNECTED' ? ['#10B981', '#047857'] : ['#F5A623', '#B45309']}
-                        style={styles.avatarCircle}
+                        colors={phase === 'CONNECTED' ? ['#22C55E', '#15803D'] : ['#FDE68A', '#F5A623', '#B45309']}
+                        style={styles.medallionBorder}
                     >
-                        <Ionicons
-                            name={phase === 'CONNECTED' ? 'headset' : phase === 'APOLOGY' ? 'time' : 'call'}
-                            size={34}
-                            color="#FFFFFF"
-                        />
+                        <View style={styles.medallionInner}>
+                            <Image source={BRAND_LOGO} style={styles.medallionLogo} resizeMode="cover" />
+                        </View>
                     </LinearGradient>
 
-                    <Text style={styles.headline}>{statusHeadline}</Text>
-                    <Text style={styles.subtitle}>{ivrSubtitle}</Text>
-
-                    {/* Live Call Timer / Ring Countdown */}
-                    {phase === 'RINGING' && (
-                        <View style={styles.timerBadge}>
-                            <Ionicons name="radio" size={13} color="#F5A623" />
-                            <Text style={styles.timerText}>Ringing {agentName} • {ringCountdown}s</Text>
-                        </View>
-                    )}
-                    {phase === 'CONNECTED' && (
-                        <View style={[styles.timerBadge, { borderColor: 'rgba(34,197,94,0.4)', backgroundColor: 'rgba(34,197,94,0.12)' }]}>
-                            <Ionicons name="mic" size={13} color="#22C55E" />
-                            <Text style={[styles.timerText, { color: '#4ADE80' }]}>{formatTimer(callSeconds)}</Text>
-                        </View>
-                    )}
+                    <View style={styles.roleCornerBadge}>
+                        <Ionicons
+                            name={phase === 'CONNECTED' ? 'headset' : phase === 'APOLOGY' ? 'time' : 'call'}
+                            size={12}
+                            color="#020617"
+                        />
+                    </View>
                 </View>
 
-                {/* Interactive On-Screen IVR Menu Guide */}
-                {phase === 'IVR_SERVICE' && (
-                    <View style={styles.ivrMenuCard}>
-                        <Text style={styles.ivrMenuTitle}>Select Department (Press Keypad or Tap)</Text>
-                        <View style={styles.serviceGrid}>
-                            {SERVICE_OPTIONS.map(opt => (
+                {/* Equalizer Bars + Headline + Timer */}
+                <View style={styles.eqRow}>
+                    {eqBars.map((val, idx) => (
+                        <Animated.View
+                            key={idx}
+                            style={[
+                                styles.eqBar,
+                                {
+                                    backgroundColor: phase === 'CONNECTED' ? '#4ADE80' : '#F5A623',
+                                    transform: [{ scaleY: val }],
+                                },
+                            ]}
+                        />
+                    ))}
+                </View>
+
+                <Text style={styles.headline}>{statusHeadline}</Text>
+                <Text style={styles.subtitle}>{ivrSubtitle}</Text>
+
+                {phase === 'RINGING' && (
+                    <View style={styles.statusChipAmber}>
+                        <Ionicons name="radio" size={13} color="#FCD34D" />
+                        <Text style={styles.statusChipAmberText}>
+                            Ringing {agentName} • {ringCountdown}s
+                        </Text>
+                    </View>
+                )}
+
+                {phase === 'CONNECTED' && (
+                    <View style={styles.statusChipGreen}>
+                        <Ionicons name="mic" size={13} color="#4ADE80" />
+                        <Text style={styles.statusChipGreenText}>{formatTimer(callSeconds)} • Live Audio</Text>
+                    </View>
+                )}
+
+                {/* Live Bilingual Voice Subtitle & Replay Glass Card */}
+                <View style={styles.captionCard}>
+                    <View style={styles.captionHeader}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Ionicons name="volume-high" size={13} color="#F5A623" />
+                            <Text style={styles.captionLabel}>
+                                {isSpeaking ? 'SPEAKING NOW...' : 'VOICE GUIDE'}
+                            </Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                            {dialedDigits ? (
+                                <Text style={styles.dialedBadge}>#{dialedDigits}</Text>
+                            ) : null}
+                            {isActiveCall && (
                                 <TouchableOpacity
-                                    key={opt.key}
-                                    onPress={() => handleKeypadPress(opt.key)}
-                                    style={styles.serviceChip}
+                                    onPress={() => speakPrompt(spokenCaption, selectedLang || preferredIntroLang)}
+                                    style={styles.repeatBtn}
                                     activeOpacity={0.8}
                                 >
-                                    <View style={styles.serviceKeyBadge}>
-                                        <Text style={styles.serviceKeyText}>{opt.key}</Text>
-                                    </View>
-                                    <Ionicons name={opt.icon} size={14} color="#F5A623" style={{ marginRight: 5 }} />
-                                    <Text style={styles.serviceLabel} numberOfLines={1}>{opt.labelEn}</Text>
+                                    <Ionicons name="refresh" size={12} color="#F5A623" />
+                                    <Text style={styles.repeatText}>Repeat</Text>
                                 </TouchableOpacity>
-                            ))}
+                            )}
                         </View>
+                    </View>
+                    <Text style={styles.captionText}>{spokenCaption}</Text>
+                </View>
+
+                {/* Step 1 Quick Tap Chips + Keypad */}
+                {phase === 'IVR_SERVICE' && (
+                    <View style={styles.quickGrid}>
+                        {SERVICE_OPTIONS.map(opt => (
+                            <TouchableOpacity
+                                key={opt.key}
+                                onPress={() => handleKeypadPress(opt.key)}
+                                style={styles.deptTile}
+                                activeOpacity={0.8}
+                            >
+                                <View style={styles.deptNum}>
+                                    <Text style={styles.deptNumText}>{opt.key}</Text>
+                                </View>
+                                <Ionicons name={opt.icon} size={14} color="#F5A623" style={{ marginRight: 5 }} />
+                                <Text style={styles.deptName} numberOfLines={1}>
+                                    {preferredIntroLang === 'ha' ? opt.labelHa : opt.labelEn}
+                                </Text>
+                            </TouchableOpacity>
+                        ))}
                     </View>
                 )}
 
                 {phase === 'IVR_LANGUAGE' && (
-                    <View style={styles.ivrMenuCard}>
-                        <Text style={styles.ivrMenuTitle}>Choose Language / Zaɓi Yare</Text>
-                        <View style={styles.langRow}>
-                            <TouchableOpacity
-                                onPress={() => handleKeypadPress('1')}
-                                style={styles.langBtn}
-                                activeOpacity={0.85}
-                            >
-                                <Text style={styles.langNum}>1</Text>
-                                <Text style={styles.langName}>English</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                onPress={() => handleKeypadPress('2')}
-                                style={styles.langBtn}
-                                activeOpacity={0.85}
-                            >
-                                <Text style={styles.langNum}>2</Text>
-                                <Text style={styles.langName}>Hausa</Text>
-                            </TouchableOpacity>
-                        </View>
+                    <View style={styles.langSelectorCard}>
+                        <TouchableOpacity onPress={() => handleKeypadPress('1')} style={styles.langPillBtn} activeOpacity={0.85}>
+                            <View style={styles.deptNum}><Text style={styles.deptNumText}>1</Text></View>
+                            <Text style={styles.langPillText}>English</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity onPress={() => handleKeypadPress('2')} style={styles.langPillBtn} activeOpacity={0.85}>
+                            <View style={[styles.deptNum, { backgroundColor: '#22C55E' }]}><Text style={styles.deptNumText}>2</Text></View>
+                            <Text style={styles.langPillText}>Hausa (Tsabta)</Text>
+                        </TouchableOpacity>
                     </View>
                 )}
 
                 {phase === 'APOLOGY' && (
-                    <View style={styles.ivrMenuCard}>
-                        <Text style={styles.ivrMenuTitle}>
-                            {selectedLang === 'ha' ? 'Zaɓin Gaba' : 'Next Options'}
-                        </Text>
-                        <View style={styles.langRow}>
-                            <TouchableOpacity
-                                onPress={handleRequestCallback}
-                                style={[styles.langBtn, { borderColor: '#22C55E', backgroundColor: 'rgba(34,197,94,0.12)' }]}
-                                activeOpacity={0.85}
-                            >
-                                <Text style={[styles.langNum, { color: '#4ADE80' }]}>1</Text>
-                                <Text style={styles.langName}>
-                                    {selectedLang === 'ha' ? 'Ku Sake Kirana' : 'Request Callback'}
-                                </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                onPress={playWelcomeAndServiceMenu}
-                                style={styles.langBtn}
-                                activeOpacity={0.85}
-                            >
-                                <Text style={styles.langNum}>0</Text>
-                                <Text style={styles.langName}>
-                                    {selectedLang === 'ha' ? 'Koma Farko' : 'Main Menu'}
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
+                    <View style={styles.langSelectorCard}>
+                        <TouchableOpacity
+                            onPress={handleRequestCallback}
+                            style={[styles.langPillBtn, { borderColor: '#22C55E', backgroundColor: 'rgba(34,197,94,0.14)' }]}
+                            activeOpacity={0.85}
+                        >
+                            <View style={[styles.deptNum, { backgroundColor: '#22C55E' }]}><Text style={styles.deptNumText}>1</Text></View>
+                            <Text style={styles.langPillText}>
+                                {(selectedLang || preferredIntroLang) === 'ha' ? 'Ku Sake Kirana' : 'Request Callback'}
+                            </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity onPress={() => playWelcomeAndServiceMenu()} style={styles.langPillBtn} activeOpacity={0.85}>
+                            <View style={styles.deptNum}><Text style={styles.deptNumText}>0</Text></View>
+                            <Text style={styles.langPillText}>
+                                {(selectedLang || preferredIntroLang) === 'ha' ? 'Koma Farko' : 'Main Menu'}
+                            </Text>
+                        </TouchableOpacity>
                     </View>
                 )}
 
-                {/* Live Audio Bridge Button when LiveKit Room is active */}
                 {phase === 'CONNECTED' && livekitUrl ? (
                     <TouchableOpacity
                         onPress={() => Linking.openURL(livekitUrl)}
-                        style={styles.audioBridgeBtn}
+                        style={styles.hdBridgeBtn}
                         activeOpacity={0.85}
                     >
-                        <Ionicons name="volume-high" size={18} color="#030816" />
-                        <Text style={styles.audioBridgeText}>Open Live HD Voice Channel</Text>
+                        <Ionicons name="mic-circle" size={20} color="#020617" />
+                        <Text style={styles.hdBridgeText}>Join Live HD Audio Room</Text>
                     </TouchableOpacity>
                 ) : null}
 
-                {/* DTMF Interactive Keypad */}
+                {/* Flagship Circular Glass DTMF Keypad */}
                 {isActiveCall && showKeypad && (
-                    <View style={styles.keypadContainer}>
+                    <View style={styles.keypadGrid}>
                         {KEYPAD_ROWS.map((row, rIdx) => (
                             <View key={rIdx} style={styles.keypadRow}>
                                 {row.map(item => (
                                     <TouchableOpacity
                                         key={item.digit}
                                         onPress={() => handleKeypadPress(item.digit)}
-                                        style={styles.keypadBtn}
-                                        activeOpacity={0.65}
+                                        style={styles.dialKey}
+                                        activeOpacity={0.6}
                                     >
-                                        <Text style={styles.keypadDigit}>{item.digit}</Text>
-                                        <Text style={styles.keypadSub}>{item.sub}</Text>
+                                        <Text style={styles.dialDigit}>{item.digit}</Text>
+                                        <Text style={styles.dialSub}>{item.sub}</Text>
                                     </TouchableOpacity>
                                 ))}
                             </View>
                         ))}
                     </View>
                 )}
-
-                {/* Call Controls Footer */}
-                <View style={styles.controlsRow}>
-                    {!isActiveCall ? (
-                        <TouchableOpacity
-                            onPress={handleStartCall}
-                            style={styles.startCallBtn}
-                            activeOpacity={0.85}
-                        >
-                            <Ionicons name="call" size={22} color="#FFFFFF" />
-                            <Text style={styles.startCallText}>
-                                {phase === 'ENDED' || phase === 'CALLBACK_DONE' ? 'Call Again' : 'Start Voice Call'}
-                            </Text>
-                        </TouchableOpacity>
-                    ) : (
-                        <>
-                            <TouchableOpacity
-                                onPress={() => setIsMuted(m => !m)}
-                                style={[styles.controlCircle, isMuted && styles.controlCircleActive]}
-                            >
-                                <Ionicons name={isMuted ? 'mic-off' : 'mic'} size={22} color="#FFFFFF" />
-                                <Text style={styles.controlLabel}>{isMuted ? 'Muted' : 'Mute'}</Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                onPress={handleEndCall}
-                                style={styles.endCallCircle}
-                                activeOpacity={0.85}
-                            >
-                                <Ionicons name="call" size={26} color="#FFFFFF" style={{ transform: [{ rotate: '135deg' }] }} />
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                onPress={() => setIsSpeaker(s => !s)}
-                                style={[styles.controlCircle, isSpeaker && styles.controlCircleActive]}
-                            >
-                                <Ionicons name={isSpeaker ? 'volume-high' : 'volume-medium'} size={22} color="#FFFFFF" />
-                                <Text style={styles.controlLabel}>Speaker</Text>
-                            </TouchableOpacity>
-                        </>
-                    )}
-                </View>
             </ScrollView>
-        </SafeAreaView>
+
+            {/* Fixed Safe-Area Bottom Flagship Call Dock (NEVER hidden behind bottom bar!) */}
+            <View style={[styles.bottomDockWrapper, { paddingBottom: Math.max(insets.bottom + 14, 24) }]}>
+                {Platform.OS === 'ios' ? (
+                    <BlurView intensity={45} tint="dark" style={StyleSheet.absoluteFillObject} />
+                ) : (
+                    <View style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(6, 14, 34, 0.94)' }]} />
+                )}
+
+                {!isActiveCall ? (
+                    <View style={styles.idleDockContent}>
+                        {/* Pre-Call Language Selector Pill */}
+                        <View style={styles.preLangBar}>
+                            <TouchableOpacity
+                                onPress={() => setPreferredIntroLang('ha')}
+                                style={[styles.preLangChip, preferredIntroLang === 'ha' && styles.preLangChipActive]}
+                            >
+                                <Text style={[styles.preLangText, preferredIntroLang === 'ha' && styles.preLangTextActive]}>
+                                    🇳🇬 Hausa IVR
+                                </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                onPress={() => setPreferredIntroLang('en')}
+                                style={[styles.preLangChip, preferredIntroLang === 'en' && styles.preLangChipActive]}
+                            >
+                                <Text style={[styles.preLangText, preferredIntroLang === 'en' && styles.preLangTextActive]}>
+                                    🇬🇧 English IVR
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        <TouchableOpacity onPress={handleStartCall} style={styles.callStartPill} activeOpacity={0.85}>
+                            <LinearGradient
+                                colors={['#22C55E', '#16A34A']}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 1 }}
+                                style={styles.callStartGradient}
+                            >
+                                <View style={styles.callStartIconCircle}>
+                                    <Ionicons name="call" size={20} color="#16A34A" />
+                                </View>
+                                <Text style={styles.callStartText}>
+                                    {phase === 'ENDED' || phase === 'CALLBACK_DONE' ? 'Call Support Again' : 'Call Abu Mafhal Care'}
+                                </Text>
+                                <Ionicons name="chevron-forward" size={18} color="#DCFCE7" />
+                            </LinearGradient>
+                        </TouchableOpacity>
+                    </View>
+                ) : (
+                    <View style={styles.activeDockRow}>
+                        <TouchableOpacity
+                            onPress={() => setIsMuted(m => !m)}
+                            style={[styles.dockCircleBtn, isMuted && styles.dockCircleActive]}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name={isMuted ? 'mic-off' : 'mic'} size={22} color="#FFFFFF" />
+                            <Text style={styles.dockCircleLabel}>{isMuted ? 'Muted' : 'Mute'}</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity onPress={handleEndCall} style={styles.hangupBtn} activeOpacity={0.85}>
+                            <Ionicons name="call" size={27} color="#FFFFFF" style={{ transform: [{ rotate: '135deg' }] }} />
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            onPress={() => setIsSpeaker(s => !s)}
+                            style={[styles.dockCircleBtn, isSpeaker && styles.dockCircleActive]}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name={isSpeaker ? 'volume-high' : 'volume-medium'} size={22} color="#FFFFFF" />
+                            <Text style={styles.dockCircleLabel}>{isSpeaker ? 'Speaker' : 'Earpiece'}</Text>
+                        </TouchableOpacity>
+                    </View>
+                )}
+            </View>
+        </View>
     );
 }
 
 const styles = StyleSheet.create({
-    safeArea: {
+    root: {
         flex: 1,
-        backgroundColor: '#030816',
+        backgroundColor: '#020617',
+    },
+    ambientGlowTop: {
+        position: 'absolute',
+        top: -80,
+        alignSelf: 'center',
+        width: 320,
+        height: 320,
+        borderRadius: 160,
+        backgroundColor: 'rgba(245, 166, 35, 0.08)',
+    },
+    ambientGlowBottom: {
+        position: 'absolute',
+        bottom: 60,
+        right: -60,
+        width: 260,
+        height: 260,
+        borderRadius: 130,
+        backgroundColor: 'rgba(56, 189, 248, 0.08)',
     },
     topBar: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
         paddingHorizontal: 16,
-        paddingVertical: 10,
+        paddingBottom: 8,
     },
-    backBtn: {
-        width: 38,
-        height: 38,
-        borderRadius: 12,
-        backgroundColor: 'rgba(255,255,255,0.06)',
+    glassIconBtn: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: 'rgba(255,255,255,0.08)',
         borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.1)',
+        borderColor: 'rgba(255,255,255,0.12)',
         justifyContent: 'center',
         alignItems: 'center',
     },
-    securePill: {
+    glassIconBtnActive: {
+        borderColor: '#F5A623',
+        backgroundColor: 'rgba(245, 166, 35, 0.16)',
+    },
+    hdPill: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: 'rgba(255,255,255,0.06)',
+        backgroundColor: 'rgba(255,255,255,0.07)',
         paddingHorizontal: 12,
         paddingVertical: 6,
         borderRadius: 20,
         borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.1)',
+        borderColor: 'rgba(255,255,255,0.12)',
     },
-    liveDot: {
+    hdDot: {
         width: 7,
         height: 7,
         borderRadius: 3.5,
         marginRight: 7,
     },
-    securePillText: {
-        fontSize: 10.5,
+    hdPillText: {
+        fontSize: 10,
         fontWeight: '800',
         color: '#E2E8F0',
-        letterSpacing: 1.2,
+        letterSpacing: 1.1,
     },
-    scrollContent: {
-        flexGrow: 1,
-        justifyContent: 'space-between',
+    centerScroll: {
+        flex: 1,
+    },
+    centerContent: {
         paddingHorizontal: 18,
-        paddingBottom: 28,
-    },
-    avatarSection: {
+        paddingTop: 8,
+        paddingBottom: 24,
         alignItems: 'center',
-        marginTop: 10,
-        marginBottom: 14,
     },
-    pulseRing: {
+    avatarStage: {
+        width: 112,
+        height: 112,
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginTop: 4,
+    },
+    sonarCircle: {
         position: 'absolute',
-        top: -8,
         width: 96,
         height: 96,
         borderRadius: 48,
-        borderWidth: 2,
+        borderWidth: 1.8,
     },
-    avatarCircle: {
-        width: 80,
-        height: 80,
-        borderRadius: 40,
+    medallionBorder: {
+        width: 88,
+        height: 88,
+        borderRadius: 44,
+        padding: 3,
         justifyContent: 'center',
         alignItems: 'center',
         shadowColor: '#F5A623',
         shadowOffset: { width: 0, height: 6 },
         shadowOpacity: 0.4,
-        shadowRadius: 14,
+        shadowRadius: 16,
         elevation: 10,
     },
+    medallionInner: {
+        width: '100%',
+        height: '100%',
+        borderRadius: 42,
+        backgroundColor: '#FFFFFF',
+        overflow: 'hidden',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    medallionLogo: {
+        width: '106%',
+        height: '106%',
+    },
+    roleCornerBadge: {
+        position: 'absolute',
+        bottom: 10,
+        right: 10,
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        backgroundColor: '#F5A623',
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: 2,
+        borderColor: '#020617',
+    },
+    eqRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 4,
+        height: 18,
+        marginTop: 8,
+    },
+    eqBar: {
+        width: 3.5,
+        height: 16,
+        borderRadius: 2,
+    },
     headline: {
-        marginTop: 14,
-        fontSize: 20,
-        fontWeight: '800',
+        marginTop: 8,
+        fontSize: 22,
+        fontWeight: '900',
         color: '#FFFFFF',
         textAlign: 'center',
+        letterSpacing: 0.2,
     },
     subtitle: {
-        marginTop: 5,
+        marginTop: 4,
         fontSize: 12.5,
         color: '#94A3B8',
         textAlign: 'center',
         lineHeight: 18,
-        paddingHorizontal: 10,
     },
-    timerBadge: {
+    statusChipAmber: {
         marginTop: 10,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
-        paddingHorizontal: 12,
+        paddingHorizontal: 13,
         paddingVertical: 5,
         borderRadius: 16,
-        backgroundColor: 'rgba(245,166,35,0.12)',
+        backgroundColor: 'rgba(245,166,35,0.14)',
         borderWidth: 1,
         borderColor: 'rgba(245,166,35,0.35)',
     },
-    timerText: {
+    statusChipAmberText: {
         fontSize: 12,
         fontWeight: '700',
         color: '#FCD34D',
     },
-    ivrMenuCard: {
-        backgroundColor: 'rgba(255,255,255,0.05)',
+    statusChipGreen: {
+        marginTop: 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingHorizontal: 13,
+        paddingVertical: 5,
+        borderRadius: 16,
+        backgroundColor: 'rgba(34,197,94,0.14)',
+        borderWidth: 1,
+        borderColor: 'rgba(34,197,94,0.35)',
+    },
+    statusChipGreenText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#4ADE80',
+    },
+    captionCard: {
+        width: '100%',
+        marginTop: 14,
+        backgroundColor: 'rgba(255,255,255,0.055)',
         borderRadius: 16,
         padding: 12,
         borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.09)',
-        marginBottom: 14,
+        borderColor: 'rgba(255,255,255,0.1)',
     },
-    ivrMenuTitle: {
-        fontSize: 11.5,
-        fontWeight: '700',
+    captionHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginBottom: 5,
+    },
+    captionLabel: {
+        fontSize: 10,
+        fontWeight: '800',
         color: '#F5A623',
-        marginBottom: 10,
-        textAlign: 'center',
-        letterSpacing: 0.5,
+        letterSpacing: 0.8,
     },
-    serviceGrid: {
+    dialedBadge: {
+        fontSize: 11,
+        fontWeight: '800',
+        color: '#38BDF8',
+    },
+    repeatBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        backgroundColor: 'rgba(245,166,35,0.15)',
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 10,
+    },
+    repeatText: {
+        fontSize: 10.5,
+        fontWeight: '700',
+        color: '#FCD34D',
+    },
+    captionText: {
+        fontSize: 12.5,
+        color: '#E2E8F0',
+        lineHeight: 18,
+        fontWeight: '500',
+    },
+    quickGrid: {
+        width: '100%',
         flexDirection: 'row',
         flexWrap: 'wrap',
+        justifyContent: 'space-between',
         gap: 8,
+        marginTop: 12,
     },
-    serviceChip: {
+    deptTile: {
         width: '48.5%',
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: 'rgba(15,23,42,0.85)',
         borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.1)',
-        borderRadius: 11,
-        paddingVertical: 8,
-        paddingHorizontal: 8,
+        borderColor: 'rgba(255,255,255,0.11)',
+        borderRadius: 12,
+        paddingVertical: 9,
+        paddingHorizontal: 10,
     },
-    serviceKeyBadge: {
+    deptNum: {
         width: 22,
         height: 22,
-        borderRadius: 6,
+        borderRadius: 7,
         backgroundColor: '#F5A623',
         justifyContent: 'center',
         alignItems: 'center',
         marginRight: 7,
     },
-    serviceKeyText: {
-        fontSize: 12,
-        fontWeight: '900',
-        color: '#030816',
-    },
-    serviceLabel: {
-        flex: 1,
+    deptNumText: {
         fontSize: 11.5,
-        fontWeight: '700',
-        color: '#F1F5F9',
+        fontWeight: '900',
+        color: '#020617',
     },
-    langRow: {
+    deptName: {
+        flex: 1,
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#F8FAFC',
+    },
+    langSelectorCard: {
+        width: '100%',
         flexDirection: 'row',
         gap: 10,
+        marginTop: 12,
     },
-    langBtn: {
+    langPillBtn: {
         flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 8,
-        backgroundColor: 'rgba(15,23,42,0.85)',
+        backgroundColor: 'rgba(15,23,42,0.88)',
         borderWidth: 1,
-        borderColor: 'rgba(245,166,35,0.35)',
-        borderRadius: 12,
-        paddingVertical: 12,
+        borderColor: 'rgba(245,166,35,0.4)',
+        borderRadius: 14,
+        paddingVertical: 13,
+        paddingHorizontal: 10,
     },
-    langNum: {
-        fontSize: 16,
-        fontWeight: '900',
-        color: '#F5A623',
-    },
-    langName: {
-        fontSize: 14,
-        fontWeight: '700',
+    langPillText: {
+        fontSize: 13.5,
+        fontWeight: '800',
         color: '#FFFFFF',
     },
-    audioBridgeBtn: {
+    hdBridgeBtn: {
+        width: '100%',
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
@@ -955,102 +1384,145 @@ const styles = StyleSheet.create({
         backgroundColor: '#F5A623',
         borderRadius: 14,
         paddingVertical: 13,
-        marginBottom: 14,
+        marginTop: 12,
     },
-    audioBridgeText: {
+    hdBridgeText: {
         fontSize: 14,
-        fontWeight: '800',
-        color: '#030816',
+        fontWeight: '900',
+        color: '#020617',
     },
-    keypadContainer: {
+    keypadGrid: {
         alignItems: 'center',
         gap: 10,
-        marginBottom: 18,
+        marginTop: 14,
     },
     keypadRow: {
         flexDirection: 'row',
-        gap: 18,
+        gap: 20,
     },
-    keypadBtn: {
+    dialKey: {
         width: 72,
-        height: 60,
-        borderRadius: 30,
-        backgroundColor: 'rgba(255,255,255,0.07)',
+        height: 62,
+        borderRadius: 31,
+        backgroundColor: 'rgba(255,255,255,0.08)',
         borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.1)',
+        borderColor: 'rgba(255,255,255,0.14)',
         justifyContent: 'center',
         alignItems: 'center',
     },
-    keypadDigit: {
-        fontSize: 22,
+    dialDigit: {
+        fontSize: 23,
         fontWeight: '700',
         color: '#FFFFFF',
     },
-    keypadSub: {
-        fontSize: 8.5,
+    dialSub: {
+        fontSize: 8,
         fontWeight: '700',
         color: '#94A3B8',
         letterSpacing: 0.6,
         marginTop: 1,
     },
-    controlsRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 28,
-        marginTop: 6,
+    bottomDockWrapper: {
+        borderTopWidth: 1,
+        borderTopColor: 'rgba(255,255,255,0.1)',
+        paddingTop: 14,
+        paddingHorizontal: 20,
+        overflow: 'hidden',
     },
-    startCallBtn: {
+    idleDockContent: {
+        gap: 12,
+    },
+    preLangBar: {
         flexDirection: 'row',
+        backgroundColor: 'rgba(255,255,255,0.06)',
+        borderRadius: 12,
+        padding: 4,
+        gap: 6,
+    },
+    preLangChip: {
+        flex: 1,
+        paddingVertical: 8,
+        borderRadius: 9,
         alignItems: 'center',
-        justifyContent: 'center',
-        gap: 10,
-        backgroundColor: '#16A34A',
-        paddingHorizontal: 32,
-        paddingVertical: 15,
-        borderRadius: 30,
-        shadowColor: '#16A34A',
+    },
+    preLangChipActive: {
+        backgroundColor: '#F5A623',
+    },
+    preLangText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#CBD5E1',
+    },
+    preLangTextActive: {
+        color: '#020617',
+        fontWeight: '800',
+    },
+    callStartPill: {
+        borderRadius: 28,
+        overflow: 'hidden',
+        shadowColor: '#22C55E',
         shadowOffset: { width: 0, height: 6 },
         shadowOpacity: 0.4,
-        shadowRadius: 12,
+        shadowRadius: 14,
         elevation: 8,
     },
-    startCallText: {
-        fontSize: 16,
-        fontWeight: '800',
-        color: '#FFFFFF',
+    callStartGradient: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingVertical: 10,
+        paddingHorizontal: 14,
     },
-    controlCircle: {
-        width: 58,
-        height: 58,
-        borderRadius: 29,
-        backgroundColor: 'rgba(255,255,255,0.08)',
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.12)',
+    callStartIconCircle: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: '#FFFFFF',
         justifyContent: 'center',
         alignItems: 'center',
     },
-    controlCircleActive: {
-        backgroundColor: 'rgba(245,166,35,0.22)',
+    callStartText: {
+        fontSize: 15.5,
+        fontWeight: '900',
+        color: '#FFFFFF',
+        letterSpacing: 0.3,
+    },
+    activeDockRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-around',
+    },
+    dockCircleBtn: {
+        width: 60,
+        height: 60,
+        borderRadius: 30,
+        backgroundColor: 'rgba(255,255,255,0.1)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.14)',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    dockCircleActive: {
+        backgroundColor: 'rgba(245,166,35,0.24)',
         borderColor: '#F5A623',
     },
-    controlLabel: {
+    dockCircleLabel: {
         fontSize: 9.5,
-        color: '#CBD5E1',
+        color: '#E2E8F0',
         marginTop: 2,
         fontWeight: '600',
     },
-    endCallCircle: {
-        width: 66,
-        height: 66,
-        borderRadius: 33,
+    hangupBtn: {
+        width: 68,
+        height: 68,
+        borderRadius: 34,
         backgroundColor: '#DC2626',
         justifyContent: 'center',
         alignItems: 'center',
-        shadowColor: '#DC2626',
+        shadowColor: '#EF4444',
         shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.45,
-        shadowRadius: 12,
+        shadowOpacity: 0.5,
+        shadowRadius: 14,
         elevation: 10,
     },
 });

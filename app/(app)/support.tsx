@@ -7,7 +7,7 @@ import { Stack, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppSettings, formatWhatsAppPhone } from '../../hooks/useAppSettings';
 import { LinearGradient } from 'expo-linear-gradient';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const { width: W } = Dimensions.get('window');
 
@@ -37,6 +37,7 @@ const L = {
 export default function SupportScreen() {
   const { settings } = useAppSettings();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedFAQ, setExpandedFAQ] = useState<number | null>(0);
 
@@ -143,7 +144,7 @@ export default function SupportScreen() {
 
       <ScrollView 
         style={s.scrollView} 
-        contentContainerStyle={s.scrollContent} 
+        contentContainerStyle={[s.scrollContent, { paddingBottom: Math.max(insets.bottom + 36, 54) }]} 
         showsVerticalScrollIndicator={false}
       >
         {/* SYSTEM STATUS PILL */}
