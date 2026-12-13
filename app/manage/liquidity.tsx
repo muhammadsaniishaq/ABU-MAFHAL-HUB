@@ -114,10 +114,12 @@ export default function LiquidityVaultScreen() {
         }, durationMs);
     };
 
-    // Custom SMTP Zoho State
+    // Custom SMTP Zoho & Compact Alert Drawer State
     const [smtpEmail, setSmtpEmail] = useState('');
     const [smtpPass, setSmtpPass] = useState('');
     const [showSmtpConfig, setShowSmtpConfig] = useState(false);
+    const [showAlertConfig, setShowAlertConfig] = useState(false);
+    const [activeAlertTab, setActiveAlertTab] = useState<'mail' | 'push' | 'sms' | 'limits'>('mail');
 
     // Modals
     const [selectedDetailsProvider, setSelectedDetailsProvider] = useState<ProviderWallet | null>(null);
@@ -1570,295 +1572,302 @@ export default function LiquidityVaultScreen() {
                     </View>
                 </View>
 
-                {/* DEDICATED MULTI-CHANNEL FLOAT ALERTS (MAIL, PUSH & SMS) */}
-                <View style={styles.alertCardContainer}>
-                    <View style={styles.alertHeaderRow}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                            <View style={styles.alertIconBadge}>
-                                <Ionicons name="notifications" size={20} color={T.gold} />
-                            </View>
-                            <View style={{ marginLeft: 10, flex: 1 }}>
-                                <Text style={styles.alertCardHeading}>Multi-Channel Float Alerts</Text>
-                                <Text style={styles.alertCardSubheading}>
-                                    Live Automated Monitoring (Mail, Mobile Push & SMS)
+                {/* COMPACT MODERN MULTI-CHANNEL FLOAT ALERTS WIDGET */}
+                <View style={styles.compactAlertCard}>
+                    {/* Top Row: Icon, Title + Live Summary, Master Toggle, Expand Config */}
+                    <View style={styles.compactAlertHeader}>
+                        <View style={styles.compactAlertIcon}>
+                            <Ionicons name="notifications" size={16} color={T.gold} />
+                        </View>
+                        <View style={{ flex: 1, marginLeft: 10 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                <Text style={styles.compactAlertTitle}>Float Alerts</Text>
+                                <View style={[
+                                    styles.compactStatusDot,
+                                    { backgroundColor: masterAlertEnabled ? '#16a34a' : '#94a3b8' }
+                                ]} />
+                                <Text style={[
+                                    styles.compactStatusLabel,
+                                    { color: masterAlertEnabled ? '#16a34a' : '#64748b' }
+                                ]}>
+                                    {masterAlertEnabled ? 'LIVE' : 'MUTED'}
                                 </Text>
                             </View>
+                            <Text style={styles.compactAlertSub} numberOfLines={1}>
+                                Min ₦{Number(alertThreshold || 5000).toLocaleString()} • Every {alertIntervalMins || '30'}m
+                            </Text>
                         </View>
-                        <TouchableOpacity 
-                            onPress={() => handleToggleMasterAlert(!masterAlertEnabled)}
-                            style={[
-                                styles.masterTogglePill,
-                                masterAlertEnabled ? styles.masterTogglePillActive : styles.masterTogglePillMuted
-                            ]}
+
+                        <Switch
+                            value={masterAlertEnabled}
+                            onValueChange={handleToggleMasterAlert}
+                            trackColor={{ false: '#cbd5e1', true: '#bbf7d0' }}
+                            thumbColor={masterAlertEnabled ? '#16a34a' : '#f8fafc'}
+                            style={{ transform: [{ scaleX: 0.78 }, { scaleY: 0.78 }] }}
+                        />
+
+                        <TouchableOpacity
+                            onPress={() => setShowAlertConfig(!showAlertConfig)}
+                            style={styles.compactConfigBtn}
                             activeOpacity={0.8}
                         >
-                            <Ionicons 
-                                name={masterAlertEnabled ? "shield-checkmark" : "notifications-off"} 
-                                size={14} 
-                                color={masterAlertEnabled ? "#16a34a" : "#64748b"} 
-                                style={{ marginRight: 5 }} 
-                            />
-                            <Text style={[
-                                styles.masterTogglePillText,
-                                masterAlertEnabled && { color: '#16a34a' }
-                            ]}>
-                                {masterAlertEnabled ? 'ACTIVE' : 'MUTED'}
-                            </Text>
-                            <Switch
-                                value={masterAlertEnabled}
-                                onValueChange={handleToggleMasterAlert}
-                                trackColor={{ false: '#cbd5e1', true: '#bbf7d0' }}
-                                thumbColor={masterAlertEnabled ? '#16a34a' : '#f1f5f9'}
-                                style={{ transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }], marginLeft: 4 }}
-                            />
+                            <Ionicons name={showAlertConfig ? 'chevron-up' : 'options-outline'} size={14} color={T.navy} />
+                            <Text style={styles.compactConfigBtnText}>{showAlertConfig ? 'Hide' : 'Setup'}</Text>
                         </TouchableOpacity>
                     </View>
 
-                    <Text style={styles.alertExplainer}>
-                        Automated monitoring checks all 12 provider wallets every 90 seconds. If any balance falls below your minimum safety float, notifications fire through all selected channels.
-                    </Text>
+                    {/* Always-Visible Slim 3-Channel Quick Strip */}
+                    <View style={styles.compactChannelStrip}>
+                        <TouchableOpacity
+                            onPress={() => { setActiveAlertTab('mail'); setShowAlertConfig(true); }}
+                            style={[styles.compactPill, emailAlertEnabled && styles.compactPillBlue]}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="mail" size={13} color={emailAlertEnabled ? '#2563eb' : '#94a3b8'} />
+                            <Text style={[styles.compactPillText, emailAlertEnabled && { color: '#1d4ed8' }]}>Mail</Text>
+                            <View style={[styles.compactMiniDot, { backgroundColor: emailAlertEnabled ? '#2563eb' : '#cbd5e1' }]} />
+                        </TouchableOpacity>
 
-                    {/* Channels Container */}
-                    <View style={styles.channelsGrid}>
-                        {/* Channel 1: 📧 Email / Mail */}
-                        <View style={styles.channelCard}>
-                            <View style={styles.channelTop}>
-                                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                    <View style={[styles.channelIconBox, { backgroundColor: '#eff6ff' }]}>
-                                        <Ionicons name="mail" size={18} color="#2563eb" />
-                                    </View>
-                                    <View style={{ marginLeft: 8 }}>
-                                        <Text style={styles.channelTitle}>1. Email / Mail Alert</Text>
-                                        <Text style={styles.channelSub}>Resend & Zoho SMTP Delivery</Text>
-                                    </View>
-                                </View>
-                                <Switch
-                                    value={emailAlertEnabled}
-                                    onValueChange={setEmailAlertEnabled}
-                                    trackColor={{ false: '#cbd5e1', true: '#2563eb' }}
-                                    thumbColor={emailAlertEnabled ? T.white : '#f1f5f9'}
-                                />
-                            </View>
+                        <TouchableOpacity
+                            onPress={() => { setActiveAlertTab('push'); setShowAlertConfig(true); }}
+                            style={[styles.compactPill, pushAlertEnabled && styles.compactPillGold]}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="notifications" size={13} color={pushAlertEnabled ? '#d97706' : '#94a3b8'} />
+                            <Text style={[styles.compactPillText, pushAlertEnabled && { color: '#b45309' }]}>Push</Text>
+                            <View style={[styles.compactMiniDot, { backgroundColor: pushAlertEnabled ? '#d97706' : '#cbd5e1' }]} />
+                        </TouchableOpacity>
 
-                            <Text style={styles.inputLabel}>Destination Email Address</Text>
-                            <TextInput
-                                style={styles.modalInput}
-                                placeholder="admin@abumafhal.com.ng"
-                                placeholderTextColor="#94a3b8"
-                                keyboardType="email-address"
-                                autoCapitalize="none"
-                                value={alertEmail}
-                                onChangeText={setAlertEmail}
-                            />
-
-                            <TouchableOpacity
-                                onPress={handleTestEmailAlert}
-                                disabled={testEmailSending}
-                                style={styles.testChannelBtn}
-                                activeOpacity={0.8}
-                            >
-                                {testEmailSending ? (
-                                    <ActivityIndicator size="small" color="#2563eb" />
-                                ) : (
-                                    <>
-                                        <Ionicons name="send" size={13} color="#2563eb" style={{ marginRight: 4 }} />
-                                        <Text style={styles.testChannelBtnText}>Test Mail Alert 📨</Text>
-                                    </>
-                                )}
-                            </TouchableOpacity>
-                        </View>
-
-                        {/* Channel 2: 📱 Mobile Push Notifications */}
-                        <View style={styles.channelCard}>
-                            <View style={styles.channelTop}>
-                                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                    <View style={[styles.channelIconBox, { backgroundColor: '#fef3c7' }]}>
-                                        <Ionicons name="phone-portrait" size={18} color="#d97706" />
-                                    </View>
-                                    <View style={{ marginLeft: 8 }}>
-                                        <Text style={styles.channelTitle}>2. Device Push Alerts</Text>
-                                        <Text style={styles.channelSub}>Instant Mobile Vibration & Sound</Text>
-                                    </View>
-                                </View>
-                                <Switch
-                                    value={pushAlertEnabled}
-                                    onValueChange={setPushAlertEnabled}
-                                    trackColor={{ false: '#cbd5e1', true: '#d97706' }}
-                                    thumbColor={pushAlertEnabled ? T.white : '#f1f5f9'}
-                                />
-                            </View>
-
-                            <View style={styles.pushBadgesRow}>
-                                <View style={styles.pushBadge}>
-                                    <Ionicons name="volume-high" size={12} color="#16a34a" />
-                                    <Text style={styles.pushBadgeText}>Sound: Loud</Text>
-                                </View>
-                                <View style={styles.pushBadge}>
-                                    <Ionicons name="hardware-chip" size={12} color="#2563eb" />
-                                    <Text style={styles.pushBadgeText}>FCM High Priority</Text>
-                                </View>
-                            </View>
-
-                            <TouchableOpacity
-                                onPress={handleTestPushAlert}
-                                disabled={testPushSending}
-                                style={[styles.testChannelBtn, { borderColor: '#f59e0b' }]}
-                                activeOpacity={0.8}
-                            >
-                                {testPushSending ? (
-                                    <ActivityIndicator size="small" color="#d97706" />
-                                ) : (
-                                    <>
-                                        <Ionicons name="notifications" size={13} color="#d97706" style={{ marginRight: 4 }} />
-                                        <Text style={[styles.testChannelBtnText, { color: '#d97706' }]}>Test Push Alert 🔔</Text>
-                                    </>
-                                )}
-                            </TouchableOpacity>
-                        </View>
-
-                        {/* Channel 3: 💬 SMS Messaging (Termii) */}
-                        <View style={styles.channelCard}>
-                            <View style={styles.channelTop}>
-                                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                    <View style={[styles.channelIconBox, { backgroundColor: '#f3e8ff' }]}>
-                                        <Ionicons name="chatbubbles" size={18} color="#7c3aed" />
-                                    </View>
-                                    <View style={{ marginLeft: 8 }}>
-                                        <Text style={styles.channelTitle}>3. SMS Alert (Termii)</Text>
-                                        <Text style={styles.channelSub}>Direct Telco SMS Delivery</Text>
-                                    </View>
-                                </View>
-                                <Switch
-                                    value={smsAlertEnabled}
-                                    onValueChange={setSmsAlertEnabled}
-                                    trackColor={{ false: '#cbd5e1', true: '#7c3aed' }}
-                                    thumbColor={smsAlertEnabled ? T.white : '#f1f5f9'}
-                                />
-                            </View>
-
-                            <View style={{ flexDirection: 'row', gap: 8 }}>
-                                <View style={{ flex: 1.5 }}>
-                                    <Text style={styles.inputLabel}>Admin Phone (SMS)</Text>
-                                    <TextInput
-                                        style={styles.modalInput}
-                                        placeholder="08145853539"
-                                        placeholderTextColor="#94a3b8"
-                                        keyboardType="phone-pad"
-                                        value={alertPhone}
-                                        onChangeText={setAlertPhone}
-                                    />
-                                </View>
-                                <View style={{ flex: 1 }}>
-                                    <Text style={styles.inputLabel}>Sender ID</Text>
-                                    <TextInput
-                                        style={styles.modalInput}
-                                        placeholder="AbuMafhal"
-                                        placeholderTextColor="#94a3b8"
-                                        autoCapitalize="characters"
-                                        value={termiiSenderId}
-                                        onChangeText={setTermiiSenderId}
-                                    />
-                                </View>
-                            </View>
-
-                            <TouchableOpacity
-                                onPress={handleTestSmsAlert}
-                                disabled={testSmsSending}
-                                style={[styles.testChannelBtn, { borderColor: '#a855f7' }]}
-                                activeOpacity={0.8}
-                            >
-                                {testSmsSending ? (
-                                    <ActivityIndicator size="small" color="#7c3aed" />
-                                ) : (
-                                    <>
-                                        <Ionicons name="paper-plane" size={13} color="#7c3aed" style={{ marginRight: 4 }} />
-                                        <Text style={[styles.testChannelBtnText, { color: '#7c3aed' }]}>Test SMS Alert 📲</Text>
-                                    </>
-                                )}
-                            </TouchableOpacity>
-                        </View>
+                        <TouchableOpacity
+                            onPress={() => { setActiveAlertTab('sms'); setShowAlertConfig(true); }}
+                            style={[styles.compactPill, smsAlertEnabled && styles.compactPillPurple]}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="chatbubble-ellipses" size={13} color={smsAlertEnabled ? '#7c3aed' : '#94a3b8'} />
+                            <Text style={[styles.compactPillText, smsAlertEnabled && { color: '#6d28d9' }]}>SMS</Text>
+                            <View style={[styles.compactMiniDot, { backgroundColor: smsAlertEnabled ? '#7c3aed' : '#cbd5e1' }]} />
+                        </TouchableOpacity>
                     </View>
 
-                    {/* Shared Global Settings: Minimum Buffer & Cooldown */}
-                    <View style={styles.sharedAlertControls}>
-                        <View style={{ flex: 1, marginRight: 8 }}>
-                            <Text style={styles.inputLabel}>Trigger Threshold Float (₦)</Text>
-                            <TextInput
-                                style={styles.modalInput}
-                                placeholder="5000"
-                                placeholderTextColor="#94a3b8"
-                                keyboardType="numeric"
-                                value={alertThreshold}
-                                onChangeText={setAlertThreshold}
-                            />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                            <Text style={styles.inputLabel}>Cooldown Interval (Mins)</Text>
-                            <TextInput
-                                style={styles.modalInput}
-                                placeholder="30"
-                                placeholderTextColor="#94a3b8"
-                                keyboardType="numeric"
-                                value={alertIntervalMins}
-                                onChangeText={setAlertIntervalMins}
-                            />
-                        </View>
-                    </View>
+                    {/* Collapsible Compact Tabbed Configuration Drawer */}
+                    {showAlertConfig && (
+                        <View style={styles.compactDrawer}>
+                            {/* Segmented 4-Tab Bar */}
+                            <View style={styles.compactTabBar}>
+                                {([
+                                    { key: 'mail', label: 'Mail', icon: 'mail-outline' },
+                                    { key: 'push', label: 'Push', icon: 'notifications-outline' },
+                                    { key: 'sms', label: 'SMS', icon: 'chatbubbles-outline' },
+                                    { key: 'limits', label: 'Limits', icon: 'speedometer-outline' },
+                                ] as const).map(tab => {
+                                    const active = activeAlertTab === tab.key;
+                                    return (
+                                        <TouchableOpacity
+                                            key={tab.key}
+                                            onPress={() => setActiveAlertTab(tab.key)}
+                                            style={[styles.compactTabItem, active && styles.compactTabItemActive]}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Ionicons name={tab.icon} size={12} color={active ? T.white : '#64748b'} />
+                                            <Text style={[styles.compactTabText, active && styles.compactTabTextActive]}>
+                                                {tab.label}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </View>
 
-                    {/* Custom SMTP / Zoho Drawer */}
-                    <TouchableOpacity 
-                        onPress={() => setShowSmtpConfig(!showSmtpConfig)}
-                        style={styles.smtpToggleBtn}
-                    >
-                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                            <Ionicons name="key" size={14} color="#92400e" style={{ marginRight: 6 }} />
-                            <Text style={styles.smtpToggleText}>Zoho SMTP Configuration (Custom Domain)</Text>
-                        </View>
-                        <Ionicons name={showSmtpConfig ? "chevron-up" : "chevron-down"} size={14} color="#92400e" />
-                    </TouchableOpacity>
+                            {/* TAB 1: MAIL */}
+                            {activeAlertTab === 'mail' && (
+                                <View style={styles.compactTabBody}>
+                                    <View style={styles.compactRowBetween}>
+                                        <Text style={styles.compactFieldHeading}>Enable Mail Alerts (Zoho / Resend)</Text>
+                                        <Switch
+                                            value={emailAlertEnabled}
+                                            onValueChange={setEmailAlertEnabled}
+                                            trackColor={{ false: '#cbd5e1', true: '#2563eb' }}
+                                            thumbColor={T.white}
+                                            style={{ transform: [{ scaleX: 0.78 }, { scaleY: 0.78 }] }}
+                                        />
+                                    </View>
+                                    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                                        <TextInput
+                                            style={[styles.compactInput, { flex: 1 }]}
+                                            placeholder="admin@abumafhal.com.ng"
+                                            placeholderTextColor="#94a3b8"
+                                            keyboardType="email-address"
+                                            autoCapitalize="none"
+                                            value={alertEmail}
+                                            onChangeText={setAlertEmail}
+                                        />
+                                        <TouchableOpacity
+                                            onPress={handleTestEmailAlert}
+                                            disabled={testEmailSending}
+                                            style={[styles.compactTestBtn, { backgroundColor: '#eff6ff', borderColor: '#bfdbfe' }]}
+                                        >
+                                            {testEmailSending ? (
+                                                <ActivityIndicator size="small" color="#2563eb" />
+                                            ) : (
+                                                <Text style={[styles.compactTestBtnText, { color: '#2563eb' }]}>Test</Text>
+                                            )}
+                                        </TouchableOpacity>
+                                    </View>
 
-                    {showSmtpConfig && (
-                        <View style={styles.smtpBox}>
-                            <Text style={styles.inputLabel}>Zoho Sender Email</Text>
-                            <TextInput
-                                style={styles.modalInput}
-                                placeholder="admin@abumafhal.com.ng"
-                                placeholderTextColor="#94a3b8"
-                                keyboardType="email-address"
-                                autoCapitalize="none"
-                                value={smtpEmail}
-                                onChangeText={setSmtpEmail}
-                            />
+                                    <TouchableOpacity
+                                        onPress={() => setShowSmtpConfig(!showSmtpConfig)}
+                                        style={styles.compactSmtpLink}
+                                    >
+                                        <Text style={styles.compactSmtpLinkText}>
+                                            {showSmtpConfig ? 'Hide Zoho SMTP ▴' : 'Custom Zoho SMTP Settings ▾'}
+                                        </Text>
+                                    </TouchableOpacity>
+                                    {showSmtpConfig && (
+                                        <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                                            <TextInput
+                                                style={[styles.compactInput, { flex: 1 }]}
+                                                placeholder="Zoho Email"
+                                                placeholderTextColor="#94a3b8"
+                                                autoCapitalize="none"
+                                                value={smtpEmail}
+                                                onChangeText={setSmtpEmail}
+                                            />
+                                            <TextInput
+                                                style={[styles.compactInput, { flex: 1 }]}
+                                                placeholder="App Password"
+                                                placeholderTextColor="#94a3b8"
+                                                secureTextEntry
+                                                autoCapitalize="none"
+                                                value={smtpPass}
+                                                onChangeText={setSmtpPass}
+                                            />
+                                        </View>
+                                    )}
+                                </View>
+                            )}
 
-                            <Text style={styles.inputLabel}>Zoho App Password</Text>
-                            <TextInput
-                                style={styles.modalInput}
-                                placeholder="Zoho App-specific password"
-                                placeholderTextColor="#94a3b8"
-                                secureTextEntry={true}
-                                autoCapitalize="none"
-                                value={smtpPass}
-                                onChangeText={setSmtpPass}
-                            />
+                            {/* TAB 2: PUSH */}
+                            {activeAlertTab === 'push' && (
+                                <View style={styles.compactTabBody}>
+                                    <View style={styles.compactRowBetween}>
+                                        <Text style={styles.compactFieldHeading}>Enable Device Push Alerts</Text>
+                                        <Switch
+                                            value={pushAlertEnabled}
+                                            onValueChange={setPushAlertEnabled}
+                                            trackColor={{ false: '#cbd5e1', true: '#d97706' }}
+                                            thumbColor={T.white}
+                                            style={{ transform: [{ scaleX: 0.78 }, { scaleY: 0.78 }] }}
+                                        />
+                                    </View>
+                                    <View style={styles.compactRowBetween}>
+                                        <Text style={styles.compactHintText}>Gentle 35% chime • 4.5s max • Stops on swipe</Text>
+                                        <TouchableOpacity
+                                            onPress={handleTestPushAlert}
+                                            disabled={testPushSending}
+                                            style={[styles.compactTestBtn, { backgroundColor: '#fef3c7', borderColor: '#fde68a' }]}
+                                        >
+                                            {testPushSending ? (
+                                                <ActivityIndicator size="small" color="#d97706" />
+                                            ) : (
+                                                <Text style={[styles.compactTestBtnText, { color: '#b45309' }]}>Test Push</Text>
+                                            )}
+                                        </TouchableOpacity>
+                                    </View>
+                                </View>
+                            )}
+
+                            {/* TAB 3: SMS */}
+                            {activeAlertTab === 'sms' && (
+                                <View style={styles.compactTabBody}>
+                                    <View style={styles.compactRowBetween}>
+                                        <Text style={styles.compactFieldHeading}>Enable Termii SMS Alerts</Text>
+                                        <Switch
+                                            value={smsAlertEnabled}
+                                            onValueChange={setSmsAlertEnabled}
+                                            trackColor={{ false: '#cbd5e1', true: '#7c3aed' }}
+                                            thumbColor={T.white}
+                                            style={{ transform: [{ scaleX: 0.78 }, { scaleY: 0.78 }] }}
+                                        />
+                                    </View>
+                                    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                                        <TextInput
+                                            style={[styles.compactInput, { flex: 1.4 }]}
+                                            placeholder="08145853539"
+                                            placeholderTextColor="#94a3b8"
+                                            keyboardType="phone-pad"
+                                            value={alertPhone}
+                                            onChangeText={setAlertPhone}
+                                        />
+                                        <TextInput
+                                            style={[styles.compactInput, { flex: 1 }]}
+                                            placeholder="Sender ID"
+                                            placeholderTextColor="#94a3b8"
+                                            autoCapitalize="characters"
+                                            value={termiiSenderId}
+                                            onChangeText={setTermiiSenderId}
+                                        />
+                                        <TouchableOpacity
+                                            onPress={handleTestSmsAlert}
+                                            disabled={testSmsSending}
+                                            style={[styles.compactTestBtn, { backgroundColor: '#f3e8ff', borderColor: '#d8b4fe' }]}
+                                        >
+                                            {testSmsSending ? (
+                                                <ActivityIndicator size="small" color="#7c3aed" />
+                                            ) : (
+                                                <Text style={[styles.compactTestBtnText, { color: '#6d28d9' }]}>Test</Text>
+                                            )}
+                                        </TouchableOpacity>
+                                    </View>
+                                </View>
+                            )}
+
+                            {/* TAB 4: LIMITS */}
+                            {activeAlertTab === 'limits' && (
+                                <View style={styles.compactTabBody}>
+                                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                                        <View style={{ flex: 1 }}>
+                                            <Text style={styles.compactFieldLabel}>Min Threshold (₦)</Text>
+                                            <TextInput
+                                                style={styles.compactInput}
+                                                placeholder="5000"
+                                                placeholderTextColor="#94a3b8"
+                                                keyboardType="numeric"
+                                                value={alertThreshold}
+                                                onChangeText={setAlertThreshold}
+                                            />
+                                        </View>
+                                        <View style={{ flex: 1 }}>
+                                            <Text style={styles.compactFieldLabel}>Cooldown (Mins)</Text>
+                                            <TextInput
+                                                style={styles.compactInput}
+                                                placeholder="30"
+                                                placeholderTextColor="#94a3b8"
+                                                keyboardType="numeric"
+                                                value={alertIntervalMins}
+                                                onChangeText={setAlertIntervalMins}
+                                            />
+                                        </View>
+                                    </View>
+                                </View>
+                            )}
+
+                            {/* Compact Save Button */}
+                            <TouchableOpacity
+                                onPress={handleSaveAlertSettings}
+                                disabled={savingAlerts}
+                                style={styles.compactSaveBtn}
+                                activeOpacity={0.85}
+                            >
+                                {savingAlerts ? (
+                                    <ActivityIndicator color={T.navy} size="small" />
+                                ) : (
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                        <Ionicons name="checkmark-circle" size={15} color={T.navy} />
+                                        <Text style={styles.compactSaveBtnText}>Save Alert Settings</Text>
+                                    </View>
+                                )}
+                            </TouchableOpacity>
                         </View>
                     )}
-
-                    {/* Big Gold Save All Alert Settings Button */}
-                    <TouchableOpacity
-                        onPress={handleSaveAlertSettings}
-                        disabled={savingAlerts}
-                        style={styles.saveAlertBtn}
-                        activeOpacity={0.85}
-                    >
-                        {savingAlerts ? (
-                            <ActivityIndicator color={T.navy} size="small" />
-                        ) : (
-                            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                <Ionicons name="save" size={16} color={T.navy} style={{ marginRight: 6 }} />
-                                <Text style={styles.saveAlertBtnText}>Save All Alert Configurations (Mail, Push & SMS)</Text>
-                            </View>
-                        )}
-                    </TouchableOpacity>
                 </View>
 
                 {/* API Provider Balances Header */}
@@ -3909,5 +3918,214 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         color: '#ffffff',
         lineHeight: 18,
+    },
+
+    // Compact Modern Float Alerts Widget
+    compactAlertCard: {
+        backgroundColor: '#ffffff',
+        borderRadius: 16,
+        padding: 12,
+        marginHorizontal: 16,
+        marginBottom: 14,
+        borderWidth: 1,
+        borderColor: '#e2e8f0',
+        shadowColor: '#0d1b3e',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.06,
+        shadowRadius: 10,
+        elevation: 3,
+    },
+    compactAlertHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    compactAlertIcon: {
+        width: 34,
+        height: 34,
+        borderRadius: 10,
+        backgroundColor: '#0d1b3e',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    compactAlertTitle: {
+        fontSize: 14,
+        fontWeight: '800',
+        color: '#0d1b3e',
+    },
+    compactStatusDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 3,
+    },
+    compactStatusLabel: {
+        fontSize: 10,
+        fontWeight: '800',
+        letterSpacing: 0.6,
+    },
+    compactAlertSub: {
+        fontSize: 11,
+        color: '#64748b',
+        marginTop: 1,
+        fontWeight: '500',
+    },
+    compactConfigBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        backgroundColor: '#f1f5f9',
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 10,
+        marginLeft: 4,
+        borderWidth: 1,
+        borderColor: '#e2e8f0',
+    },
+    compactConfigBtnText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#0d1b3e',
+    },
+    compactChannelStrip: {
+        flexDirection: 'row',
+        gap: 8,
+        marginTop: 10,
+    },
+    compactPill: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 5,
+        paddingVertical: 7,
+        paddingHorizontal: 8,
+        borderRadius: 10,
+        backgroundColor: '#f8fafc',
+        borderWidth: 1,
+        borderColor: '#e2e8f0',
+    },
+    compactPillBlue: {
+        backgroundColor: '#eff6ff',
+        borderColor: '#bfdbfe',
+    },
+    compactPillGold: {
+        backgroundColor: '#fffbeb',
+        borderColor: '#fde68a',
+    },
+    compactPillPurple: {
+        backgroundColor: '#faf5ff',
+        borderColor: '#e9d5ff',
+    },
+    compactPillText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#64748b',
+    },
+    compactMiniDot: {
+        width: 5,
+        height: 5,
+        borderRadius: 2.5,
+    },
+    compactDrawer: {
+        marginTop: 12,
+        paddingTop: 12,
+        borderTopWidth: 1,
+        borderTopColor: '#f1f5f9',
+    },
+    compactTabBar: {
+        flexDirection: 'row',
+        backgroundColor: '#f1f5f9',
+        borderRadius: 10,
+        padding: 3,
+        gap: 3,
+        marginBottom: 10,
+    },
+    compactTabItem: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 4,
+        paddingVertical: 6,
+        borderRadius: 8,
+    },
+    compactTabItemActive: {
+        backgroundColor: '#0d1b3e',
+    },
+    compactTabText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#64748b',
+    },
+    compactTabTextActive: {
+        color: '#ffffff',
+    },
+    compactTabBody: {
+        gap: 8,
+    },
+    compactRowBetween: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+    compactFieldHeading: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#1e293b',
+    },
+    compactFieldLabel: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: '#475569',
+        marginBottom: 4,
+    },
+    compactHintText: {
+        fontSize: 11,
+        color: '#64748b',
+        flex: 1,
+        marginRight: 8,
+    },
+    compactInput: {
+        height: 38,
+        backgroundColor: '#f8fafc',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+        borderRadius: 9,
+        paddingHorizontal: 10,
+        fontSize: 12.5,
+        color: '#0f172a',
+    },
+    compactTestBtn: {
+        height: 38,
+        paddingHorizontal: 12,
+        borderRadius: 9,
+        borderWidth: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    compactTestBtnText: {
+        fontSize: 11.5,
+        fontWeight: '800',
+    },
+    compactSmtpLink: {
+        alignSelf: 'flex-start',
+        marginTop: 2,
+    },
+    compactSmtpLinkText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#b45309',
+    },
+    compactSaveBtn: {
+        marginTop: 12,
+        height: 40,
+        borderRadius: 10,
+        backgroundColor: '#f5a623',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    compactSaveBtnText: {
+        fontSize: 12.5,
+        fontWeight: '800',
+        color: '#0d1b3e',
     },
 });
