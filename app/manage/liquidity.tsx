@@ -1045,19 +1045,14 @@ export default function LiquidityVaultScreen() {
                 updates.push({ key: tokenKeyName, value: tokenValue.trim(), desc: `${selectedTokenProvider.name} API Token` });
             }
 
-            for (const item of updates) {
-                await supabase.from('system_secrets').upsert({
-                    key: item.key,
-                    value: item.value,
-                    description: item.desc,
-                    updated_at: new Date().toISOString()
-                }, { onConflict: 'key' });
-
-                await supabase.from('app_settings').upsert({
-                    key: item.key,
-                    value: item.value,
-                    updated_at: new Date().toISOString()
-                }, { onConflict: 'key' });
+            const { data: saveData, error: saveError } = await supabase.functions.invoke('check-provider-balances', {
+                body: {
+                    action: 'save-alert-settings',
+                    updates: updates.map(u => ({ key: u.key, value: u.value, description: u.desc }))
+                }
+            });
+            if (saveError || saveData?.success === false) {
+                throw new Error(saveError?.message || saveData?.error || 'Failed to save credentials to vault');
             }
 
             setVaultSecrets(prev => {
