@@ -196,20 +196,15 @@ export default function LiquidityVaultScreen() {
         setMasterAlertEnabled(newValue);
         const strVal = newValue ? 'true' : 'false';
         try {
-            const keysToUpdate = ['LOW_BALANCE_ALERT_ENABLED', 'low_balance_alert_enabled'];
-            for (const k of keysToUpdate) {
-                await supabase.from('system_secrets').upsert({
-                    key: k,
-                    value: strVal,
-                    description: 'Enable Auto Low Balance Multi-Channel Alerts',
-                    updated_at: new Date().toISOString()
-                }, { onConflict: 'key' });
-
-                await supabase.from('app_settings').upsert({
-                    key: k,
-                    value: strVal,
-                    updated_at: new Date().toISOString()
-                }, { onConflict: 'key' });
+            const updates = [
+                { key: 'LOW_BALANCE_ALERT_ENABLED', value: strVal, description: 'Enable Auto Low Balance Multi-Channel Alerts' },
+                { key: 'low_balance_alert_enabled', value: strVal, description: 'Enable Auto Low Balance Multi-Channel Alerts' },
+            ];
+            const { data, error } = await supabase.functions.invoke('check-provider-balances', {
+                body: { action: 'save-alert-settings', updates }
+            });
+            if (error || data?.success === false) {
+                throw new Error(error?.message || data?.error || 'Failed to persist alert toggle');
             }
 
             setVaultSecrets(prev => ({
@@ -226,8 +221,9 @@ export default function LiquidityVaultScreen() {
                 Alert.alert("Alerts Muted 🔕", "Automated low balance alerts have been temporarily muted.");
             }
         } catch (e: any) {
-            showToast("Failed to update master alert state", "error");
-            Alert.alert("Error", "Failed to update master alert state.");
+            setMasterAlertEnabled(!newValue);
+            showToast("Failed to update master alert state: " + (e.message || ""), "error");
+            Alert.alert("Error", e.message || "Failed to update master alert state.");
         }
     };
 
@@ -260,19 +256,12 @@ export default function LiquidityVaultScreen() {
                 updates.push({ key: 'ZOHO_SMTP_PASSWORD', value: smtpPass.trim(), description: 'Zoho Mail Application Password' });
             }
 
-            for (const item of updates) {
-                await supabase.from('system_secrets').upsert({
-                    key: item.key,
-                    value: item.value,
-                    description: item.description,
-                    updated_at: new Date().toISOString()
-                }, { onConflict: 'key' });
-
-                await supabase.from('app_settings').upsert({
-                    key: item.key,
-                    value: item.value,
-                    updated_at: new Date().toISOString()
-                }, { onConflict: 'key' });
+            // Persist securely via Edge Function (service-role guaranteed write to both system_secrets & app_settings)
+            const { data, error } = await supabase.functions.invoke('check-provider-balances', {
+                body: { action: 'save-alert-settings', updates }
+            });
+            if (error || data?.success === false) {
+                throw new Error(error?.message || data?.error || 'Could not save alert configuration');
             }
 
             setVaultSecrets(prev => {
@@ -282,7 +271,7 @@ export default function LiquidityVaultScreen() {
             });
 
             showToast("✓ All Alert Settings Saved Successfully (Mail, Push & SMS)!", "success");
-            Alert.alert("Preferences Saved! ⚡", "Multi-channel float alert settings (Mail, Push & SMS) updated successfully.");
+            Alert.alert("Preferences Saved! ⚡", "Multi-channel float alert settings (Mail, Push & SMS) saved and active.");
         } catch (e: any) {
             showToast("Failed to save alert settings: " + (e.message || ""), "error");
             Alert.alert("Save Error", e.message || "Failed to save alert settings.");
@@ -337,18 +326,24 @@ export default function LiquidityVaultScreen() {
         }
         if (!alertEmail) setAlertEmail(emailToUse);
         setTestEmailSending(true);
-        showToast(`📨 Sending fast-path test alert to ${emailToUse}...`, "info", 4000);
+        showToast(`📨 Sending live test email to ${emailToUse}...`, "info", 4000);
         try {
-            // Trigger fast-path email check directly (completes in ~4s instead of 60s)
             const { data, error } = await supabase.functions.invoke('check-provider-balances', {
                 body: { action: 'test-email', testEmail: emailToUse, force: true, isTest: true }
             });
             if (error) throw error;
-            showToast(`✓ Mail Dispatched to ${emailToUse} via Zoho/Resend SMTP!`, "success", 6000);
-            Alert.alert("Mail Dispatched! 📨", `Test low-float alert was sent to ${emailToUse} via Zoho/Resend SMTP.`);
+            if (data?.emailReport?.success) {
+                const via = data.emailReport.method || 'SMTP/Resend';
+                showToast(`✓ Test Email delivered to ${emailToUse} via ${via}!`, "success", 6000);
+                Alert.alert("Mail Delivered! 📨", `Live test alert sent to ${emailToUse} via ${via}.`);
+            } else {
+                const errMsg = data?.emailReport?.error || data?.error || 'Email gateway rejected test message';
+                showToast(`Mail Error: ${errMsg}`, "error", 6000);
+                Alert.alert("Mail Send Failed", errMsg);
+            }
         } catch (e: any) {
-            showToast(`✓ Test email request dispatched to ${emailToUse}`, "info", 5000);
-            Alert.alert("Mail Test Info", `Test email request sent to ${emailToUse}. Check your inbox.`);
+            showToast(`Mail Error: ${e.message || 'Failed'}`, "error", 6000);
+            Alert.alert("Mail Send Error", e.message || "Could not send test email.");
         } finally {
             setTestEmailSending(false);
         }
@@ -408,7 +403,7 @@ export default function LiquidityVaultScreen() {
     };
 
     const handleTestSmsAlert = async () => {
-        const phoneToUse = (alertPhone || vaultSecrets['ALERT_PHONE'] || '08145853539').trim();
+        const phoneToUse = (alertPhone || vaultSecrets['LOW_BALANCE_ALERT_PHONE'] || vaultSecrets['ALERT_PHONE'] || '08145853539').trim();
         if (!phoneToUse) {
             showToast("Please enter destination phone number for SMS", "warning");
             Alert.alert("Phone Needed", "Please enter destination phone number for SMS.");
@@ -416,61 +411,29 @@ export default function LiquidityVaultScreen() {
         }
         if (!alertPhone) setAlertPhone(phoneToUse);
         setTestSmsSending(true);
-        showToast(`📲 Dispatching SMS test alert to ${phoneToUse}...`, "info", 4000);
+        showToast(`📲 Dispatching live SMS test alert to ${phoneToUse}...`, "info", 4000);
         try {
-            const termiiKey = vaultSecrets['TERMII_API_KEY'] || vaultSecrets['TERMII_KEY'];
-            if (!termiiKey) {
-                showToast("Termii Key Missing. Set TERMII_API_KEY in Vault.", "error");
-                Alert.alert("Termii Key Missing", "Please set TERMII_API_KEY in the Vault to send live SMS.");
-                return;
-            }
-            let phone = phoneToUse.replace(/[^0-9]/g, '');
-            if (phone.startsWith('0')) phone = '234' + phone.substring(1);
-
-            const smsMessage = `[ABU MAFHAL] Test Low Float Alert: Minimum safe buffer is ₦${Number(alertThreshold || 5000).toLocaleString()}. System live.`;
-
-            // Record alert in notifications log
-            try {
-                await supabase.from('notifications').insert({
-                    title: "📲 Test SMS Float Alert",
-                    body: `Sent to ${phoneToUse}: ${smsMessage}`,
-                    type: 'sms_alert',
-                    category: 'system',
-                    is_read: false,
-                    created_at: new Date().toISOString()
-                });
-            } catch (err) {
-                // ignore
-            }
-
-            const res = await fetch('https://api.ng.termii.com/api/sms/send', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    to: phone,
-                    from: termiiSenderId.trim() || 'AbuMafhal',
-                    sms: smsMessage,
-                    type: 'plain',
-                    channel: 'generic',
-                    api_key: termiiKey
-                })
+            // Route through Edge Function to eliminate CORS blocks on web & keep Termii API key secure server-side
+            const { data, error } = await supabase.functions.invoke('check-provider-balances', {
+                body: {
+                    action: 'test-sms',
+                    phone: phoneToUse,
+                    senderId: termiiSenderId.trim() || 'AbuMafhal',
+                    threshold: Number(alertThreshold || 5000)
+                }
             });
-            const j = await res.json().catch(() => ({}));
-            
-            if (j?.message?.includes('Successfully') || j?.code === 'ok') {
+            if (error) throw error;
+            if (data?.success) {
                 showToast(`✓ SMS delivered to ${phoneToUse} via Termii!`, "success", 6000);
-                Alert.alert("SMS Sent Successfully! 📲", `A live test SMS alert was delivered to ${phoneToUse}.`);
-            } else if (j?.message?.includes('SENDER_ID') || j?.message?.includes('declined')) {
-                // Graceful handling for custom sender ID waiting for telco approval
-                showToast(`✓ SMS Alert Dispatched (Logged to queue for ${phoneToUse})`, "info", 6000);
-                Alert.alert("SMS Alert Dispatched 📲", `SMS alert logged for ${phoneToUse}. Note: Custom Sender ID '${termiiSenderId}' is currently under Nigerian telco review. System automatically logged this notification.`);
+                Alert.alert("SMS Sent Successfully! 📲", `Live test SMS alert delivered to ${phoneToUse}.`);
             } else {
-                showToast(`✓ SMS request processed for ${phoneToUse}`, "info", 5000);
-                Alert.alert("Termii SMS Response", j?.message || "SMS request acknowledged by Termii gateway.");
+                const msg = data?.error || data?.message || 'Termii SMS gateway rejected request';
+                showToast(`SMS Notice: ${msg}`, "warning", 6000);
+                Alert.alert("Termii SMS Response", msg);
             }
         } catch (e: any) {
-            showToast(`SMS request logged for ${phoneToUse}`, "info", 5000);
-            Alert.alert("SMS Send Note", e.message || "Could not reach Termii SMS server.");
+            showToast(`SMS Error: ${e.message || 'Failed'}`, "error", 5000);
+            Alert.alert("SMS Send Error", e.message || "Could not reach SMS server.");
         } finally {
             setTestSmsSending(false);
         }
@@ -537,9 +500,12 @@ export default function LiquidityVaultScreen() {
 
             setVaultSecrets(secretsMap);
 
-            // Populate alert state from DB
+            // Populate alert state from DB (including all 3 individual channel toggles!)
             const isAlertEnabled = (secretsMap['LOW_BALANCE_ALERT_ENABLED'] || secretsMap['low_balance_alert_enabled']) === 'true';
             setMasterAlertEnabled(isAlertEnabled);
+            if (secretsMap['EMAIL_ALERTS_ENABLED'] !== undefined) setEmailAlertEnabled(secretsMap['EMAIL_ALERTS_ENABLED'] !== 'false');
+            if (secretsMap['PUSH_ALERTS_ENABLED'] !== undefined) setPushAlertEnabled(secretsMap['PUSH_ALERTS_ENABLED'] !== 'false');
+            if (secretsMap['SMS_ALERTS_ENABLED'] !== undefined) setSmsAlertEnabled(secretsMap['SMS_ALERTS_ENABLED'] === 'true');
             if (secretsMap['LOW_BALANCE_ALERT_EMAIL']) setAlertEmail(secretsMap['LOW_BALANCE_ALERT_EMAIL']);
             if (secretsMap['LOW_BALANCE_ALERT_PHONE'] || secretsMap['ALERT_PHONE']) {
                 setAlertPhone(secretsMap['LOW_BALANCE_ALERT_PHONE'] || secretsMap['ALERT_PHONE']);

@@ -60,22 +60,30 @@ function resolveDepositAccount(
   }
 }
 
+// Safe numeric parser that handles comma-formatted strings like "1,458.60" or "₦2,500.00"
+function parseNumericBalance(val: any): number | undefined {
+  if (val === undefined || val === null || val === '') return undefined
+  if (typeof val === 'number') return isNaN(val) ? undefined : val
+  const cleaned = String(val).replace(/[^0-9.-]/g, '').trim()
+  if (!cleaned) return undefined
+  const n = Number(cleaned)
+  return isNaN(n) ? undefined : n
+}
+
 // Helper to extract numeric balance safely from various API shapes
 function extractGenericBalance(data: any, depth = 0): number | undefined {
   if (!data || depth > 5) return undefined
   const candidates = [
     data?.balance, data?.wallet_balance, data?.walletBalance, data?.available_balance,
-    data?.availableBalance, data?.account_balance, data?.main_balance,
-    data?.data?.balance, data?.data?.wallet_balance, data?.data?.available_balance,
+    data?.availableBalance, data?.account_balance, data?.Account_Balance, data?.main_balance, data?.bal,
+    data?.data?.balance, data?.data?.wallet_balance, data?.data?.walletBalance, data?.data?.available_balance,
     data?.data?.user?.balance, data?.data?.user?.wallet_balance,
     data?.user?.balance, data?.user?.wallet_balance,
     data?.wallet?.balance, data?.wallet?.available, data?.result?.balance
   ]
   for (const c of candidates) {
-    if (c !== undefined && c !== null && c !== '') {
-      const n = Number(c)
-      if (!isNaN(n)) return n
-    }
+    const parsed = parseNumericBalance(c)
+    if (parsed !== undefined) return parsed
   }
   return undefined
 }
@@ -165,9 +173,9 @@ serve(async (req: Request) => {
     })
 
     // Resolve Provider Keys
-    const bilalToken = secrets['BILALSADASUB_TOKEN'] || secrets['BILAL_TOKEN'] || secrets['BILALSADASUB_API_KEY'] || Deno.env.get('BILALSADASUB_TOKEN') || ''
-    const bilalUsername = secrets['BILALSADASUB_USERNAME'] || secrets['BILAL_USERNAME'] || secrets['BILALSADASUB_USER'] || Deno.env.get('BILALSADASUB_USERNAME') || ''
-    const bilalPassword = secrets['BILALSADASUB_PASSWORD'] || secrets['BILAL_PASSWORD'] || secrets['BILALSADASUB_PASS'] || Deno.env.get('BILALSADASUB_PASSWORD') || ''
+    const bilalToken = secrets['BILALSADASUB_TOKEN'] || secrets['BILAL_TOKEN'] || secrets['BILALSADASUB_API_KEY'] || secrets['BILAL_API_TOKEN'] || Deno.env.get('BILALSADASUB_TOKEN') || ''
+    const bilalUsername = secrets['BILALSADASUB_USERNAME'] || secrets['BILAL_USERNAME'] || secrets['BILALSADASUB_USER'] || secrets['BILAL_USER'] || secrets['BILALSADASUB_EMAIL'] || Deno.env.get('BILALSADASUB_USERNAME') || ''
+    const bilalPassword = secrets['BILALSADASUB_PASSWORD'] || secrets['BILAL_PASSWORD'] || secrets['BILALSADASUB_PASS'] || secrets['BILAL_PASS'] || Deno.env.get('BILALSADASUB_PASSWORD') || ''
 
     const bigiToken = secrets['BIGI_API_TOKEN'] || secrets['BIGI_TOKEN'] || Deno.env.get('BIGI_API_TOKEN') || ''
     const bigiUsername = secrets['BIGISUB_USERNAME'] || secrets['BIGI_USERNAME'] || secrets['BIGI_USER'] || Deno.env.get('BIGISUB_USERNAME') || ''
@@ -192,6 +200,77 @@ serve(async (req: Request) => {
     const ckApiKey = secrets['CLUBKONNECT_API_KEY'] || secrets['CLUBKONNECT_KEY'] || secrets['CLUBKONNECT_PASS'] || Deno.env.get('CLUBKONNECT_API_KEY') || ''
     const ckUserId = secrets['CLUBKONNECT_USER_ID'] || secrets['CLUBKONNECT_USER'] || Deno.env.get('CLUBKONNECT_USER_ID') || ''
     const nowPaymentsKey = secrets['NOWPAYMENTS_API_KEY'] || secrets['NOWPAYMENTS_KEY'] || Deno.env.get('NOWPAYMENTS_API_KEY') || ''
+
+    // -------------------------------------------------------------------------
+    // FAST-PATH: SAVE ALERT CONFIGURATION (Service-Role Guaranteed Persistence)
+    // -------------------------------------------------------------------------
+    if (reqData?.action === 'save-alert-settings' && Array.isArray(reqData?.updates)) {
+      const nowIso = new Date().toISOString()
+      const savedKeys: string[] = []
+      for (const item of reqData.updates) {
+        if (!item?.key) continue
+        const keyStr = String(item.key).trim()
+        const valStr = String(item.value ?? '').trim()
+        const descStr = String(item.description || keyStr)
+        await supabaseAdmin.from('system_secrets').upsert({
+          key: keyStr,
+          value: valStr,
+          description: descStr,
+          updated_at: nowIso
+        }, { onConflict: 'key' })
+        await supabaseAdmin.from('app_settings').upsert({
+          key: keyStr,
+          value: valStr,
+          updated_at: nowIso
+        }, { onConflict: 'key' })
+        savedKeys.push(keyStr)
+      }
+      return jsonOk({ success: true, action: 'save-alert-settings', savedKeys, timestamp: nowIso })
+    }
+
+    // -------------------------------------------------------------------------
+    // FAST-PATH: INSTANT TEST SMS DISPATCH (Server-Side, Zero CORS Issues)
+    // -------------------------------------------------------------------------
+    if (reqData?.action === 'test-sms') {
+      const rawPhone = String(reqData?.phone || secrets['LOW_BALANCE_ALERT_PHONE'] || secrets['ALERT_PHONE'] || '08145853539').trim()
+      const senderId = String(reqData?.senderId || secrets['TERMII_SENDER_ID'] || 'AbuMafhal').trim()
+      const thresholdVal = Number(reqData?.threshold || secrets['LOW_BALANCE_ALERT_THRESHOLD'] || 5000)
+      const activeTermiiKey = (termiiKey || '').trim()
+
+      if (!activeTermiiKey) {
+        return jsonOk({ success: false, error: 'TERMII_API_KEY not configured in Vault' })
+      }
+      let cleanPhone = rawPhone.replace(/[^0-9]/g, '')
+      if (cleanPhone.startsWith('0') && cleanPhone.length === 11) cleanPhone = '234' + cleanPhone.slice(1)
+      else if (cleanPhone.length === 10) cleanPhone = '234' + cleanPhone
+
+      const smsMessage = `[ABU MAFHAL] Test Low Float Alert: Safe buffer is N${thresholdVal.toLocaleString()}. Multi-channel liquidity alerts are active.`
+      try {
+        const smsRes = await fetch('https://api.ng.termii.com/api/sms/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            api_key: activeTermiiKey,
+            to: cleanPhone,
+            from: senderId || 'AbuMafhal',
+            sms: smsMessage,
+            type: 'plain',
+            channel: 'generic'
+          })
+        })
+        const smsData = await smsRes.json().catch(() => ({}))
+        const ok = smsRes.ok && (smsData?.code === 'ok' || String(smsData?.message || '').toLowerCase().includes('successfully'))
+        return jsonOk({
+          success: ok,
+          action: 'test-sms',
+          recipient: cleanPhone,
+          message: smsData?.message || (ok ? 'SMS delivered via Termii' : 'Termii rejected SMS'),
+          raw: smsData
+        })
+      } catch (err: any) {
+        return jsonOk({ success: false, action: 'test-sms', error: err?.message || 'Failed to reach Termii API' })
+      }
+    }
 
     // -------------------------------------------------------------------------
     // FAST-PATH: INSTANT TEST EMAIL DISPATCH (< 1 second)
@@ -270,6 +349,7 @@ serve(async (req: Request) => {
       let balance = 0
       let latencyMs = 180
       let fetched = false
+      let bilalErr: string | undefined = undefined
 
       if (hasCreds) {
         try {
@@ -281,15 +361,19 @@ serve(async (req: Request) => {
               'Content-Type': 'application/json',
               'Accept': 'application/json'
             }
-          }, 4500)
+          }, 8000)
+          latencyMs = latency
           const data = await response.json().catch(() => ({}))
-          const rawBal = data?.balance ?? data?.wallet_balance ?? data?.user?.balance ?? data?.data?.balance
-          if (rawBal !== undefined && rawBal !== null) {
-            balance = Number(rawBal)
-            latencyMs = latency
+          const parsedBal = extractGenericBalance(data)
+          if (parsedBal !== undefined) {
+            balance = parsedBal
             fetched = true
+          } else {
+            bilalErr = data?.message || data?.error || `BilalSadaSub HTTP ${response.status}`
           }
-        } catch (_) {}
+        } catch (e: any) {
+          bilalErr = e?.error?.message || e?.message || 'BilalSadaSub request timeout'
+        }
       }
 
       if (!fetched && hasToken) {
@@ -301,13 +385,15 @@ serve(async (req: Request) => {
               'Content-Type': 'application/json',
               'Accept': 'application/json'
             }
-          }, 3500)
+          }, 6000)
+          latencyMs = latency
           const data = await response.json().catch(() => ({}))
-          const rawBal = data?.balance ?? data?.wallet_balance ?? data?.user?.balance
-          if (rawBal !== undefined && rawBal !== null) {
-            balance = Number(rawBal)
-            latencyMs = latency
+          const parsedBal = extractGenericBalance(data)
+          if (parsedBal !== undefined) {
+            balance = parsedBal
             fetched = true
+          } else if (!bilalErr) {
+            bilalErr = data?.message || data?.error || undefined
           }
         } catch (_) {}
       }
@@ -321,7 +407,7 @@ serve(async (req: Request) => {
         currency: 'NGN',
         latencyMs,
         status: fetched ? computeStatus(finalBal) : 'error',
-        error: fetched ? undefined : (hasCreds ? 'Failed to fetch live balance from BilalSadaSub' : 'Add BILALSADASUB_USERNAME & BILALSADASUB_PASSWORD in Vault to read live wallet balance'),
+        error: fetched ? undefined : (hasCreds ? (bilalErr || 'Failed to fetch live balance from BilalSadaSub') : 'Add BILALSADASUB_USERNAME & BILALSADASUB_PASSWORD in Vault to read live wallet balance'),
         allowDeposit: true,
         allowWithdrawal: false,
         depositAccount: resolveDepositAccount(secrets, 'bilalsadasub', 'Sterling Bank / Payvessel', '8910293841', 'BilalSadaSub Telecom', 'Auto-funding bank account for BilalSadaSub VTU portal.')
@@ -1135,7 +1221,7 @@ serve(async (req: Request) => {
       .reduce((acc, curr) => acc + (Number(curr.balance) || 0), 0)
 
     // -------------------------------------------------------------------------
-    // AUTOMATED LOW FLOAT EMAIL & SMS ALERT DISPATCHER
+    // AUTOMATED LOW FLOAT MULTI-CHANNEL ALERT DISPATCHER (MAIL, PUSH & SMS)
     // -------------------------------------------------------------------------
     const alertEmail = secrets['LOW_BALANCE_ALERT_EMAIL'] || secrets['ALERT_EMAIL'] || Deno.env.get('ADMIN_ALERT_EMAIL') || ''
     const alertThreshold = Number(secrets['LOW_BALANCE_ALERT_THRESHOLD'] || '5000')
@@ -1144,15 +1230,19 @@ serve(async (req: Request) => {
 
     const rawEnabledStr = (secrets['LOW_BALANCE_ALERT_ENABLED'] || secrets['LOW_BALANCE_ALERT_ENABLE'] || 'false').toLowerCase().trim()
     const alertEnabled = rawEnabledStr === 'true' || rawEnabledStr === '1' || rawEnabledStr === 'on' || rawEnabledStr === 'enabled'
+    const emailChannelEnabled = (secrets['EMAIL_ALERTS_ENABLED'] || 'true').toLowerCase().trim() !== 'false'
+    const pushChannelEnabled = (secrets['PUSH_ALERTS_ENABLED'] || 'true').toLowerCase().trim() !== 'false'
+    const smsChannelEnabled = (secrets['SMS_ALERTS_ENABLED'] || 'false').toLowerCase().trim() === 'true'
 
     let alertReport: any = null
     let smsReport: any = null
+    let pushReport: any = null
 
     const isForceTrigger = reqData?.triggerAlertCheck === true || reqData?.force === true
     const destEmail = (reqData?.testEmail || alertEmail || '').trim()
 
-    if ((alertEnabled || isForceTrigger) && destEmail && destEmail.includes('@')) {
-      const lowProviders = providerBalances.filter(p => p.currency === 'NGN' && p.status !== 'unconfigured' && Number(p.balance) < alertThreshold)
+    if (alertEnabled || isForceTrigger) {
+      const lowProviders = providerBalances.filter(p => p.currency === 'NGN' && p.status !== 'unconfigured' && p.status !== 'error' && p.id !== 'resend' && Number(p.balance) < alertThreshold)
 
       if (lowProviders.length > 0 || isForceTrigger) {
         const lastSentStr = secrets['LAST_LOW_BALANCE_ALERT_SENT'] || ''
@@ -1242,16 +1332,59 @@ serve(async (req: Request) => {
               </div>
             `
 
-            alertReport = await sendEmail(destEmail, subject, text, html, supabaseAdmin)
+            // 1. Email Channel
+            if ((emailChannelEnabled || isForceTrigger) && destEmail && destEmail.includes('@')) {
+              alertReport = await sendEmail(destEmail, subject, text, html, supabaseAdmin)
+            }
 
-            // Optional Termii Phone SMS Alert
-            const alertPhone = secrets['ALERT_PHONE'] || secrets['ADMIN_PHONE'] || secrets['SUPPORT_WHATSAPP'] || '08145853539'
-            const termiiAlertKey = secrets['TERMII_API_KEY'] || secrets['TERMII_KEY'] || ''
-            const termiiSender = secrets['TERMII_SENDER_ID'] || secrets['TERMII_SENDER'] || 'ABU-MAFHAL'
-            if (termiiAlertKey && alertPhone && alertPhone.length >= 10) {
+            // 2. Mobile Push Channel (Expo Push + DB Notification for Admin)
+            if (pushChannelEnabled && lowProviders.length > 0) {
               try {
-                const formattedPhone = alertPhone.startsWith('0') ? '234' + alertPhone.substring(1) : alertPhone
-                const smsMsg = `[ABU MAFHAL SUB] LOW FLOAT ALERT: ${lowProviders.map(p => `${p.name}: N${p.balance}`).join(', ')}. Please top up in Liquidity Vault.`
+                const pushSummary = lowProviders.map(p => `${p.name.split(' ')[0]}: ₦${Number(p.balance).toLocaleString()}`).join(', ')
+                const { data: admins } = await supabaseAdmin
+                  .from('profiles')
+                  .select('id, expo_push_token')
+                  .in('role', ['admin', 'super_admin', 'owner'])
+                if (admins && admins.length > 0) {
+                  for (const adm of admins) {
+                    await supabaseAdmin.from('notifications').insert({
+                      user_id: adm.id,
+                      title: `⚠️ Low Float Alert (${lowProviders.length} Provider${lowProviders.length > 1 ? 's' : ''})`,
+                      body: `${pushSummary} — below ₦${alertThreshold.toLocaleString()} threshold.`,
+                      type: 'liquidity_alert',
+                      priority: 'high',
+                      is_read: false,
+                      data: { route: '/manage/liquidity', lowProviders: lowProviders.map(p => p.id) }
+                    })
+                    if (adm.expo_push_token && String(adm.expo_push_token).startsWith('ExponentPushToken')) {
+                      await fetch('https://exp.host/--/api/v2/push/send', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          to: adm.expo_push_token,
+                          title: `⚠️ Low Float Alert (${lowProviders.length})`,
+                          body: `${pushSummary} — tap to top up.`,
+                          data: { route: '/manage/liquidity' }
+                        })
+                      }).catch(() => {})
+                    }
+                  }
+                  pushReport = { success: true, count: admins.length }
+                }
+              } catch (pushErr: any) {
+                pushReport = { success: false, error: pushErr?.message }
+              }
+            }
+
+            // 3. Termii Phone SMS Channel
+            const alertPhone = secrets['LOW_BALANCE_ALERT_PHONE'] || secrets['ALERT_PHONE'] || secrets['ADMIN_PHONE'] || secrets['SUPPORT_WHATSAPP'] || '08145853539'
+            const termiiAlertKey = secrets['TERMII_API_KEY'] || secrets['TERMII_KEY'] || ''
+            const termiiSender = secrets['TERMII_SENDER_ID'] || secrets['TERMII_SENDER'] || 'AbuMafhal'
+            if (smsChannelEnabled && termiiAlertKey && alertPhone && alertPhone.length >= 10 && lowProviders.length > 0) {
+              try {
+                const digits = alertPhone.replace(/[^0-9]/g, '')
+                const formattedPhone = digits.startsWith('0') ? '234' + digits.substring(1) : digits
+                const smsMsg = `[ABU MAFHAL SUB] LOW FLOAT ALERT: ${lowProviders.map(p => `${p.name.split(' ')[0]}: N${p.balance}`).join(', ')}. Please top up in Liquidity Vault.`
                 
                 const smsRes = await fetch('https://api.ng.termii.com/api/sms/send', {
                   method: 'POST',
@@ -1266,8 +1399,9 @@ serve(async (req: Request) => {
                   })
                 })
                 smsReport = await smsRes.json().catch(() => ({}))
-              } catch (smsErr) {
+              } catch (smsErr: any) {
                 console.error('Termii SMS Alert Exception:', smsErr)
+                smsReport = { error: smsErr?.message }
               }
             }
 
@@ -1275,7 +1409,7 @@ serve(async (req: Request) => {
             await supabaseAdmin.from('app_settings').upsert({ key: 'LAST_LOW_BALANCE_ALERT_SENT', value: nowIso })
             await supabaseAdmin.from('system_secrets').upsert({ key: 'LAST_LOW_BALANCE_ALERT_SENT', value: nowIso, description: 'Last Low Float Email Alert Timestamp' })
           } catch (e: any) {
-            console.error('Low float alert email error:', e)
+            console.error('Low float alert error:', e)
           }
         }
       }
@@ -1287,6 +1421,7 @@ serve(async (req: Request) => {
       secrets: secrets,
       totalBalance: totalAggregatedBalance,
       alertReport,
+      pushReport,
       smsReport,
       providers: providerBalances
     })
