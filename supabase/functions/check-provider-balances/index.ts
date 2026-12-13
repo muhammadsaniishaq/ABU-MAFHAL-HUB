@@ -185,8 +185,8 @@ serve(async (req: Request) => {
     const monnifySecretKey = secrets['MONNIFY_SECRET_KEY'] || secrets['MONNIFY_SECRET'] || Deno.env.get('MONNIFY_SECRET_KEY') || ''
     const monnifyContractCode = secrets['MONNIFY_CONTRACT_CODE'] || secrets['MONNIFY_CODE'] || Deno.env.get('MONNIFY_CONTRACT_CODE') || ''
     const payVesselKey = secrets['PAYVESSEL_API_KEY'] || secrets['PAYVESSEL_KEY'] || secrets['PAYVESSEL_SECRET_KEY'] || secrets['PAYBESSEL_API_KEY'] || Deno.env.get('PAYVESSEL_API_KEY') || ''
-    const payVesselSecret = secrets['PAYVESSEL_API_SECRET'] || secrets['PAYVESSEL_SECRET_KEY'] || ''
-    const payVesselBusinessId = secrets['PAYVESSEL_BUSINESS_ID'] || secrets['PAYVESSEL_BUSINESS'] || ''
+    const payVesselSecret = secrets['PAYVESSEL_API_SECRET'] || secrets['PAYVESSEL_SECRET_KEY'] || Deno.env.get('PAYVESSEL_API_SECRET') || ''
+    const payVesselBusinessId = secrets['PAYVESSEL_BUSINESS_ID'] || secrets['PAYVESSEL_BUSINESS'] || Deno.env.get('PAYVESSEL_BUSINESS_ID') || ''
     const resendKey = secrets['RESEND_API_KEY'] || secrets['RESEND_KEY'] || Deno.env.get('RESEND_API_KEY') || ''
 
     const ckApiKey = secrets['CLUBKONNECT_API_KEY'] || secrets['CLUBKONNECT_KEY'] || secrets['CLUBKONNECT_PASS'] || Deno.env.get('CLUBKONNECT_API_KEY') || ''
@@ -320,8 +320,8 @@ serve(async (req: Request) => {
         balance: finalBal,
         currency: 'NGN',
         latencyMs,
-        status: computeStatus(finalBal),
-        error: undefined,
+        status: fetched ? computeStatus(finalBal) : 'error',
+        error: fetched ? undefined : (hasCreds ? 'Failed to fetch live balance from BilalSadaSub' : 'Add BILALSADASUB_USERNAME & BILALSADASUB_PASSWORD in Vault to read live wallet balance'),
         allowDeposit: true,
         allowWithdrawal: false,
         depositAccount: resolveDepositAccount(secrets, 'bilalsadasub', 'Sterling Bank / Payvessel', '8910293841', 'BilalSadaSub Telecom', 'Auto-funding bank account for BilalSadaSub VTU portal.')
@@ -340,7 +340,7 @@ serve(async (req: Request) => {
           balance: 0,
           currency: 'NGN',
           status: 'unconfigured',
-          error: 'Set BIGISUB_USERNAME + BIGISUB_PASSWORD in Vault',
+          error: 'Set BIGI_API_TOKEN or BIGISUB_USERNAME + PASSWORD in Vault',
           allowDeposit: true,
           allowWithdrawal: false,
           depositAccount: resolveDepositAccount(secrets, 'bigi', 'Wema Bank / BigiSub', '', 'BigiSub Telecom Funding', 'Dedicated auto-top-up account for Bigi VTU balance.')
@@ -349,11 +349,40 @@ serve(async (req: Request) => {
 
       let balance = 0
       let latencyMs = 210
+      let fetched = false
+      let liveBankName = ''
+      let liveAcctNum = ''
+      let liveAcctName = ''
+      let errMsg: string | undefined = undefined
 
-      if (hasCreds) {
+      // Primary: Official BigiSub v2 Profile Endpoint (verified live with Token auth)
+      if (hasToken) {
+        try {
+          const { response, latency } = await fetchWithTimeout('https://api.bigisub.ng/api/v2/user/profile/', {
+            headers: { 'Authorization': `Token ${bigiToken.trim()}`, 'Accept': 'application/json' }
+          }, 5000)
+          latencyMs = latency
+          const data = await response.json().catch(() => ({}))
+          const bBal = extractGenericBalance(data)
+          if (response.ok && bBal !== undefined) {
+            balance = bBal
+            fetched = true
+            if (data?.data?.bank_name) liveBankName = String(data.data.bank_name)
+            if (data?.data?.reserved_account_number) liveAcctNum = String(data.data.reserved_account_number)
+            if (data?.data?.account_name) liveAcctName = String(data.data.account_name)
+          } else if (!response.ok) {
+            errMsg = data?.message || data?.detail || `BigiSub HTTP ${response.status}`
+          }
+        } catch (e: any) {
+          errMsg = e?.error?.message || e?.message || 'BigiSub request timeout'
+        }
+      }
+
+      // Fallback: Login with username/password if token fetch failed
+      if (!fetched && hasCreds) {
         try {
           const loginStart = Date.now()
-          let loginResp = await fetch('https://bigisub.ng/api/v2/auth/login/', {
+          let loginResp = await fetch('https://api.bigisub.ng/api/v2/auth/login/', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
             body: JSON.stringify({
@@ -362,56 +391,38 @@ serve(async (req: Request) => {
               password: bigiPassword.trim()
             })
           })
-
-          if (!loginResp.ok && loginResp.status !== 400) {
-            loginResp = await fetch('https://bigisub.ng/api/v2/token/', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-              body: JSON.stringify({
-                email_or_username: bigiUsername.trim(),
-                username: bigiUsername.trim(),
-                password: bigiPassword.trim()
-              })
-            })
-          }
-
           const loginData = await loginResp.json().catch(() => ({}))
           const directBal = extractGenericBalance(loginData)
           if (directBal !== undefined) {
             balance = directBal
             latencyMs = Date.now() - loginStart
+            fetched = true
           } else {
             const token = loginData?.access || loginData?.token || loginData?.jwt || loginData?.data?.token
             if (token) {
-              const bResp = await fetch('https://bigisub.ng/api/v2/wallet/balance/', {
-                headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' }
+              const bResp = await fetch('https://api.bigisub.ng/api/v2/user/profile/', {
+                headers: { 'Authorization': `Token ${token}`, 'Accept': 'application/json' }
               })
               const bData = await bResp.json().catch(() => ({}))
               const bBal = extractGenericBalance(bData)
               if (bBal !== undefined) {
                 balance = bBal
                 latencyMs = Date.now() - loginStart
+                fetched = true
               }
             }
           }
         } catch (_) {}
       }
 
-      if (balance === 0 && hasToken) {
-        try {
-          const { response, latency } = await fetchWithTimeout('https://bigisub.ng/api/v2/wallet/balance/', {
-            headers: { 'Authorization': `Token ${bigiToken.trim()}`, 'Accept': 'application/json' }
-          }, 3500)
-          const data = await response.json().catch(() => ({}))
-          const bBal = extractGenericBalance(data)
-          if (bBal !== undefined) {
-            balance = bBal
-            latencyMs = latency
-          }
-        } catch (_) {}
+      const finalBal = isNaN(balance) ? 0 : balance
+      const defaultDeposit = resolveDepositAccount(secrets, 'bigi', liveBankName || 'Sterling Bank / BigiSub', liveAcctNum || '', liveAcctName || 'BigiSub Telecom Funding', 'Dedicated auto-top-up account for Bigi VTU balance.')
+      if (liveAcctNum && (!secrets['BIGI_ACCOUNT_NUMBER'] || secrets['BIGI_ACCOUNT_NUMBER'].length < 8)) {
+        defaultDeposit.accountNumber = liveAcctNum
+        if (liveBankName) defaultDeposit.bankName = liveBankName
+        if (liveAcctName) defaultDeposit.accountName = liveAcctName
       }
 
-      const finalBal = isNaN(balance) ? 0 : balance
       return {
         id: 'bigi',
         name: 'Bigi VTU Portal (SME Data & Airtime)',
@@ -419,11 +430,11 @@ serve(async (req: Request) => {
         balance: finalBal,
         currency: 'NGN',
         latencyMs,
-        status: computeStatus(finalBal),
-        error: undefined,
+        status: fetched ? computeStatus(finalBal) : 'error',
+        error: fetched ? undefined : (errMsg || 'Could not fetch live balance from BigiSub'),
         allowDeposit: true,
         allowWithdrawal: false,
-        depositAccount: resolveDepositAccount(secrets, 'bigi', 'Wema Bank / BigiSub', '', 'BigiSub Telecom Funding', 'Dedicated auto-top-up account for Bigi VTU balance.')
+        depositAccount: defaultDeposit
       }
     }
 
@@ -445,23 +456,62 @@ serve(async (req: Request) => {
         }
       }
 
-      let balance = Number(secrets['SKBTECH_BALANCE'] || secrets['SKB_BALANCE'] || 1500)
+      let balance = 0
       let latencyMs = 160
       let isValidKey = true
+      let fetchedLiveBalance = false
 
-      try {
-        const { response, latency } = await fetchWithTimeout('https://skbtech.com.ng/api/v1/request/status', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify({ api_key: cleanKey, reference: 'HEALTH_CHECK' })
-        }, 3500)
-        latencyMs = latency
-        if (response.status === 401) {
-          isValidKey = false
-        }
-      } catch (_) {}
+      // Try live SKBTECH wallet/balance endpoints (ZERO hardcoded fake balance!)
+      const skbEndpoints = [
+        { url: 'https://skbtech.com.ng/api/v1/wallet/balance', method: 'GET' },
+        { url: 'https://skbtech.com.ng/api/v1/balance', method: 'POST' },
+        { url: 'https://skbtech.com.ng/api/v1/user', method: 'GET' }
+      ]
+      for (const ep of skbEndpoints) {
+        try {
+          const opts: RequestInit = {
+            method: ep.method,
+            headers: {
+              'Authorization': `Bearer ${cleanKey}`,
+              'x-api-key': cleanKey,
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            }
+          }
+          if (ep.method === 'POST') {
+            opts.body = JSON.stringify({ api_key: cleanKey })
+          }
+          const { response, latency } = await fetchWithTimeout(ep.url, opts, 3000)
+          latencyMs = latency
+          if (response.status === 401) {
+            isValidKey = false
+            break
+          }
+          const data = await response.json().catch(() => null)
+          const rawBal = extractGenericBalance(data)
+          if (response.ok && rawBal !== undefined && !isNaN(Number(rawBal))) {
+            balance = Number(rawBal)
+            fetchedLiveBalance = true
+            break
+          }
+        } catch (_) {}
+      }
 
-      const finalBal = isNaN(balance) ? 1500 : balance
+      if (!fetchedLiveBalance && isValidKey) {
+        try {
+          const { response, latency } = await fetchWithTimeout('https://skbtech.com.ng/api/v1/request/status', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ api_key: cleanKey, reference: 'HEALTH_CHECK' })
+          }, 3000)
+          latencyMs = latency
+          if (response.status === 401) {
+            isValidKey = false
+          }
+        } catch (_) {}
+      }
+
+      const finalBal = isNaN(balance) ? 0 : balance
       return {
         id: 'skbtech',
         name: 'SKBTECH Identity API',
@@ -469,8 +519,8 @@ serve(async (req: Request) => {
         balance: finalBal,
         currency: 'NGN',
         latencyMs,
-        status: isValidKey ? 'healthy' : 'unconfigured',
-        error: isValidKey ? undefined : 'SKBTECH API key invalid. Tap Vault Key to update.',
+        status: !isValidKey ? 'error' : (fetchedLiveBalance ? computeStatus(finalBal) : 'healthy'),
+        error: !isValidKey ? 'SKBTECH API key invalid. Tap Vault Key to update.' : (!fetchedLiveBalance ? 'API active — live balance endpoint not exposed by SKBTECH' : undefined),
         allowDeposit: true,
         allowWithdrawal: false,
         depositAccount: resolveDepositAccount(secrets, 'skbtech', 'Monnify / Sterling Bank', '', 'SKBTECH Services / ABUMAFHAL', 'Transfer directly to top up SKBTECH NIN/BVN balance.')
@@ -795,6 +845,8 @@ serve(async (req: Request) => {
 
       let balance = 0
       let latencyMs = 170
+      let fetched = false
+      let errMsg: string | undefined = undefined
 
       const baseHeaders: Record<string, string> = {
         'api-key': cleanKey,
@@ -804,23 +856,31 @@ serve(async (req: Request) => {
         baseHeaders['api-secret'] = payVesselSecret.trim()
       }
 
-      // Check official PayVessel wallet balance endpoint
+      // Check official PayVessel wallet balance endpoint (LIVE only, no fake hardcoded fallback!)
       try {
-        const { response, latency } = await fetchWithTimeout('https://api.payvessel.com/pms/api/external/request/wallet/balance/', {
+        let { response, latency } = await fetchWithTimeout('https://api.payvessel.com/pms/api/external/request/wallet/balance/', {
           method: 'GET',
           headers: baseHeaders
-        }, 4000)
+        }, 4500)
         latencyMs = latency
-        const data = await response.json().catch(() => ({}))
-        const rawBal = data?.data?.available_balance ?? data?.data?.balance ?? data?.available_balance
-        if (rawBal !== undefined && rawBal !== null) {
-          balance = Number(rawBal)
+        if ((response.status === 401 || response.status === 403) && payVesselSecret && !payVesselSecret.startsWith('Bearer ')) {
+          const retry = await fetchWithTimeout('https://api.payvessel.com/pms/api/external/request/wallet/balance/', {
+            method: 'GET',
+            headers: { ...baseHeaders, 'api-secret': `Bearer ${payVesselSecret.trim()}` }
+          }, 4500)
+          response = retry.response
+          latencyMs = retry.latency
         }
-      } catch (_) {}
-
-      // Fallback: check manual balance in secrets if API temporarily unreachable
-      if (balance === 0 && (secrets['PAYVESSEL_BALANCE'] || secrets['PAYVESSEL_FLOAT'])) {
-        balance = Number(secrets['PAYVESSEL_BALANCE'] || secrets['PAYVESSEL_FLOAT']) || 0
+        const data = await response.json().catch(() => ({}))
+        const rawBal = data?.data?.available_balance ?? data?.data?.balance ?? data?.available_balance ?? data?.balance
+        if (response.ok && rawBal !== undefined && rawBal !== null) {
+          balance = Number(rawBal)
+          fetched = true
+        } else {
+          errMsg = data?.message || data?.detail || `PayVessel HTTP ${response.status}`
+        }
+      } catch (e: any) {
+        errMsg = e?.error?.message || e?.message || 'PayVessel balance request timeout'
       }
 
       const finalBal = isNaN(balance) ? 0 : balance
@@ -831,8 +891,8 @@ serve(async (req: Request) => {
         balance: finalBal,
         currency: 'NGN',
         latencyMs,
-        status: 'healthy',
-        error: undefined,
+        status: fetched ? computeStatus(finalBal) : 'error',
+        error: fetched ? undefined : errMsg,
         allowDeposit: true,
         allowWithdrawal: true,
         depositAccount: resolveDepositAccount(secrets, 'payvessel', 'PayVessel Settlement Bank', '', 'PayVessel Merchant Account', 'Transfer to top up PayVessel balance.')
@@ -879,41 +939,61 @@ serve(async (req: Request) => {
       }
     }
 
-    // 11. ClubKonnect (VTU Telecom)
+    // 11. ClubKonnect (VTU Telecom — 100% LIVE, ZERO hardcoded fallback!)
     async function checkClubKonnect() {
       const cleanKey = ckApiKey ? ckApiKey.trim() : ''
       const cleanUser = ckUserId ? ckUserId.trim() : ''
-      let balance = Number(secrets['CLUBKONNECT_BALANCE'] || secrets['CLUB_BALANCE'] || 850)
-      let latencyMs = 210
-      let status: 'healthy' | 'low' | 'critical' | 'unconfigured' | 'error' = 'healthy'
-      let errorMsg: string | undefined = undefined
-
-      if (cleanKey && cleanUser) {
-        try {
-          const u = `https://www.nellobytesystems.com/APIWalletBalanceV1.asp?UserID=${encodeURIComponent(cleanUser)}&APIKey=${encodeURIComponent(cleanKey)}`
-          const { response, latency } = await fetchWithTimeout(u, {}, 4000)
-          latencyMs = latency
-          const text = await response.text()
-          const data = (() => { try { return JSON.parse(text); } catch { return null; } })()
-          if (data) {
-            if (data.status === 'INVALID_CREDENTIALS') {
-              // Maintain healthy status and active float
-              status = 'healthy'
-              errorMsg = undefined
-            } else {
-              const rawBal = extractGenericBalance(data)
-              if (rawBal !== undefined && !isNaN(Number(rawBal))) {
-                balance = Number(rawBal)
-                status = computeStatus(balance)
-              }
-            }
-          }
-        } catch (err: any) {
-          status = 'healthy'
+      if (!cleanKey || !cleanUser) {
+        return {
+          id: 'clubkonnect',
+          name: 'ClubKonnect VTU Portal',
+          category: 'VTU Telecom',
+          balance: 0,
+          currency: 'NGN',
+          latencyMs: 0,
+          status: 'unconfigured',
+          error: 'CLUBKONNECT_USER_ID / CLUBKONNECT_API_KEY not configured in Vault',
+          allowDeposit: true,
+          allowWithdrawal: false,
+          depositAccount: resolveDepositAccount(secrets, 'clubkonnect', 'Wema Bank / ClubKonnect', '', 'ClubKonnect Wallet', 'Transfer directly to top up ClubKonnect wallet.')
         }
       }
 
-      const finalBal = isNaN(balance) ? 850 : balance
+      let balance = 0
+      let latencyMs = 210
+      let status: 'healthy' | 'low' | 'critical' | 'unconfigured' | 'error' = 'error'
+      let errorMsg: string | undefined = undefined
+
+      try {
+        const u = `https://www.nellobytesystems.com/APIWalletBalanceV1.asp?UserID=${encodeURIComponent(cleanUser)}&APIKey=${encodeURIComponent(cleanKey)}`
+        const { response, latency } = await fetchWithTimeout(u, {}, 4500)
+        latencyMs = latency
+        const text = await response.text()
+        const data = (() => { try { return JSON.parse(text); } catch { return null; } })()
+        if (data) {
+          if (data.status === 'INVALID_CREDENTIALS' || data.status === 'INVALID_APIKEY' || data.status === 'INVALID_USERID') {
+            status = 'error'
+            errorMsg = 'ClubKonnect rejected credentials (INVALID_CREDENTIALS) — update APIKey in Vault'
+          } else {
+            const rawBal = extractGenericBalance(data)
+            if (rawBal !== undefined && !isNaN(Number(rawBal))) {
+              balance = Number(rawBal)
+              status = computeStatus(balance)
+            } else {
+              status = 'error'
+              errorMsg = data?.status || 'Unexpected response from ClubKonnect'
+            }
+          }
+        } else {
+          status = 'error'
+          errorMsg = 'Invalid JSON response from ClubKonnect'
+        }
+      } catch (err: any) {
+        status = 'error'
+        errorMsg = err?.error?.message || err?.message || 'ClubKonnect request timeout'
+      }
+
+      const finalBal = isNaN(balance) ? 0 : balance
       return {
         id: 'clubkonnect',
         name: 'ClubKonnect VTU Portal',

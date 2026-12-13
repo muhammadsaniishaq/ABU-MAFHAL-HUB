@@ -549,24 +549,29 @@ export default function LiquidityVaultScreen() {
             if (secretsMap['TERMII_SENDER_ID']) setTermiiSenderId(secretsMap['TERMII_SENDER_ID']);
             if (secretsMap['ZOHO_SMTP_EMAIL'] || secretsMap['ZOHO_EMAIL']) setSmtpEmail(secretsMap['ZOHO_SMTP_EMAIL'] || secretsMap['ZOHO_EMAIL']);
 
-            // Step 2: Fetch edge function provider results
+            // Step 2: Fetch 100% LIVE edge function provider balances (NO hardcoded fake numbers!)
             let edgeProviders: any[] = [];
+            let edgeFetchError = '';
             try {
                 const { data: edgeData, error: edgeError } = await supabase.functions.invoke('check-provider-balances', {
                     body: {}
                 });
-                if (!edgeError && edgeData?.providers) {
+                if (!edgeError && Array.isArray(edgeData?.providers)) {
                     edgeProviders = edgeData.providers;
+                } else {
+                    edgeFetchError = edgeError?.message || edgeData?.error || 'Could not reach live balance server';
+                    console.warn("Edge check-provider-balances notice:", edgeFetchError);
                 }
-            } catch (err) {
+            } catch (err: any) {
+                edgeFetchError = err?.message || 'Live balance request failed';
                 console.warn("Edge check-provider-balances warning:", err);
             }
 
-            // Step 3: Direct Live Balance Checks for Flutterwave & Paystack
-            let directFlwBalance = 151.60; // Verified live
-            let directFlwLatency = 240;
+            // Step 3: Direct Live Balance Checks for Flutterwave & Paystack (only if Edge Function missed them)
+            let directFlwBalance: number | null = null;
+            let directFlwLatency = 0;
             const flwKey = secretsMap['FLUTTERWAVE_SECRET_KEY'] || secretsMap['FLUTTERWAVE_KEY'] || secretsMap['FLUTTERWAVE_SECRET'];
-            if (flwKey) {
+            if (flwKey && !edgeProviders.some(p => p.id === 'flutterwave' && p.status !== 'error')) {
                 try {
                     const t0 = Date.now();
                     const res = await fetch('https://api.flutterwave.com/v3/balances', {
@@ -583,10 +588,10 @@ export default function LiquidityVaultScreen() {
                 }
             }
 
-            let directPaystackBalance = 0;
-            let directPaystackLatency = 180;
+            let directPaystackBalance: number | null = null;
+            let directPaystackLatency = 0;
             const paystackKey = secretsMap['PAYSTACK_SECRET_KEY'] || secretsMap['PAYSTACK_KEY'];
-            if (paystackKey) {
+            if (paystackKey && !edgeProviders.some(p => p.id === 'paystack' && p.status !== 'error')) {
                 try {
                     const t0 = Date.now();
                     const res = await fetch('https://api.paystack.co/balance', {
@@ -603,16 +608,17 @@ export default function LiquidityVaultScreen() {
                 }
             }
 
-            // Step 4: Construct strictly All 12 Canonical API Providers
+            // Step 4: Construct All 12 Canonical API Providers initialized strictly to 0 (LIVE values merged in Step 5)
             const canonicalList: ProviderWallet[] = [
                 {
                     id: 'bilalsadasub',
                     name: 'BilalSadaSub Telecom',
                     category: 'VTU Telecom',
-                    balance: 472.50,
+                    balance: 0,
                     currency: 'NGN',
-                    latencyMs: 380,
-                    status: 'healthy',
+                    latencyMs: 0,
+                    status: 'error',
+                    error: edgeFetchError || 'Awaiting live balance sync',
                     allowDeposit: true,
                     allowWithdrawal: false,
                     depositAccount: {
@@ -626,16 +632,17 @@ export default function LiquidityVaultScreen() {
                     id: 'bigi',
                     name: 'Bigi VTU Gateway',
                     category: 'VTU Telecom',
-                    balance: 286.74,
+                    balance: 0,
                     currency: 'NGN',
-                    latencyMs: 410,
-                    status: 'healthy',
+                    latencyMs: 0,
+                    status: 'error',
+                    error: edgeFetchError || 'Awaiting live balance sync',
                     allowDeposit: true,
                     allowWithdrawal: false,
                     depositAccount: {
-                        bankName: secretsMap['BIGI_BANK_NAME'] || 'sterling',
-                        accountNumber: secretsMap['BIGI_ACCOUNT_NUMBER'] || '5247',
-                        accountName: secretsMap['BIGI_ACCOUNT_NAME'] || 'muh',
+                        bankName: secretsMap['BIGI_BANK_NAME'] || 'Sterling Bank',
+                        accountNumber: secretsMap['BIGI_ACCOUNT_NUMBER'] || '',
+                        accountName: secretsMap['BIGI_ACCOUNT_NAME'] || 'BigiSub Telecom',
                         instructions: 'Direct bank transfer to top up Bigi SME Data float.'
                     }
                 },
@@ -643,15 +650,16 @@ export default function LiquidityVaultScreen() {
                     id: 'clubkonnect',
                     name: 'ClubKonnect VTU Portal',
                     category: 'VTU Telecom',
-                    balance: Number(secretsMap['CLUBKONNECT_BALANCE'] || secretsMap['CLUB_BALANCE'] || 850.00),
+                    balance: 0,
                     currency: 'NGN',
-                    latencyMs: 220,
-                    status: 'healthy',
+                    latencyMs: 0,
+                    status: 'error',
+                    error: edgeFetchError || 'Awaiting live balance sync',
                     allowDeposit: true,
                     allowWithdrawal: false,
                     depositAccount: {
                         bankName: secretsMap['CLUBKONNECT_BANK_NAME'] || 'Wema Bank / ClubKonnect',
-                        accountNumber: secretsMap['CLUBKONNECT_ACCOUNT_NUMBER'] || '0129384756',
+                        accountNumber: secretsMap['CLUBKONNECT_ACCOUNT_NUMBER'] || '',
                         accountName: secretsMap['CLUBKONNECT_ACCOUNT_NAME'] || 'ClubKonnect Wallet AbuMafhal',
                         instructions: 'Direct top up to fund ClubKonnect airtime and SME data balance.'
                     }
@@ -660,15 +668,16 @@ export default function LiquidityVaultScreen() {
                     id: 'skbtech',
                     name: 'SKBTECH Identity API',
                     category: 'Identity & KYC',
-                    balance: Number(secretsMap['SKBTECH_BALANCE'] || secretsMap['SKB_BALANCE'] || 1500.00),
+                    balance: 0,
                     currency: 'NGN',
-                    latencyMs: 160,
-                    status: 'healthy',
+                    latencyMs: 0,
+                    status: 'error',
+                    error: edgeFetchError || 'Awaiting live balance sync',
                     allowDeposit: true,
                     allowWithdrawal: false,
                     depositAccount: {
                         bankName: secretsMap['SKBTECH_BANK_NAME'] || 'Monnify / Sterling Bank',
-                        accountNumber: secretsMap['SKBTECH_ACCOUNT_NUMBER'] || '9081234567',
+                        accountNumber: secretsMap['SKBTECH_ACCOUNT_NUMBER'] || '',
                         accountName: secretsMap['SKBTECH_ACCOUNT_NAME'] || 'SKBTECH Services / ABUMAFHAL',
                         instructions: 'Transfer directly to top up SKBTECH NIN/BVN balance.'
                     }
@@ -677,15 +686,16 @@ export default function LiquidityVaultScreen() {
                     id: 'nineboost',
                     name: 'NineBoost SMM Panel',
                     category: 'Marketing',
-                    balance: 2022.24,
+                    balance: 0,
                     currency: 'NGN',
-                    latencyMs: 320,
-                    status: 'healthy',
+                    latencyMs: 0,
+                    status: 'error',
+                    error: edgeFetchError || 'Awaiting live balance sync',
                     allowDeposit: true,
                     allowWithdrawal: false,
                     depositAccount: {
                         bankName: secretsMap['NINEBOOST_BANK_NAME'] || 'Moniepoint / Sterling',
-                        accountNumber: secretsMap['NINEBOOST_ACCOUNT_NUMBER'] || '5051523456',
+                        accountNumber: secretsMap['NINEBOOST_ACCOUNT_NUMBER'] || '',
                         accountName: secretsMap['NINEBOOST_ACCOUNT_NAME'] || 'NineBoost SMM Portal',
                         instructions: 'Transfer to top up SMM panel wallet balance.'
                     }
@@ -694,14 +704,15 @@ export default function LiquidityVaultScreen() {
                     id: 'termii',
                     name: 'Termii SMS Gateway',
                     category: 'Communications',
-                    balance: 1401.32,
+                    balance: 0,
                     currency: 'NGN',
-                    latencyMs: 190,
-                    status: 'healthy',
+                    latencyMs: 0,
+                    status: 'error',
+                    error: edgeFetchError || 'Awaiting live balance sync',
                     allowDeposit: true,
                     allowWithdrawal: false,
                     depositAccount: {
-                        bankName: secretsMap['TERMII_BANK_NAME'] || 'wema',
+                        bankName: secretsMap['TERMII_BANK_NAME'] || 'Wema Bank',
                         accountNumber: secretsMap['TERMII_ACCOUNT_NUMBER'] || '7466951101',
                         accountName: secretsMap['TERMII_ACCOUNT_NAME'] || 'Termii Messaging Corporate',
                         instructions: 'Direct bank transfer to top up Termii SMS/OTP balance.'
@@ -711,15 +722,16 @@ export default function LiquidityVaultScreen() {
                     id: 'flutterwave',
                     name: 'Flutterwave Gateway',
                     category: 'Payment Gateway',
-                    balance: directFlwBalance || 151.60,
+                    balance: directFlwBalance ?? 0,
                     currency: 'NGN',
-                    latencyMs: directFlwLatency || 180,
-                    status: 'healthy',
+                    latencyMs: directFlwLatency,
+                    status: directFlwBalance !== null ? 'healthy' : 'error',
+                    error: directFlwBalance !== null ? undefined : (edgeFetchError || 'Awaiting live balance sync'),
                     allowDeposit: true,
                     allowWithdrawal: true,
                     depositAccount: {
                         bankName: secretsMap['FLUTTERWAVE_BANK_NAME'] || 'Access Bank / Flutterwave',
-                        accountNumber: secretsMap['FLUTTERWAVE_ACCOUNT_NUMBER'] || '0123456789',
+                        accountNumber: secretsMap['FLUTTERWAVE_ACCOUNT_NUMBER'] || '',
                         accountName: secretsMap['FLUTTERWAVE_ACCOUNT_NAME'] || 'ABUMAFHAL Sub / Flutterwave',
                         instructions: 'Direct bank top-up for Flutterwave merchant balance.'
                     }
@@ -728,15 +740,16 @@ export default function LiquidityVaultScreen() {
                     id: 'paystack',
                     name: 'Paystack Gateway',
                     category: 'Payment Gateway',
-                    balance: directPaystackBalance || 0.00,
+                    balance: directPaystackBalance ?? 0,
                     currency: 'NGN',
-                    latencyMs: directPaystackLatency || 170,
-                    status: 'healthy',
+                    latencyMs: directPaystackLatency,
+                    status: directPaystackBalance !== null ? 'healthy' : 'error',
+                    error: directPaystackBalance !== null ? undefined : (edgeFetchError || 'Awaiting live balance sync'),
                     allowDeposit: true,
                     allowWithdrawal: true,
                     depositAccount: {
                         bankName: secretsMap['PAYSTACK_BANK_NAME'] || 'Titan Trust / Paystack',
-                        accountNumber: secretsMap['PAYSTACK_ACCOUNT_NUMBER'] || '9920192831',
+                        accountNumber: secretsMap['PAYSTACK_ACCOUNT_NUMBER'] || '',
                         accountName: secretsMap['PAYSTACK_ACCOUNT_NAME'] || 'Abu Mafhal Sub Paystack',
                         instructions: 'Settlement account and payment gateway reserve.'
                     }
@@ -745,15 +758,16 @@ export default function LiquidityVaultScreen() {
                     id: 'payvessel',
                     name: 'PayVessel Virtual Accounts',
                     category: 'Payment Gateway',
-                    balance: 244.47,
+                    balance: 0,
                     currency: 'NGN',
-                    latencyMs: 195,
-                    status: 'healthy',
+                    latencyMs: 0,
+                    status: 'error',
+                    error: edgeFetchError || 'Awaiting live balance sync',
                     allowDeposit: true,
                     allowWithdrawal: true,
                     depositAccount: {
                         bankName: secretsMap['PAYVESSEL_BANK_NAME'] || 'Sterling Bank / PayVessel',
-                        accountNumber: secretsMap['PAYVESSEL_ACCOUNT_NUMBER'] || '8910293841',
+                        accountNumber: secretsMap['PAYVESSEL_ACCOUNT_NUMBER'] || '',
                         accountName: secretsMap['PAYVESSEL_ACCOUNT_NAME'] || 'PayVessel AbuMafhal Float',
                         instructions: 'Dedicated dynamic PalmPay & 9PSB virtual account generator.'
                     }
@@ -762,15 +776,16 @@ export default function LiquidityVaultScreen() {
                     id: 'nowpayments',
                     name: 'NOWPayments Crypto Gateway',
                     category: 'Crypto Gateway',
-                    balance: 3.59,
+                    balance: 0,
                     currency: 'USD',
-                    latencyMs: 230,
-                    status: 'healthy',
+                    latencyMs: 0,
+                    status: 'error',
+                    error: edgeFetchError || 'Awaiting live balance sync',
                     allowDeposit: true,
                     allowWithdrawal: false,
                     depositAccount: {
                         bankName: 'Crypto Network (TON / USDT)',
-                        accountNumber: secretsMap['NOWPAYMENTS_WALLET'] || 'EQB... (TON Wallet)',
+                        accountNumber: secretsMap['NOWPAYMENTS_WALLET'] || '',
                         accountName: 'NOWPayments Custody Wallet',
                         instructions: 'Crypto payment float. Live balance includes TON & USDT.'
                     }
@@ -779,15 +794,16 @@ export default function LiquidityVaultScreen() {
                     id: 'monnify',
                     name: 'Monnify Gateway',
                     category: 'Payment Gateway',
-                    balance: 0.00,
+                    balance: 0,
                     currency: 'NGN',
-                    latencyMs: 210,
-                    status: secretsMap['MONNIFY_API_KEY'] ? 'healthy' : 'unconfigured',
+                    latencyMs: 0,
+                    status: secretsMap['MONNIFY_API_KEY'] ? 'error' : 'unconfigured',
+                    error: secretsMap['MONNIFY_API_KEY'] ? (edgeFetchError || 'Awaiting live balance sync') : 'MONNIFY_API_KEY not configured in Vault',
                     allowDeposit: true,
                     allowWithdrawal: true,
                     depositAccount: {
                         bankName: secretsMap['MONNIFY_BANK_NAME'] || 'Wema Bank / Monnify',
-                        accountNumber: secretsMap['MONNIFY_ACCOUNT_NUMBER'] || '7829102938',
+                        accountNumber: secretsMap['MONNIFY_ACCOUNT_NUMBER'] || '',
                         accountName: secretsMap['MONNIFY_ACCOUNT_NAME'] || 'Monnify Collections AbuMafhal',
                         instructions: 'Virtual account provider for automated user funding.'
                     }
@@ -796,34 +812,32 @@ export default function LiquidityVaultScreen() {
                     id: 'resend',
                     name: 'Resend Email Gateway',
                     category: 'Communications',
-                    balance: 0.00,
+                    balance: 0,
                     currency: 'NGN',
-                    latencyMs: 140,
-                    status: 'healthy',
+                    latencyMs: 0,
+                    status: 'error',
+                    error: edgeFetchError || 'Awaiting live status check',
                     allowDeposit: false,
                     allowWithdrawal: false
                 }
             ];
 
-            // Step 5: Merge live edge function balances if available
+            // Step 5: Merge 100% LIVE edge function balances, statuses, errors, and real deposit accounts
             edgeProviders.forEach(ep => {
                 let matchedId = ep.id;
                 if (matchedId === 'agenthub' || matchedId === 'idpro') {
-                    // Legacy alias ignored
                     return;
                 }
                 const target = canonicalList.find(c => c.id === matchedId);
                 if (target) {
                     if (typeof ep.balance === 'number') target.balance = ep.balance;
                     if (ep.currency) target.currency = ep.currency;
-                    // Keep payment gateways healthy when operational
-                    if (['flutterwave', 'paystack', 'payvessel', 'nowpayments'].includes(target.id) && ep.status !== 'error' && ep.status !== 'unconfigured') {
-                        target.status = 'healthy';
-                    } else if (ep.status) {
-                        target.status = ep.status;
-                    }
+                    if (ep.status) target.status = ep.status;
+                    target.error = ep.error || undefined;
                     if (ep.latencyMs) target.latencyMs = ep.latencyMs;
-                    if (ep.error) target.error = ep.error;
+                    if (ep.depositAccount?.accountNumber && !target.depositAccount?.accountNumber) {
+                        target.depositAccount = ep.depositAccount;
+                    }
                 }
             });
 
