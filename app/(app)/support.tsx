@@ -306,6 +306,35 @@ export default function SupportScreen() {
               <Text style={s.channelSubText}>Direct Line</Text>
             </TouchableOpacity>
           </View>
+
+          {/* In-App IVR Voice Call Center Launcher */}
+          <TouchableOpacity
+            onPress={() => router.push('/(app)/voice-call' as any)}
+            activeOpacity={0.85}
+            style={{
+              marginTop: 12,
+              backgroundColor: '#0D1B3E',
+              borderRadius: 14,
+              paddingVertical: 13,
+              paddingHorizontal: 16,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              borderWidth: 1,
+              borderColor: 'rgba(245, 166, 35, 0.45)',
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+              <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: '#16A34A', justifyContent: 'center', alignItems: 'center', marginRight: 12 }}>
+                <Ionicons name="headset" size={19} color="#FFFFFF" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: '#FFFFFF' }}>In-App Voice Call (IVR Care)</Text>
+                <Text style={{ fontSize: 11, color: '#CBD5E1', marginTop: 2 }}>Call inside app • NIN, BVN, CAC, Data & Airtime (EN / HA)</Text>
+              </View>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#F5A623" />
+          </TouchableOpacity>
         </View>
 
         {/* FREQUENTLY ASKED QUESTIONS (EXPANDABLE) */}

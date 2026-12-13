@@ -561,12 +561,12 @@ export default function AudioVoiceControlHub() {
                     </View>
 
                     <TouchableOpacity
-                        onPress={() => router.replace('/(app)/dashboard')}
-                        style={styles.userAppBtn}
+                        onPress={() => router.push('/manage/call-center' as any)}
+                        style={[styles.userAppBtn, { backgroundColor: '#16A34A', borderColor: '#16A34A' }]}
                         activeOpacity={0.8}
                     >
-                        <Ionicons name="home-outline" size={14} color={C.gold} style={{ marginRight: 4 }} />
-                        <Text style={styles.userAppBtnText}>App</Text>
+                        <Ionicons name="headset" size={14} color="#FFFFFF" style={{ marginRight: 4 }} />
+                        <Text style={[styles.userAppBtnText, { color: '#FFFFFF' }]}>Call Center</Text>
                     </TouchableOpacity>
                 </View>
 

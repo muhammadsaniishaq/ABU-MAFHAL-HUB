@@ -69,4 +69,9 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/bills-payment/index.ts"
 
+[functions.voice-call-center]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/voice-call-center/index.ts"
+
 
