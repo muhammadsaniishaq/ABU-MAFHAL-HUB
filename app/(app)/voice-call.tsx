@@ -763,31 +763,12 @@ export default function InAppVoiceCallScreen() {
         phase === 'CONNECTED'
             ? formatTimer(callSeconds)
             : phase === 'RINGING'
-            ? `Calling ${agentName}... ${ringCountdown}s`
-            : phase === 'ROUTING'
-            ? 'Connecting...'
+            ? `Calling... ${ringCountdown}s`
             : isActiveCall
             ? 'Calling...'
-            : phase === 'CALLBACK_DONE'
-            ? 'Callback Scheduled'
             : phase === 'ENDED'
-            ? 'Call Ended'
-            : 'Abu Mafhal Care';
-
-    const keypadHint =
-        phase === 'IVR_SERVICE'
-            ? activeLang === 'ha'
-                ? '1 NIN  •  2 BVN  •  3 CAC  •  4 Data  •  5 Airtime'
-                : '1 NIN  •  2 BVN  •  3 CAC  •  4 Data  •  5 Airtime'
-            : phase === 'IVR_LANGUAGE'
-            ? '1 English   •   2 Hausa'
-            : phase === 'APOLOGY'
-            ? activeLang === 'ha'
-                ? '1 Ku Sake Kirana   •   0 Koma Farko'
-                : '1 Request Callback   •   0 Main Menu'
-            : dialedDigits
-            ? `#${dialedDigits}`
-            : '';
+            ? 'Call ended'
+            : 'Abu Mafhal';
 
     return (
         <View style={styles.root}>
@@ -799,65 +780,42 @@ export default function InAppVoiceCallScreen() {
 
             {/* Subtle Top & Bottom Vignette */}
             <LinearGradient
-                colors={['rgba(0, 0, 0, 0.48)', 'rgba(0, 0, 0, 0.02)', 'rgba(0, 0, 0, 0.22)', 'rgba(0, 0, 0, 0.68)']}
-                locations={[0, 0.28, 0.65, 1]}
+                colors={['rgba(0, 0, 0, 0.36)', 'rgba(0, 0, 0, 0.0)', 'rgba(0, 0, 0, 0.05)', 'rgba(0, 0, 0, 0.45)']}
+                locations={[0, 0.26, 0.65, 1]}
                 style={StyleSheet.absoluteFillObject}
                 pointerEvents="none"
             />
 
-            {/* Minimal Top Status & Caller Title (No noisy boxes) */}
-            <View style={[styles.topHeader, { paddingTop: Math.max(insets.top + 10, 24) }]}>
-                <View style={styles.topActionRow}>
-                    <TouchableOpacity onPress={() => router.back()} style={styles.topBackBtn} activeOpacity={0.7}>
-                        <Ionicons name="chevron-down" size={22} color="rgba(255,255,255,0.85)" />
-                    </TouchableOpacity>
-
-                    <View style={styles.topCallingRow}>
-                        <View
-                            style={[
-                                styles.topStatusDot,
-                                {
-                                    backgroundColor:
-                                        phase === 'CONNECTED' ? '#22C55E' : isActiveCall ? '#EC4899' : '#F5A623',
-                                },
-                            ]}
+            {/* Exact Reference Top Header */}
+            <View style={[styles.topHeader, { paddingTop: Math.max(insets.top + 14, 28) }]}>
+                <View style={styles.topCallingRow}>
+                    <View
+                        style={[
+                            styles.topStatusBadge,
+                            { backgroundColor: phase === 'CONNECTED' ? '#22C55E' : '#F472B6' },
+                        ]}
+                    >
+                        <Ionicons
+                            name={phase === 'CONNECTED' ? 'call' : 'heart'}
+                            size={10}
+                            color="#FFFFFF"
                         />
-                        <Text style={styles.topCallingText}>{topStatusLabel}</Text>
                     </View>
-
-                    <View style={styles.topBackSpacer} />
+                    <Text style={styles.topCallingText}>{topStatusLabel}</Text>
                 </View>
 
                 <Text style={styles.callerName} numberOfLines={1}>
-                    {phase === 'RINGING' || phase === 'CONNECTED' ? agentName : 'Abu Mafhal Care'}
+                    {phase === 'RINGING' || phase === 'CONNECTED' ? agentName : 'Abu Mafhal'}
                 </Text>
                 <Text style={styles.callerSub} numberOfLines={1}>
-                    {phase === 'CONNECTED'
-                        ? `${selectedService ? (activeLang === 'ha' ? selectedService.labelHa : selectedService.labelEn) : 'Customer Care'}  •  HD`
-                        : isActiveCall
-                        ? ivrSubtitle
-                        : 'Mobile  09065645747'}
+                    Mobile  09065645747
                 </Text>
             </View>
 
-            {/* Open Portrait Stage — Only shows clean Keypad or Callback pill when needed */}
+            {/* Open Portrait Stage — Nothing written here; only clean Keypad if toggled */}
             <View style={styles.middleStage} pointerEvents="box-none">
-                {phase === 'APOLOGY' && !showKeypad && (
-                    <TouchableOpacity
-                        onPress={handleRequestCallback}
-                        style={styles.cleanCallbackPill}
-                        activeOpacity={0.85}
-                    >
-                        <Ionicons name="call-outline" size={16} color="#FFFFFF" />
-                        <Text style={styles.cleanCallbackText}>
-                            {activeLang === 'ha' ? 'Ku Sake Kirana (Press 1)' : 'Request Callback (Press 1)'}
-                        </Text>
-                    </TouchableOpacity>
-                )}
-
                 {isActiveCall && showKeypad && (
                     <View style={styles.keypadOverlay}>
-                        {keypadHint ? <Text style={styles.keypadHintText}>{keypadHint}</Text> : null}
                         <View style={styles.keypadGrid}>
                             {KEYPAD_ROWS.map((row, rIdx) => (
                                 <View key={rIdx} style={styles.keypadRow}>
@@ -879,48 +837,19 @@ export default function InAppVoiceCallScreen() {
                 )}
             </View>
 
-            {/* Floating Frosted Glass Call Dock */}
-            <View style={{ paddingBottom: Math.max(insets.bottom + 10, 18), paddingHorizontal: 18 }}>
+            {/* Exact Reference Floating Frosted Glass Dock */}
+            <View style={{ paddingBottom: Math.max(insets.bottom + 14, 24), paddingHorizontal: 22 }}>
                 <View style={styles.frostedDockCard}>
                     {Platform.OS === 'ios' ? (
-                        <BlurView intensity={55} tint="dark" style={StyleSheet.absoluteFillObject} />
+                        <BlurView intensity={50} tint="dark" style={StyleSheet.absoluteFillObject} />
                     ) : (
-                        <View style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(20, 24, 34, 0.70)' }]} />
+                        <View style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(24, 26, 32, 0.62)' }]} />
                     )}
 
                     {!isActiveCall ? (
                         <View style={styles.idleDockContent}>
-                            <View style={styles.preLangBar}>
-                                <TouchableOpacity
-                                    onPress={() => setPreferredIntroLang('ha')}
-                                    style={[styles.preLangChip, preferredIntroLang === 'ha' && styles.preLangChipActive]}
-                                >
-                                    <Text style={[styles.preLangText, preferredIntroLang === 'ha' && styles.preLangTextActive]}>
-                                        Hausa
-                                    </Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity
-                                    onPress={() => setPreferredIntroLang('en')}
-                                    style={[styles.preLangChip, preferredIntroLang === 'en' && styles.preLangChipActive]}
-                                >
-                                    <Text style={[styles.preLangText, preferredIntroLang === 'en' && styles.preLangTextActive]}>
-                                        English
-                                    </Text>
-                                </TouchableOpacity>
-                            </View>
-
-                            <TouchableOpacity onPress={handleStartCall} style={styles.callStartPill} activeOpacity={0.85}>
-                                <LinearGradient
-                                    colors={['#22C55E', '#16A34A']}
-                                    start={{ x: 0, y: 0 }}
-                                    end={{ x: 1, y: 1 }}
-                                    style={styles.callStartGradient}
-                                >
-                                    <Ionicons name="call" size={22} color="#FFFFFF" />
-                                    <Text style={styles.callStartText}>
-                                        {phase === 'ENDED' || phase === 'CALLBACK_DONE' ? 'Call Again' : 'Call'}
-                                    </Text>
-                                </LinearGradient>
+                            <TouchableOpacity onPress={handleStartCall} style={styles.callStartBtn} activeOpacity={0.85}>
+                                <Ionicons name="call" size={28} color="#FFFFFF" />
                             </TouchableOpacity>
                         </View>
                     ) : (
@@ -932,8 +861,8 @@ export default function InAppVoiceCallScreen() {
                                     style={styles.glassGridBtn}
                                     activeOpacity={0.75}
                                 >
-                                    <Ionicons name="refresh" size={23} color="#FFFFFF" />
-                                    <Text style={styles.glassGridLabel}>Repeat</Text>
+                                    <Ionicons name="add" size={26} color="rgba(255,255,255,0.65)" />
+                                    <Text style={styles.glassGridLabel}>Add call</Text>
                                 </TouchableOpacity>
 
                                 <TouchableOpacity
@@ -945,10 +874,8 @@ export default function InAppVoiceCallScreen() {
                                     style={styles.glassGridBtn}
                                     activeOpacity={0.75}
                                 >
-                                    <Ionicons name="pause" size={23} color="rgba(255,255,255,0.8)" />
-                                    <Text style={styles.glassGridLabel}>
-                                        {preferredIntroLang === 'ha' ? 'Hausa' : 'English'}
-                                    </Text>
+                                    <Ionicons name="pause" size={24} color="rgba(255,255,255,0.65)" />
+                                    <Text style={styles.glassGridLabel}>Hold call</Text>
                                 </TouchableOpacity>
 
                                 <TouchableOpacity
@@ -962,7 +889,7 @@ export default function InAppVoiceCallScreen() {
                                     style={styles.glassGridBtn}
                                     activeOpacity={0.75}
                                 >
-                                    <Ionicons name="bluetooth" size={23} color="#22C55E" />
+                                    <Ionicons name="bluetooth" size={24} color="#22C55E" />
                                     <Text style={styles.glassGridLabel}>HD Audio</Text>
                                 </TouchableOpacity>
                             </View>
@@ -976,8 +903,8 @@ export default function InAppVoiceCallScreen() {
                                 >
                                     <Ionicons
                                         name={isSpeaker ? 'volume-high' : 'volume-medium'}
-                                        size={23}
-                                        color={isSpeaker ? '#FFFFFF' : 'rgba(255,255,255,0.72)'}
+                                        size={24}
+                                        color={isSpeaker ? '#FFFFFF' : 'rgba(255,255,255,0.65)'}
                                     />
                                     <Text style={[styles.glassGridLabel, isSpeaker && styles.glassGridLabelActive]}>
                                         Speaker
@@ -990,12 +917,12 @@ export default function InAppVoiceCallScreen() {
                                     activeOpacity={0.75}
                                 >
                                     <Ionicons
-                                        name={isMuted ? 'mic-off' : 'mic'}
-                                        size={23}
-                                        color={isMuted ? '#F87171' : 'rgba(255,255,255,0.82)'}
+                                        name={isMuted ? 'mic-off' : 'mic-off'}
+                                        size={24}
+                                        color={isMuted ? '#F87171' : 'rgba(255,255,255,0.65)'}
                                     />
                                     <Text style={[styles.glassGridLabel, isMuted && { color: '#FCA5A5' }]}>
-                                        {isMuted ? 'Unmute' : 'Mute'}
+                                        Mute
                                     </Text>
                                 </TouchableOpacity>
 
@@ -1006,7 +933,7 @@ export default function InAppVoiceCallScreen() {
                                 >
                                     <Ionicons
                                         name="keypad"
-                                        size={22}
+                                        size={23}
                                         color={showKeypad ? '#F5A623' : '#FFFFFF'}
                                     />
                                     <Text style={[styles.glassGridLabel, showKeypad && { color: '#FDE68A' }]}>
@@ -1040,60 +967,47 @@ const styles = StyleSheet.create({
         backgroundColor: '#020617',
     },
     topHeader: {
-        paddingHorizontal: 18,
+        paddingHorizontal: 20,
         alignItems: 'center',
-    },
-    topActionRow: {
-        width: '100%',
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        marginBottom: 16,
-    },
-    topBackBtn: {
-        width: 36,
-        height: 36,
-        justifyContent: 'center',
-        alignItems: 'flex-start',
-    },
-    topBackSpacer: {
-        width: 36,
     },
     topCallingRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 7,
+        gap: 8,
+        marginBottom: 42,
     },
-    topStatusDot: {
-        width: 10,
-        height: 10,
-        borderRadius: 3,
+    topStatusBadge: {
+        width: 18,
+        height: 18,
+        borderRadius: 5,
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     topCallingText: {
-        fontSize: 14.5,
-        fontWeight: '600',
+        fontSize: 15,
+        fontWeight: '500',
         color: '#FFFFFF',
-        textShadowColor: 'rgba(0,0,0,0.45)',
+        textShadowColor: 'rgba(0,0,0,0.4)',
         textShadowOffset: { width: 0, height: 1 },
         textShadowRadius: 3,
     },
     callerName: {
-        fontSize: 34,
-        fontWeight: '800',
+        fontSize: 36,
+        fontWeight: '700',
         color: '#FFFFFF',
         textAlign: 'center',
         letterSpacing: 0.2,
-        textShadowColor: 'rgba(0,0,0,0.55)',
+        textShadowColor: 'rgba(0,0,0,0.5)',
         textShadowOffset: { width: 0, height: 2 },
         textShadowRadius: 6,
     },
     callerSub: {
-        marginTop: 4,
+        marginTop: 6,
         fontSize: 15,
-        fontWeight: '500',
-        color: 'rgba(255,255,255,0.9)',
+        fontWeight: '400',
+        color: 'rgba(255,255,255,0.92)',
         textAlign: 'center',
-        textShadowColor: 'rgba(0,0,0,0.55)',
+        textShadowColor: 'rgba(0,0,0,0.5)',
         textShadowOffset: { width: 0, height: 1 },
         textShadowRadius: 4,
     },
@@ -1101,45 +1015,24 @@ const styles = StyleSheet.create({
         flex: 1,
         justifyContent: 'flex-end',
         alignItems: 'center',
-        paddingHorizontal: 20,
+        paddingHorizontal: 22,
         paddingBottom: 14,
-    },
-    cleanCallbackPill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        backgroundColor: 'rgba(22, 163, 74, 0.85)',
-        paddingHorizontal: 18,
-        paddingVertical: 11,
-        borderRadius: 24,
-    },
-    cleanCallbackText: {
-        fontSize: 13.5,
-        fontWeight: '700',
-        color: '#FFFFFF',
     },
     keypadOverlay: {
         width: '100%',
         alignItems: 'center',
-        backgroundColor: 'rgba(15, 23, 42, 0.58)',
-        borderRadius: 24,
-        paddingVertical: 12,
+        backgroundColor: 'rgba(20, 22, 28, 0.65)',
+        borderRadius: 26,
+        paddingVertical: 14,
         paddingHorizontal: 10,
-    },
-    keypadHintText: {
-        fontSize: 11.5,
-        fontWeight: '600',
-        color: 'rgba(255,255,255,0.88)',
-        marginBottom: 10,
-        textAlign: 'center',
     },
     keypadGrid: {
         alignItems: 'center',
-        gap: 8,
+        gap: 10,
     },
     keypadRow: {
         flexDirection: 'row',
-        gap: 18,
+        gap: 20,
     },
     dialKey: {
         width: 64,
@@ -1150,69 +1043,37 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     dialDigit: {
-        fontSize: 21,
-        fontWeight: '700',
+        fontSize: 22,
+        fontWeight: '600',
         color: '#FFFFFF',
     },
     dialSub: {
         fontSize: 8,
-        fontWeight: '700',
-        color: 'rgba(255,255,255,0.72)',
+        fontWeight: '600',
+        color: 'rgba(255,255,255,0.7)',
         letterSpacing: 0.5,
     },
     frostedDockCard: {
         borderRadius: 28,
         overflow: 'hidden',
-        paddingVertical: 18,
+        paddingVertical: 22,
         paddingHorizontal: 18,
     },
     idleDockContent: {
-        gap: 12,
-    },
-    preLangBar: {
-        flexDirection: 'row',
-        backgroundColor: 'rgba(255,255,255,0.1)',
-        borderRadius: 12,
-        padding: 4,
-        gap: 6,
-    },
-    preLangChip: {
-        flex: 1,
-        paddingVertical: 7,
-        borderRadius: 9,
-        alignItems: 'center',
-    },
-    preLangChipActive: {
-        backgroundColor: 'rgba(255,255,255,0.22)',
-    },
-    preLangText: {
-        fontSize: 12.5,
-        fontWeight: '600',
-        color: 'rgba(255,255,255,0.75)',
-    },
-    preLangTextActive: {
-        color: '#FFFFFF',
-        fontWeight: '700',
-    },
-    callStartPill: {
-        borderRadius: 30,
-        overflow: 'hidden',
-    },
-    callStartGradient: {
-        flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 10,
-        paddingVertical: 15,
+        paddingVertical: 8,
     },
-    callStartText: {
-        fontSize: 16.5,
-        fontWeight: '800',
-        color: '#FFFFFF',
-        letterSpacing: 0.3,
+    callStartBtn: {
+        width: 68,
+        height: 68,
+        borderRadius: 34,
+        backgroundColor: '#22C55E',
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     activeGlassGrid: {
-        gap: 18,
+        gap: 22,
     },
     glassControlRow: {
         flexDirection: 'row',
@@ -1228,23 +1089,23 @@ const styles = StyleSheet.create({
     },
     glassGridLabel: {
         fontSize: 12,
-        fontWeight: '500',
-        color: 'rgba(255,255,255,0.82)',
+        fontWeight: '400',
+        color: 'rgba(255,255,255,0.78)',
     },
     glassGridLabelActive: {
         color: '#FFFFFF',
-        fontWeight: '700',
+        fontWeight: '600',
     },
     hangupRow: {
         alignItems: 'center',
         justifyContent: 'center',
-        marginTop: 2,
+        marginTop: 4,
     },
     hangupBtn: {
         width: 64,
         height: 64,
         borderRadius: 32,
-        backgroundColor: '#E1382B',
+        backgroundColor: '#E13B30',
         justifyContent: 'center',
         alignItems: 'center',
     },
