@@ -107,6 +107,7 @@ const ALL_MODULES = [
   { t: 'Geo Map Tracking', i: 'map', r: '/manage/map', c: '#06b6d4', tag: 'Geo' },
   { t: 'Marketing Campaigns', i: 'trending-up', r: '/manage/marketing', c: '#f59e0b', tag: 'Growth' },
   { t: 'Audio & Voice', i: 'mic', r: '/manage/voice', c: '#84cc16', tag: 'Media' },
+  { t: 'IVR Call Center', i: 'headset', r: '/manage/call-center', c: '#16a34a', tag: 'IVR' },
   { t: 'Cinema Hub', i: 'film', r: '/manage/cinema', c: '#a855f7', tag: 'Media' },
   { t: 'Academy Hub', i: 'school', r: '/manage/academy', c: '#3b82f6', tag: 'Learn' },
 ];

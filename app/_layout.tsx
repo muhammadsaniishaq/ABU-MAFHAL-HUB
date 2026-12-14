@@ -65,6 +65,7 @@ import { useAppSettings } from '../hooks/useAppSettings';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import MaintenanceScreen from '../components/MaintenanceScreen';
 import UpdateScreen from '../components/UpdateScreen';
+import AdminIncomingCallOverlay from '../components/AdminIncomingCallOverlay';
 import Constants from 'expo-constants';
 
 function isVersionLower(currentVersion: string, targetVersion: string): boolean {
@@ -538,6 +539,7 @@ export default function RootLayout() {
                     <Stack.Screen name="(auth)" options={{ headerShown: false }} />
                     <Stack.Screen name="(app)" options={{ headerShown: false }} />
                 </Stack>
+                <AdminIncomingCallOverlay userId={session?.user?.id} isAdmin={isAdmin} />
                 <StatusBar style="auto" />
             </ThemeProvider>
         </SafeAreaProvider>
