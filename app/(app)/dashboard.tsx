@@ -686,6 +686,9 @@ export default function Dashboard() {
                     </LinearGradient>
                   </TouchableOpacity>
                 )}
+                <TouchableOpacity onPress={() => router.push('/(app)/voice-call' as any)} style={s.bellBtn} activeOpacity={0.8}>
+                  <Ionicons name="call-outline" size={19} color={T.white} />
+                </TouchableOpacity>
                 <TouchableOpacity onPress={() => router.push('/notifications')} style={s.bellBtn} activeOpacity={0.8}>
                   <Ionicons name="notifications-outline" size={20} color={T.white} />
                   {unreadCount > 0 && (

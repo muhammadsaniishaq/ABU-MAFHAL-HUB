@@ -103,6 +103,9 @@ export default function InAppVoiceCallScreen() {
     const [isSpeaking, setIsSpeaking] = useState(false);
     const [isMuted, setIsMuted] = useState(false);
     const [isSpeaker, setIsSpeaker] = useState(true);
+    const [isOnHold, setIsOnHold] = useState(false);
+    const [rating, setRating] = useState<number>(0);
+    const [reviewSubmitted, setReviewSubmitted] = useState(false);
     const [showKeypad, setShowKeypad] = useState(true);
     const [callSeconds, setCallSeconds] = useState(0);
     const [ringCountdown, setRingCountdown] = useState(25);
@@ -476,8 +479,8 @@ export default function InAppVoiceCallScreen() {
 
         speakPrompt(
             lang === 'ha'
-                ? `An haɗa kiranku da ${connectedAgentName || 'wakilinmu'} lafiya. Kuna iya fara magana yanzu.`
-                : `You are now connected with ${connectedAgentName || 'our support specialist'}. You may speak now.`,
+                ? `An haɗa kiranku da ${connectedAgentName || 'wakilinmu'} lafiya. Lura cewa ana iya ɗaukar wannan kira don inganta hidima. Kuna iya fara magana yanzu.`
+                : `You are now connected with ${connectedAgentName || 'our support specialist'}. Please note this call may be recorded for quality and training purposes. You may speak now.`,
             lang
         );
 
@@ -626,6 +629,9 @@ export default function InAppVoiceCallScreen() {
         }
         setLkCreds(null);
         setAudioStatus('');
+        setIsOnHold(false);
+        setRating(0);
+        setReviewSubmitted(false);
         setIvrPath([]);
         setAgentName('');
         setDialedDigits('');
@@ -814,12 +820,51 @@ export default function InAppVoiceCallScreen() {
                     {phase === 'RINGING' || phase === 'CONNECTED' ? agentName : 'Abu Mafhal'}
                 </Text>
                 <Text style={styles.callerSub} numberOfLines={1}>
-                    {phase === 'CONNECTED' && audioStatus ? audioStatus : 'Mobile  09065645747'}
+                    {phase === 'CONNECTED'
+                        ? `REC • ${audioStatus || 'HD Voice Live'}`
+                        : 'Mobile  09065645747'}
                 </Text>
             </View>
 
-            {/* Open Portrait Stage — Nothing written here; only clean Keypad if toggled */}
+            {/* Open Portrait Stage — Clean Keypad or Post-Call Agent Rating */}
             <View style={styles.middleStage} pointerEvents="box-none">
+                {phase === 'ENDED' && agentName ? (
+                    <View style={styles.ratingCard}>
+                        <Text style={styles.ratingTitle}>
+                            {reviewSubmitted
+                                ? 'Thank you for your feedback!'
+                                : `Rate ${agentName}`}
+                        </Text>
+                        <View style={styles.starsRow}>
+                            {[1, 2, 3, 4, 5].map(star => (
+                                <TouchableOpacity
+                                    key={star}
+                                    disabled={reviewSubmitted}
+                                    onPress={async () => {
+                                        setRating(star);
+                                        setReviewSubmitted(true);
+                                        if (callIdRef.current) {
+                                            try {
+                                                await supabase
+                                                    .from('voice_calls')
+                                                    .update({ callback_note: `Rating: ${star}/5 stars` })
+                                                    .eq('id', callIdRef.current);
+                                            } catch {}
+                                        }
+                                    }}
+                                    style={{ padding: 4 }}
+                                >
+                                    <Ionicons
+                                        name={star <= rating ? 'star' : 'star-outline'}
+                                        size={28}
+                                        color={star <= rating ? '#F5A623' : 'rgba(255,255,255,0.6)'}
+                                    />
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+                    </View>
+                ) : null}
+
                 {isActiveCall && showKeypad && (
                     <View style={styles.keypadOverlay}>
                         <View style={styles.keypadGrid}>
@@ -872,20 +917,30 @@ export default function InAppVoiceCallScreen() {
                                 </TouchableOpacity>
 
                                 <TouchableOpacity
-                                    onPress={() => {
-                                        const next = preferredIntroLang === 'ha' ? 'en' : 'ha';
-                                        setPreferredIntroLang(next);
-                                        playWelcomeAndServiceMenu(next);
-                                    }}
+                                    onPress={() => setIsOnHold(h => !h)}
                                     style={styles.glassGridBtn}
                                     activeOpacity={0.75}
                                 >
-                                    <Ionicons name="pause" size={24} color="rgba(255,255,255,0.65)" />
-                                    <Text style={styles.glassGridLabel}>Hold call</Text>
+                                    <Ionicons name="pause" size={24} color={isOnHold ? '#F5A623' : 'rgba(255,255,255,0.65)'} />
+                                    <Text style={[styles.glassGridLabel, isOnHold && { color: '#FDE68A' }]}>
+                                        {isOnHold ? 'On Hold' : 'Hold call'}
+                                    </Text>
                                 </TouchableOpacity>
 
                                 <TouchableOpacity
-                                    onPress={() => setIsSpeaker(s => !s)}
+                                    onPress={() => {
+                                        const next = !isSpeaker;
+                                        setIsSpeaker(next);
+                                        if (Platform.OS !== 'web') {
+                                            Audio.setAudioModeAsync({
+                                                allowsRecordingIOS: true,
+                                                playsInSilentModeIOS: true,
+                                                staysActiveInBackground: true,
+                                                shouldDuckAndroid: false,
+                                                playThroughEarpieceAndroid: !next,
+                                            }).catch(() => {});
+                                        }
+                                    }}
                                     style={styles.glassGridBtn}
                                     activeOpacity={0.75}
                                 >
@@ -897,7 +952,19 @@ export default function InAppVoiceCallScreen() {
                             {/* Row 2 */}
                             <View style={styles.glassControlRow}>
                                 <TouchableOpacity
-                                    onPress={() => setIsSpeaker(s => !s)}
+                                    onPress={() => {
+                                        const next = !isSpeaker;
+                                        setIsSpeaker(next);
+                                        if (Platform.OS !== 'web') {
+                                            Audio.setAudioModeAsync({
+                                                allowsRecordingIOS: true,
+                                                playsInSilentModeIOS: true,
+                                                staysActiveInBackground: true,
+                                                shouldDuckAndroid: false,
+                                                playThroughEarpieceAndroid: !next,
+                                            }).catch(() => {});
+                                        }
+                                    }}
                                     style={styles.glassGridBtn}
                                     activeOpacity={0.75}
                                 >
@@ -963,7 +1030,7 @@ export default function InAppVoiceCallScreen() {
                 <InAppVoiceBridge
                     wsUrl={lkCreds.wsUrl}
                     token={lkCreds.token}
-                    muted={isMuted}
+                    muted={isMuted || isOnHold}
                     onStatus={(st: VoiceBridgeStatus, detail?: string) => {
                         const isHa = activeLang === 'ha';
                         const map: Record<VoiceBridgeStatus, string> = {
@@ -1132,5 +1199,24 @@ const styles = StyleSheet.create({
         backgroundColor: '#E13B30',
         justifyContent: 'center',
         alignItems: 'center',
+    },
+    ratingCard: {
+        backgroundColor: 'rgba(20, 24, 34, 0.78)',
+        borderRadius: 22,
+        paddingVertical: 14,
+        paddingHorizontal: 22,
+        alignItems: 'center',
+        marginBottom: 10,
+    },
+    ratingTitle: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: '#FFFFFF',
+        marginBottom: 8,
+    },
+    starsRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
     },
 });
