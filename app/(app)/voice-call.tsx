@@ -91,14 +91,14 @@ export default function InAppVoiceCallScreen() {
     const insets = useSafeAreaInsets();
 
     const [phase, setPhase] = useState<CallPhase>('IDLE');
-    const [preferredIntroLang, setPreferredIntroLang] = useState<'en' | 'ha'>('ha');
+    const [preferredIntroLang, setPreferredIntroLang] = useState<'en' | 'ha'>('en');
     const [selectedService, setSelectedService] = useState<ServiceOption | null>(null);
     const [selectedLang, setSelectedLang] = useState<'en' | 'ha' | null>(null);
     const [agentName, setAgentName] = useState<string>('');
     const [statusHeadline, setStatusHeadline] = useState('Abu Mafhal Voice Care');
     const [ivrSubtitle, setIvrSubtitle] = useState('HD Encrypted IVR & Direct Support');
     const [spokenCaption, setSpokenCaption] = useState(
-        'Zaɓi yaren maraba (Hausa ko English) sannan ka danna kiran waya domin magana da wakilinmu.'
+        'Welcome to Abu Mafhal Care. Tap Call to speak with our support team.'
     );
     const [isSpeaking, setIsSpeaking] = useState(false);
     const [isMuted, setIsMuted] = useState(false);

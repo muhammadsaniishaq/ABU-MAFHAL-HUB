@@ -36,6 +36,11 @@ export default function AdminCallCenterConsole() {
     const [calls, setCalls] = useState<any[]>([]);
     const [busyCallId, setBusyCallId] = useState<string | null>(null);
 
+    // Registered App Users Picker state
+    const [appUsers, setAppUsers] = useState<any[]>([]);
+    const [userSearch, setUserSearch] = useState('');
+    const [loadingUsers, setLoadingUsers] = useState(false);
+
     // Add Agent form state
     const [showAddAgent, setShowAddAgent] = useState(false);
     const [emailOrPhone, setEmailOrPhone] = useState('');
@@ -45,6 +50,26 @@ export default function AdminCallCenterConsole() {
     const [selectedDepts, setSelectedDepts] = useState<string[]>(['data', 'airtime', 'nin', 'bvn', 'cac', 'wallet']);
     const [selectedLangs, setSelectedLangs] = useState<string[]>(['en', 'ha']);
     const [savingAgent, setSavingAgent] = useState(false);
+
+    const loadAppUsers = useCallback(async (query = '') => {
+        setLoadingUsers(true);
+        try {
+            let q = supabase
+                .from('profiles')
+                .select('id, full_name, email, phone, role')
+                .order('created_at', { ascending: false })
+                .limit(30);
+            const clean = query.trim();
+            if (clean) {
+                q = q.or(`full_name.ilike.%${clean}%,email.ilike.%${clean}%,phone.ilike.%${clean}%`);
+            }
+            const { data } = await q;
+            setAppUsers(data || []);
+        } catch {
+        } finally {
+            setLoadingUsers(false);
+        }
+    }, []);
 
     const loadData = useCallback(async (silent = false) => {
         if (!silent) setRefreshing(true);
@@ -66,6 +91,7 @@ export default function AdminCallCenterConsole() {
 
     useEffect(() => {
         loadData();
+        loadAppUsers();
         const ch = supabase
             .channel('call-center-console-realtime')
             .on('postgres_changes', { event: '*', schema: 'public', table: 'voice_calls' }, () => loadData(true))
@@ -75,7 +101,7 @@ export default function AdminCallCenterConsole() {
         return () => {
             supabase.removeChannel(ch);
         };
-    }, [loadData]);
+    }, [loadData, loadAppUsers]);
 
     const handleAcceptCall = async (call: any) => {
         setBusyCallId(call.id);
@@ -329,11 +355,67 @@ export default function AdminCallCenterConsole() {
 
                         {showAddAgent && (
                             <View style={s.card}>
-                                <Text style={s.label}>Agent Email or Phone (Registered User)</Text>
+                                <Text style={s.label}>Select From Registered App Users</Text>
+                                <TextInput
+                                    value={userSearch}
+                                    onChangeText={txt => {
+                                        setUserSearch(txt);
+                                        loadAppUsers(txt);
+                                    }}
+                                    placeholder="Search user by name, email, or phone..."
+                                    autoCapitalize="none"
+                                    style={s.input}
+                                />
+
+                                <View style={s.userPickerBox}>
+                                    {loadingUsers ? (
+                                        <ActivityIndicator size="small" color="#0D1B3E" style={{ paddingVertical: 12 }} />
+                                    ) : appUsers.length === 0 ? (
+                                        <Text style={s.userPickerEmpty}>No matching users found.</Text>
+                                    ) : (
+                                        <ScrollView style={{ maxHeight: 170 }} nestedScrollEnabled>
+                                            {appUsers.map(u => {
+                                                const identifier = u.email || u.phone || '';
+                                                const isPicked = identifier && emailOrPhone === identifier;
+                                                return (
+                                                    <TouchableOpacity
+                                                        key={u.id}
+                                                        onPress={() => {
+                                                            setEmailOrPhone(identifier);
+                                                            setDisplayName(u.full_name || identifier);
+                                                            if (u.role === 'admin' || u.role === 'super_admin') {
+                                                                setAgentRole('admin');
+                                                            } else {
+                                                                setAgentRole('agent');
+                                                            }
+                                                        }}
+                                                        style={[s.userPickRow, isPicked && s.userPickRowActive]}
+                                                    >
+                                                        <View style={{ flex: 1 }}>
+                                                            <Text style={[s.userPickName, isPicked && { color: '#FFFFFF' }]}>
+                                                                {u.full_name || 'App User'}
+                                                            </Text>
+                                                            <Text style={[s.userPickMeta, isPicked && { color: '#CBD5E1' }]}>
+                                                                {u.email || u.phone || 'No contact'} • {String(u.role || 'user').toUpperCase()}
+                                                            </Text>
+                                                        </View>
+                                                        <Ionicons
+                                                            name={isPicked ? 'checkmark-circle' : 'add-circle-outline'}
+                                                            size={20}
+                                                            color={isPicked ? '#22C55E' : '#0D1B3E'}
+                                                        />
+                                                    </TouchableOpacity>
+                                                );
+                                            })}
+                                        </ScrollView>
+                                    )}
+                                </View>
+
+                                <Text style={s.label}>Selected User Email or Phone</Text>
                                 <TextInput
                                     value={emailOrPhone}
                                     onChangeText={setEmailOrPhone}
-                                    placeholder="staff@abumafhal.com.ng or 080..."
+                                    placeholder="Tap a user above or enter email/phone"
                                     autoCapitalize="none"
                                     style={s.input}
                                 />
@@ -639,4 +721,39 @@ const s = StyleSheet.create({
     callbackNote: { fontSize: 11.5, color: '#92400E', marginTop: 6, fontWeight: '600' },
     callBackLink: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 8 },
     callBackLinkText: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
+    userPickerBox: {
+        borderWidth: 1,
+        borderColor: '#CBD5E1',
+        borderRadius: 10,
+        backgroundColor: '#F8FAFC',
+        overflow: 'hidden',
+        marginBottom: 8,
+    },
+    userPickerEmpty: {
+        fontSize: 12,
+        color: '#64748B',
+        textAlign: 'center',
+        paddingVertical: 14,
+    },
+    userPickRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 10,
+        paddingVertical: 9,
+        borderBottomWidth: 1,
+        borderBottomColor: '#E2E8F0',
+    },
+    userPickRowActive: {
+        backgroundColor: '#0D1B3E',
+    },
+    userPickName: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#0F172A',
+    },
+    userPickMeta: {
+        fontSize: 11,
+        color: '#64748B',
+        marginTop: 1,
+    },
 });

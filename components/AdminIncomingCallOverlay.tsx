@@ -11,6 +11,8 @@ import {
     Linking,
     AppState,
     Alert,
+    Animated,
+    Easing,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -44,6 +46,7 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
     const dismissedCallIdsRef = useRef<Set<string>>(new Set());
     const ringIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+    const pulseAnim = useRef(new Animated.Value(0)).current;
 
     // Verify if current user is an admin or registered call_center_agent
     useEffect(() => {
@@ -109,7 +112,6 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                 .limit(5);
 
             const rows = data || [];
-            // Prioritize calls explicitly assigned to this user; if admin, also pick up unassigned/admin-routed ringing calls
             const mine =
                 rows.find(c => c.assigned_agent_user_id === userId && !dismissedCallIdsRef.current.has(c.id)) ||
                 (isAdmin
@@ -153,6 +155,31 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
             stopRingingFeedback();
         };
     }, [userId, isAgentOrAdmin, fetchActiveCallForMe, stopRingingFeedback]);
+
+    // Pulse animation for incoming ring halo
+    useEffect(() => {
+        if (!activeCall) {
+            pulseAnim.setValue(0);
+            return;
+        }
+        const loop = Animated.loop(
+            Animated.sequence([
+                Animated.timing(pulseAnim, {
+                    toValue: 1,
+                    duration: 1200,
+                    easing: Easing.out(Easing.ease),
+                    useNativeDriver: true,
+                }),
+                Animated.timing(pulseAnim, {
+                    toValue: 0,
+                    duration: 0,
+                    useNativeDriver: true,
+                }),
+            ])
+        );
+        loop.start();
+        return () => loop.stop();
+    }, [activeCall?.id, activeCall?.status, pulseAnim]);
 
     // Manage ringing vibration & connected call timer
     useEffect(() => {
@@ -249,51 +276,63 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
     const deptLabel = String(activeCall.department || 'support').toUpperCase();
     const langLabel = activeCall.language === 'ha' ? 'Hausa' : 'English';
 
+    const haloScale = pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.55] });
+    const haloOpacity = pulseAnim.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0.55, 0.18, 0] });
+
     return (
         <Modal visible={Boolean(activeCall)} animationType="slide" presentationStyle="fullScreen" statusBarTranslucent>
             <View style={styles.root}>
                 <Image source={CALL_BG_PORTRAIT} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
 
                 <LinearGradient
-                    colors={['rgba(0, 0, 0, 0.42)', 'rgba(0, 0, 0, 0.0)', 'rgba(0, 0, 0, 0.08)', 'rgba(0, 0, 0, 0.52)']}
-                    locations={[0, 0.28, 0.65, 1]}
+                    colors={['rgba(2, 6, 23, 0.62)', 'rgba(2, 6, 23, 0.12)', 'rgba(2, 6, 23, 0.35)', 'rgba(2, 6, 23, 0.82)']}
+                    locations={[0, 0.3, 0.65, 1]}
                     style={StyleSheet.absoluteFillObject}
                     pointerEvents="none"
                 />
 
-                {/* Top Header */}
+                {/* Modern Top Caller Header */}
                 <View style={[styles.topHeader, { paddingTop: Math.max(insets.top + 16, 30) }]}>
-                    <View style={styles.topCallingRow}>
+                    <View style={styles.topStatusPill}>
                         <View
                             style={[
-                                styles.topStatusBadge,
+                                styles.topStatusDot,
                                 { backgroundColor: isRinging ? '#F5A623' : '#22C55E' },
                             ]}
-                        >
-                            <Ionicons name="call" size={10} color="#FFFFFF" />
-                        </View>
+                        />
                         <Text style={styles.topCallingText}>
-                            {isRinging ? 'Incoming Call...' : formatTimer(callSeconds)}
+                            {isRinging ? 'INCOMING VOICE CALL' : `HD VOICE  •  ${formatTimer(callSeconds)}`}
                         </Text>
                     </View>
 
                     <Text style={styles.callerName} numberOfLines={1}>
                         {activeCall.caller_name || 'Customer'}
                     </Text>
-                    <Text style={styles.callerSub} numberOfLines={1}>
-                        {activeCall.caller_phone || 'App Caller'}  •  {deptLabel} ({langLabel})
+                    <Text style={styles.callerPhone} numberOfLines={1}>
+                        {activeCall.caller_phone || 'Abu Mafhal App User'}
                     </Text>
+
+                    <View style={styles.metaBadgeRow}>
+                        <View style={styles.metaPill}>
+                            <Ionicons name="layers-outline" size={12} color="#FDE68A" />
+                            <Text style={styles.metaPillText}>{deptLabel}</Text>
+                        </View>
+                        <View style={styles.metaPill}>
+                            <Ionicons name="language-outline" size={12} color="#38BDF8" />
+                            <Text style={styles.metaPillText}>{langLabel}</Text>
+                        </View>
+                    </View>
                 </View>
 
                 <View style={{ flex: 1 }} />
 
-                {/* Floating Frosted Glass Dock */}
-                <View style={{ paddingBottom: Math.max(insets.bottom + 14, 24), paddingHorizontal: 22 }}>
+                {/* Modern Floating Frosted Glass Dock */}
+                <View style={{ paddingBottom: Math.max(insets.bottom + 14, 24), paddingHorizontal: 20 }}>
                     <View style={styles.frostedDockCard}>
                         {Platform.OS === 'ios' ? (
-                            <BlurView intensity={50} tint="dark" style={StyleSheet.absoluteFillObject} />
+                            <BlurView intensity={58} tint="dark" style={StyleSheet.absoluteFillObject} />
                         ) : (
-                            <View style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(24, 26, 32, 0.65)' }]} />
+                            <View style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(17, 22, 34, 0.76)' }]} />
                         )}
 
                         {isRinging ? (
@@ -312,18 +351,26 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                                             style={{ transform: [{ rotate: '135deg' }] }}
                                         />
                                     </TouchableOpacity>
-                                    <Text style={styles.ringBtnLabel}>Decline</Text>
+                                    <Text style={styles.ringBtnLabel}>Next Agent</Text>
                                 </View>
 
                                 <View style={styles.ringBtnWrap}>
-                                    <TouchableOpacity
-                                        onPress={handleAnswer}
-                                        disabled={busy}
-                                        style={[styles.circleActionBtn, { backgroundColor: '#22C55E' }]}
-                                        activeOpacity={0.85}
-                                    >
-                                        <Ionicons name="call" size={28} color="#FFFFFF" />
-                                    </TouchableOpacity>
+                                    <View style={styles.answerHaloWrap}>
+                                        <Animated.View
+                                            style={[
+                                                styles.answerHalo,
+                                                { opacity: haloOpacity, transform: [{ scale: haloScale }] },
+                                            ]}
+                                        />
+                                        <TouchableOpacity
+                                            onPress={handleAnswer}
+                                            disabled={busy}
+                                            style={[styles.circleActionBtn, { backgroundColor: '#22C55E' }]}
+                                            activeOpacity={0.85}
+                                        >
+                                            <Ionicons name="call" size={28} color="#FFFFFF" />
+                                        </TouchableOpacity>
+                                    </View>
                                     <Text style={styles.ringBtnLabel}>Answer</Text>
                                 </View>
                             </View>
@@ -335,7 +382,7 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                                         style={styles.glassGridBtn}
                                         activeOpacity={0.75}
                                     >
-                                        <Ionicons name="swap-horizontal" size={24} color="rgba(255,255,255,0.75)" />
+                                        <Ionicons name="swap-horizontal" size={24} color="rgba(255,255,255,0.82)" />
                                         <Text style={styles.glassGridLabel}>Transfer</Text>
                                     </TouchableOpacity>
 
@@ -347,10 +394,10 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                                         <Ionicons
                                             name="pause"
                                             size={24}
-                                            color={isOnHold ? '#F5A623' : 'rgba(255,255,255,0.75)'}
+                                            color={isOnHold ? '#F5A623' : 'rgba(255,255,255,0.82)'}
                                         />
                                         <Text style={[styles.glassGridLabel, isOnHold && { color: '#FDE68A' }]}>
-                                            {isOnHold ? 'On Hold' : 'Hold call'}
+                                            {isOnHold ? 'On Hold' : 'Hold'}
                                         </Text>
                                     </TouchableOpacity>
 
@@ -388,12 +435,12 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                                         activeOpacity={0.75}
                                     >
                                         <Ionicons
-                                            name="mic-off"
+                                            name={isMuted ? 'mic-off' : 'mic'}
                                             size={24}
-                                            color={isMuted ? '#F87171' : 'rgba(255,255,255,0.7)'}
+                                            color={isMuted ? '#F87171' : 'rgba(255,255,255,0.82)'}
                                         />
                                         <Text style={[styles.glassGridLabel, isMuted && { color: '#FCA5A5' }]}>
-                                            Mute
+                                            {isMuted ? 'Unmute' : 'Mute'}
                                         </Text>
                                     </TouchableOpacity>
 
@@ -444,50 +491,76 @@ const styles = StyleSheet.create({
         paddingHorizontal: 20,
         alignItems: 'center',
     },
-    topCallingRow: {
+    topStatusPill: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        marginBottom: 42,
+        paddingHorizontal: 14,
+        paddingVertical: 6,
+        borderRadius: 20,
+        backgroundColor: 'rgba(15, 23, 42, 0.55)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.16)',
+        marginBottom: 24,
     },
-    topStatusBadge: {
-        width: 18,
-        height: 18,
-        borderRadius: 5,
-        justifyContent: 'center',
-        alignItems: 'center',
+    topStatusDot: {
+        width: 8,
+        height: 8,
+        borderRadius: 4,
     },
     topCallingText: {
-        fontSize: 15,
-        fontWeight: '500',
+        fontSize: 12,
+        fontWeight: '800',
         color: '#FFFFFF',
-        textShadowColor: 'rgba(0,0,0,0.45)',
-        textShadowOffset: { width: 0, height: 1 },
-        textShadowRadius: 3,
+        letterSpacing: 1,
     },
     callerName: {
-        fontSize: 36,
-        fontWeight: '700',
+        fontSize: 34,
+        fontWeight: '800',
         color: '#FFFFFF',
         textAlign: 'center',
         letterSpacing: 0.2,
-        textShadowColor: 'rgba(0,0,0,0.5)',
+        textShadowColor: 'rgba(0,0,0,0.55)',
         textShadowOffset: { width: 0, height: 2 },
         textShadowRadius: 6,
     },
-    callerSub: {
-        marginTop: 6,
+    callerPhone: {
+        marginTop: 5,
         fontSize: 15,
-        fontWeight: '400',
-        color: 'rgba(255,255,255,0.92)',
+        fontWeight: '500',
+        color: 'rgba(255,255,255,0.88)',
         textAlign: 'center',
         textShadowColor: 'rgba(0,0,0,0.5)',
         textShadowOffset: { width: 0, height: 1 },
         textShadowRadius: 4,
     },
+    metaBadgeRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        marginTop: 12,
+    },
+    metaPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        paddingHorizontal: 11,
+        paddingVertical: 5,
+        borderRadius: 14,
+        backgroundColor: 'rgba(15, 23, 42, 0.55)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.15)',
+    },
+    metaPillText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#FFFFFF',
+    },
     frostedDockCard: {
-        borderRadius: 28,
+        borderRadius: 30,
         overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.16)',
         paddingVertical: 22,
         paddingHorizontal: 18,
     },
@@ -495,16 +568,27 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-around',
-        paddingVertical: 8,
+        paddingVertical: 10,
     },
     ringBtnWrap: {
         alignItems: 'center',
-        gap: 8,
+        gap: 10,
     },
     ringBtnLabel: {
         fontSize: 13,
-        fontWeight: '500',
+        fontWeight: '600',
         color: '#FFFFFF',
+    },
+    answerHaloWrap: {
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    answerHalo: {
+        position: 'absolute',
+        width: 68,
+        height: 68,
+        borderRadius: 34,
+        backgroundColor: '#22C55E',
     },
     circleActionBtn: {
         width: 66,
@@ -512,9 +596,14 @@ const styles = StyleSheet.create({
         borderRadius: 33,
         justifyContent: 'center',
         alignItems: 'center',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.35,
+        shadowRadius: 8,
+        elevation: 6,
     },
     activeGlassGrid: {
-        gap: 22,
+        gap: 20,
     },
     glassControlRow: {
         flexDirection: 'row',
@@ -530,12 +619,12 @@ const styles = StyleSheet.create({
     },
     glassGridLabel: {
         fontSize: 12,
-        fontWeight: '400',
-        color: 'rgba(255,255,255,0.78)',
+        fontWeight: '500',
+        color: 'rgba(255,255,255,0.82)',
     },
     glassGridLabelActive: {
         color: '#FFFFFF',
-        fontWeight: '600',
+        fontWeight: '700',
     },
     hangupRow: {
         alignItems: 'center',
