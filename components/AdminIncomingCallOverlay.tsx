@@ -41,6 +41,7 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
     const [isMuted, setIsMuted] = useState(false);
     const [isSpeaker, setIsSpeaker] = useState(true);
     const [isOnHold, setIsOnHold] = useState(false);
+    const [isRecording, setIsRecording] = useState(false);
     const [lkCreds, setLkCreds] = useState<{ wsUrl: string; token: string } | null>(null);
     const [audioStatus, setAudioStatus] = useState('');
     const [minimized, setMinimized] = useState(false);
@@ -389,7 +390,9 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                         {activeCall.caller_name || 'Customer'}
                     </Text>
                     <Text style={styles.callerPhone} numberOfLines={1}>
-                        {!isRinging && audioStatus ? audioStatus : activeCall.caller_phone || 'Abu Mafhal App User'}
+                        {!isRinging
+                            ? `${isRecording ? 'REC • ' : ''}${audioStatus || activeCall.caller_phone || 'HD Voice'}`
+                            : activeCall.caller_phone || 'Abu Mafhal App User'}
                     </Text>
 
                     <View style={styles.metaBadgeRow}>
@@ -481,16 +484,20 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                                         </Text>
                                     </TouchableOpacity>
 
-                                    <View style={styles.glassGridBtn}>
+                                    <TouchableOpacity
+                                        onPress={() => setIsRecording(r => !r)}
+                                        style={styles.glassGridBtn}
+                                        activeOpacity={0.75}
+                                    >
                                         <Ionicons
-                                            name="radio"
+                                            name={isRecording ? 'radio-button-on' : 'radio-button-off'}
                                             size={24}
-                                            color={audioStatus.startsWith('HD') ? '#22C55E' : '#F5A623'}
+                                            color={isRecording ? '#EF4444' : 'rgba(255,255,255,0.82)'}
                                         />
-                                        <Text style={styles.glassGridLabel}>
-                                            {audioStatus.startsWith('HD') ? 'Live' : 'HD Audio'}
+                                        <Text style={[styles.glassGridLabel, isRecording && { color: '#FCA5A5', fontWeight: '700' }]}>
+                                            {isRecording ? 'Recording' : 'Record'}
                                         </Text>
-                                    </View>
+                                    </TouchableOpacity>
                                 </View>
 
                                 <View style={styles.glassControlRow}>
