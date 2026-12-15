@@ -21,7 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { supabase } from '../services/supabase';
-import { buildLiveKitMeetUrl } from '../services/livekit';
+import InAppVoiceBridge, { VoiceBridgeStatus } from './InAppVoiceBridge';
 
 const CALL_BG_PORTRAIT = require('../assets/images/ceo.jpg');
 
@@ -41,7 +41,10 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
     const [isMuted, setIsMuted] = useState(false);
     const [isSpeaker, setIsSpeaker] = useState(true);
     const [isOnHold, setIsOnHold] = useState(false);
-    const [livekitUrl, setLivekitUrl] = useState<string | null>(null);
+    const [lkCreds, setLkCreds] = useState<{ wsUrl: string; token: string } | null>(null);
+    const [audioStatus, setAudioStatus] = useState('');
+    const [minimized, setMinimized] = useState(false);
+    const tokenRequestedForRef = useRef<string | null>(null);
 
     const dismissedCallIdsRef = useRef<Set<string>>(new Set());
     const ringIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -128,10 +131,35 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                 });
             } else {
                 setActiveCall(null);
-                setLivekitUrl(null);
+                setLkCreds(null);
+                setAudioStatus('');
+                setMinimized(false);
+                tokenRequestedForRef.current = null;
             }
         } catch {}
     }, [userId, isAgentOrAdmin, isAdmin]);
+
+    // If a call becomes connected to me (e.g. answered from the Console), fetch my in-app audio token
+    useEffect(() => {
+        if (!activeCall || activeCall.status !== 'connected' || lkCreds) return;
+        if (activeCall.assigned_agent_user_id && activeCall.assigned_agent_user_id !== userId) return;
+        if (tokenRequestedForRef.current === activeCall.id) return;
+        tokenRequestedForRef.current = activeCall.id;
+        (async () => {
+            try {
+                const { data } = await supabase.functions.invoke('voice-call-center', {
+                    body: { action: 'get_token', callId: activeCall.id, asAgent: true },
+                });
+                if (data?.livekit?.configured && data.livekit.token && data.livekit.wsUrl) {
+                    setLkCreds({ wsUrl: data.livekit.wsUrl, token: data.livekit.token });
+                } else {
+                    setAudioStatus('Voice server not configured');
+                }
+            } catch {
+                setAudioStatus('Audio connection failed');
+            }
+        })();
+    }, [activeCall?.id, activeCall?.status, lkCreds, userId]);
 
     // Realtime subscription + AppState sync
     useEffect(() => {
@@ -228,11 +256,13 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                 return;
             }
             setCallSeconds(0);
-            setActiveCall({ ...activeCall, status: 'connected' });
+            tokenRequestedForRef.current = activeCall.id;
+            setActiveCall({ ...activeCall, status: 'connected', assigned_agent_user_id: userId });
             if (data?.livekit?.configured && data.livekit.token && data.livekit.wsUrl) {
-                const url = buildLiveKitMeetUrl(data.livekit.token, data.livekit.wsUrl);
-                setLivekitUrl(url);
-                Linking.openURL(url).catch(() => {});
+                setAudioStatus('Connecting audio...');
+                setLkCreds({ wsUrl: data.livekit.wsUrl, token: data.livekit.token });
+            } else {
+                setAudioStatus('Voice server not configured');
             }
         } finally {
             setBusy(false);
@@ -249,7 +279,8 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                 body: { action: 'reroute_next_agent', callId: activeCall.id },
             });
             setActiveCall(null);
-            setLivekitUrl(null);
+            setLkCreds(null);
+            setMinimized(false);
         } finally {
             setBusy(false);
         }
@@ -264,7 +295,8 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                 body: { action: 'end_call', callId: activeCall.id, reason: 'agent_hangup' },
             });
             setActiveCall(null);
-            setLivekitUrl(null);
+            setLkCreds(null);
+            setMinimized(false);
         } finally {
             setBusy(false);
         }
@@ -279,8 +311,56 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
     const haloScale = pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.55] });
     const haloOpacity = pulseAnim.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0.55, 0.18, 0] });
 
+    const handleBridgeStatus = (st: VoiceBridgeStatus, detail?: string) => {
+        const map: Record<VoiceBridgeStatus, string> = {
+            requesting_mic: 'Requesting microphone...',
+            mic_denied: 'Microphone permission denied',
+            connecting: 'Connecting audio...',
+            connected: 'Waiting for caller audio...',
+            peer_joined: 'HD Voice • Live',
+            peer_left: 'Caller left the call',
+            reconnecting: 'Reconnecting...',
+            disconnected: 'Audio disconnected',
+            error: detail ? `Audio error: ${detail}` : 'Audio error',
+        };
+        setAudioStatus(map[st] || '');
+    };
+
     return (
-        <Modal visible={Boolean(activeCall)} animationType="slide" presentationStyle="fullScreen" statusBarTranslucent>
+        <>
+        {!isRinging && lkCreds ? (
+            <InAppVoiceBridge
+                wsUrl={lkCreds.wsUrl}
+                token={lkCreds.token}
+                muted={isMuted || isOnHold}
+                onStatus={handleBridgeStatus}
+            />
+        ) : null}
+
+        {minimized && !isRinging ? (
+            <TouchableOpacity
+                onPress={() => setMinimized(false)}
+                activeOpacity={0.9}
+                style={[styles.minPill, { top: Math.max(insets.top + 8, 16) }]}
+            >
+                <View style={styles.minPillDot} />
+                <Ionicons name="call" size={14} color="#FFFFFF" />
+                <Text style={styles.minPillText} numberOfLines={1}>
+                    {activeCall.caller_name || 'Customer'}  •  {formatTimer(callSeconds)}
+                </Text>
+                <Text style={styles.minPillReturn}>Return</Text>
+            </TouchableOpacity>
+        ) : null}
+
+        <Modal
+            visible={Boolean(activeCall) && (!minimized || isRinging)}
+            animationType="slide"
+            presentationStyle="fullScreen"
+            statusBarTranslucent
+            onRequestClose={() => {
+                if (!isRinging) setMinimized(true);
+            }}
+        >
             <View style={styles.root}>
                 <Image source={CALL_BG_PORTRAIT} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
 
@@ -309,7 +389,7 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                         {activeCall.caller_name || 'Customer'}
                     </Text>
                     <Text style={styles.callerPhone} numberOfLines={1}>
-                        {activeCall.caller_phone || 'Abu Mafhal App User'}
+                        {!isRinging && audioStatus ? audioStatus : activeCall.caller_phone || 'Abu Mafhal App User'}
                     </Text>
 
                     <View style={styles.metaBadgeRow}>
@@ -401,16 +481,16 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                                         </Text>
                                     </TouchableOpacity>
 
-                                    <TouchableOpacity
-                                        onPress={() => {
-                                            if (livekitUrl) Linking.openURL(livekitUrl).catch(() => {});
-                                        }}
-                                        style={styles.glassGridBtn}
-                                        activeOpacity={0.75}
-                                    >
-                                        <Ionicons name="bluetooth" size={24} color="#22C55E" />
-                                        <Text style={styles.glassGridLabel}>HD Audio</Text>
-                                    </TouchableOpacity>
+                                    <View style={styles.glassGridBtn}>
+                                        <Ionicons
+                                            name="radio"
+                                            size={24}
+                                            color={audioStatus.startsWith('HD') ? '#22C55E' : '#F5A623'}
+                                        />
+                                        <Text style={styles.glassGridLabel}>
+                                            {audioStatus.startsWith('HD') ? 'Live' : 'HD Audio'}
+                                        </Text>
+                                    </View>
                                 </View>
 
                                 <View style={styles.glassControlRow}>
@@ -445,16 +525,12 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                                     </TouchableOpacity>
 
                                     <TouchableOpacity
-                                        onPress={() => {
-                                            dismissedCallIdsRef.current.add(activeCall.id);
-                                            setActiveCall(null);
-                                            router.push('/manage/call-center' as any);
-                                        }}
+                                        onPress={() => setMinimized(true)}
                                         style={styles.glassGridBtn}
                                         activeOpacity={0.75}
                                     >
-                                        <Ionicons name="grid" size={22} color="#FFFFFF" />
-                                        <Text style={styles.glassGridLabel}>Console</Text>
+                                        <Ionicons name="contract" size={22} color="#FFFFFF" />
+                                        <Text style={styles.glassGridLabel}>Minimize</Text>
                                     </TouchableOpacity>
                                 </View>
 
@@ -479,6 +555,7 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                 </View>
             </View>
         </Modal>
+        </>
     );
 }
 
@@ -630,5 +707,40 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         marginTop: 4,
+    },
+    minPill: {
+        position: 'absolute',
+        left: 16,
+        right: 16,
+        zIndex: 9999,
+        elevation: 20,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        backgroundColor: '#16A34A',
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderRadius: 22,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+    },
+    minPillDot: {
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+        backgroundColor: '#BBF7D0',
+    },
+    minPillText: {
+        flex: 1,
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#FFFFFF',
+    },
+    minPillReturn: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: '#DCFCE7',
     },
 });

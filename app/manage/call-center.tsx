@@ -57,6 +57,7 @@ export default function AdminCallCenterConsole() {
             let q = supabase
                 .from('profiles')
                 .select('id, full_name, email, phone, role')
+                .in('role', ['admin', 'super_admin'])
                 .order('created_at', { ascending: false })
                 .limit(30);
             const clean = query.trim();
@@ -114,12 +115,11 @@ export default function AdminCallCenterConsole() {
                 return;
             }
             if (data?.livekit?.configured && data.livekit.token && data.livekit.wsUrl) {
-                const url = buildLiveKitMeetUrl(data.livekit.token, data.livekit.wsUrl);
-                Linking.openURL(url).catch(() => {});
+                // Audio runs inside the app via the global call screen (no external browser)
             } else {
                 Alert.alert(
-                    'Call Connected ✅',
-                    `You are now connected with ${call.caller_name} (${String(call.department).toUpperCase()} • ${call.language === 'ha' ? 'Hausa' : 'English'}).`
+                    'Voice Server Not Configured',
+                    'The call is connected, but LiveKit credentials (LIVEKIT_URL / API KEY / SECRET) are missing in the API Vault, so audio cannot flow.'
                 );
             }
             loadData(true);
@@ -355,14 +355,14 @@ export default function AdminCallCenterConsole() {
 
                         {showAddAgent && (
                             <View style={s.card}>
-                                <Text style={s.label}>Select From Registered App Users</Text>
+                                <Text style={s.label}>Select Admin to Make Supporter (Admins Only)</Text>
                                 <TextInput
                                     value={userSearch}
                                     onChangeText={txt => {
                                         setUserSearch(txt);
                                         loadAppUsers(txt);
                                     }}
-                                    placeholder="Search user by name, email, or phone..."
+                                    placeholder="Search admins by name, email, or phone..."
                                     autoCapitalize="none"
                                     style={s.input}
                                 />
@@ -371,7 +371,7 @@ export default function AdminCallCenterConsole() {
                                     {loadingUsers ? (
                                         <ActivityIndicator size="small" color="#0D1B3E" style={{ paddingVertical: 12 }} />
                                     ) : appUsers.length === 0 ? (
-                                        <Text style={s.userPickerEmpty}>No matching users found.</Text>
+                                        <Text style={s.userPickerEmpty}>No admin accounts found. Make the user an Admin first in Users.</Text>
                                     ) : (
                                         <ScrollView style={{ maxHeight: 170 }} nestedScrollEnabled>
                                             {appUsers.map(u => {
@@ -383,11 +383,6 @@ export default function AdminCallCenterConsole() {
                                                         onPress={() => {
                                                             setEmailOrPhone(identifier);
                                                             setDisplayName(u.full_name || identifier);
-                                                            if (u.role === 'admin' || u.role === 'super_admin') {
-                                                                setAgentRole('admin');
-                                                            } else {
-                                                                setAgentRole('agent');
-                                                            }
                                                         }}
                                                         style={[s.userPickRow, isPicked && s.userPickRowActive]}
                                                     >
@@ -411,11 +406,11 @@ export default function AdminCallCenterConsole() {
                                     )}
                                 </View>
 
-                                <Text style={s.label}>Selected User Email or Phone</Text>
+                                <Text style={s.label}>Selected Admin Email or Phone</Text>
                                 <TextInput
                                     value={emailOrPhone}
                                     onChangeText={setEmailOrPhone}
-                                    placeholder="Tap a user above or enter email/phone"
+                                    placeholder="Tap an admin above"
                                     autoCapitalize="none"
                                     style={s.input}
                                 />

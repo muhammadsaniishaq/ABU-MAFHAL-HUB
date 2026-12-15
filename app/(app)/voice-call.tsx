@@ -21,7 +21,7 @@ import { Audio } from 'expo-av';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '../../services/supabase';
-import { buildLiveKitMeetUrl } from '../../services/livekit';
+import InAppVoiceBridge, { VoiceBridgeStatus } from '../../components/InAppVoiceBridge';
 
 const BRAND_LOGO = require('../../assets/images/logo.png');
 const CALL_BG_PORTRAIT = require('../../assets/images/ceo.jpg');
@@ -106,7 +106,8 @@ export default function InAppVoiceCallScreen() {
     const [showKeypad, setShowKeypad] = useState(true);
     const [callSeconds, setCallSeconds] = useState(0);
     const [ringCountdown, setRingCountdown] = useState(25);
-    const [livekitUrl, setLivekitUrl] = useState<string>('');
+    const [lkCreds, setLkCreds] = useState<{ wsUrl: string; token: string } | null>(null);
+    const [audioStatus, setAudioStatus] = useState<string>('');
     const [ivrPath, setIvrPath] = useState<any[]>([]);
     const [dialedDigits, setDialedDigits] = useState<string>('');
 
@@ -485,10 +486,14 @@ export default function InAppVoiceCallScreen() {
                 body: { action: 'get_token', callId: cId },
             });
             if (data?.livekit?.configured && data.livekit.token && data.livekit.wsUrl) {
-                const meetUrl = buildLiveKitMeetUrl(data.livekit.token, data.livekit.wsUrl);
-                setLivekitUrl(meetUrl);
+                setAudioStatus('Connecting audio...');
+                setLkCreds({ wsUrl: data.livekit.wsUrl, token: data.livekit.token });
+            } else {
+                setAudioStatus('Voice server not configured');
             }
-        } catch (_) {}
+        } catch (_) {
+            setAudioStatus('Audio connection failed');
+        }
     }, [clearAllTimers, speakPrompt, startConnectedTimer]);
 
     const startRingCountdownAndOverflow = useCallback((cId: string, timeoutSecs: number, lang: 'en' | 'ha') => {
@@ -619,7 +624,8 @@ export default function InAppVoiceCallScreen() {
         if (Platform.OS !== 'web') {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
         }
-        setLivekitUrl('');
+        setLkCreds(null);
+        setAudioStatus('');
         setIvrPath([]);
         setAgentName('');
         setDialedDigits('');
@@ -808,7 +814,7 @@ export default function InAppVoiceCallScreen() {
                     {phase === 'RINGING' || phase === 'CONNECTED' ? agentName : 'Abu Mafhal'}
                 </Text>
                 <Text style={styles.callerSub} numberOfLines={1}>
-                    Mobile  09065645747
+                    {phase === 'CONNECTED' && audioStatus ? audioStatus : 'Mobile  09065645747'}
                 </Text>
             </View>
 
@@ -879,13 +885,7 @@ export default function InAppVoiceCallScreen() {
                                 </TouchableOpacity>
 
                                 <TouchableOpacity
-                                    onPress={() => {
-                                        if (phase === 'CONNECTED' && livekitUrl) {
-                                            Linking.openURL(livekitUrl);
-                                        } else {
-                                            setIsSpeaker(s => !s);
-                                        }
-                                    }}
+                                    onPress={() => setIsSpeaker(s => !s)}
                                     style={styles.glassGridBtn}
                                     activeOpacity={0.75}
                                 >
@@ -957,6 +957,30 @@ export default function InAppVoiceCallScreen() {
                     )}
                 </View>
             </View>
+
+            {/* In-App HD Voice (stays inside the app — no external browser) */}
+            {phase === 'CONNECTED' && lkCreds ? (
+                <InAppVoiceBridge
+                    wsUrl={lkCreds.wsUrl}
+                    token={lkCreds.token}
+                    muted={isMuted}
+                    onStatus={(st: VoiceBridgeStatus, detail?: string) => {
+                        const isHa = activeLang === 'ha';
+                        const map: Record<VoiceBridgeStatus, string> = {
+                            requesting_mic: isHa ? 'Ana neman izinin makirofo...' : 'Requesting microphone...',
+                            mic_denied: isHa ? 'Ba a ba da izinin makirofo ba' : 'Microphone permission denied',
+                            connecting: isHa ? 'Ana haɗa murya...' : 'Connecting audio...',
+                            connected: isHa ? 'Ana jiran wakili ya shigo...' : 'Waiting for agent audio...',
+                            peer_joined: isHa ? 'Murya a kunne • HD' : 'HD Voice • Live',
+                            peer_left: isHa ? 'Wakili ya fita daga kiran' : 'Agent left the call',
+                            reconnecting: isHa ? 'Ana sake haɗawa...' : 'Reconnecting...',
+                            disconnected: isHa ? 'An katse murya' : 'Audio disconnected',
+                            error: detail ? `Audio error: ${detail}` : 'Audio error',
+                        };
+                        setAudioStatus(map[st] || '');
+                    }}
+                />
+            ) : null}
         </View>
     );
 }

@@ -605,12 +605,14 @@ Deno.serve(async (req: Request) => {
             if (!existingCall) return jsonRes({ success: false, error: 'Call not found' });
 
             const lk = await getLiveKitVault(supabaseAdmin);
-            const displayName = callerProfile?.full_name || 'Customer';
+            const wantsAgent = Boolean(body.asAgent) &&
+                (existingCall.assigned_agent_user_id === callerUser.id || isAdmin);
+            const displayName = callerProfile?.full_name || (wantsAgent ? 'Support Agent' : 'Customer');
             const livekitToken = await generateLiveKitJwt(
                 lk.apiKey,
                 lk.apiSecret,
                 existingCall.room_name,
-                `user_${callerUser.id}`,
+                `${wantsAgent ? 'agent' : 'user'}_${callerUser.id}`,
                 displayName
             );
 
@@ -768,6 +770,19 @@ Deno.serve(async (req: Request) => {
 
             if (!targetUserId) {
                 return jsonRes({ success: false, error: 'Select a registered user or enter their email/phone' });
+            }
+
+            // Only Admin accounts can be made call-center supporters
+            const { data: targetProf } = await supabaseAdmin
+                .from('profiles')
+                .select('role, email')
+                .eq('id', targetUserId)
+                .maybeSingle();
+            const targetRole = String(targetProf?.role || '').toLowerCase();
+            const targetEmail = String(targetProf?.email || '').toLowerCase().trim();
+            const knownAdminEmails = ['sale.abumafhal@gmail.com', 'admin@abumafhal.com', 'abumafhal@gmail.com'];
+            if (!['admin', 'super_admin'].includes(targetRole) && !knownAdminEmails.includes(targetEmail)) {
+                return jsonRes({ success: false, error: 'Only Admin accounts can be made supporters. Make this user an Admin first.' });
             }
 
             const role = body.role === 'admin' ? 'admin' : 'agent';
