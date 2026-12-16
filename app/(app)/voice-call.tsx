@@ -117,6 +117,7 @@ export default function InAppVoiceCallScreen() {
     const callIdRef = useRef<string | null>(null);
     const phaseRef = useRef<CallPhase>('IDLE');
     const ringTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+    const ringbackTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const callTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const realtimeChannelRef = useRef<any>(null);
     const activeSoundRef = useRef<Audio.Sound | null>(null);
@@ -358,6 +359,10 @@ export default function InAppVoiceCallScreen() {
             clearInterval(ringTimerRef.current);
             ringTimerRef.current = null;
         }
+        if (ringbackTimerRef.current) {
+            clearInterval(ringbackTimerRef.current);
+            ringbackTimerRef.current = null;
+        }
         if (callTimerRef.current) {
             clearInterval(callTimerRef.current);
             callTimerRef.current = null;
@@ -499,10 +504,41 @@ export default function InAppVoiceCallScreen() {
         }
     }, [clearAllTimers, speakPrompt, startConnectedTimer]);
 
+    const playRingbackPulse = useCallback(() => {
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+            try {
+                const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
+                if (!AudioCtx) return;
+                if (!audioCtxRef.current) audioCtxRef.current = new AudioCtx();
+                const ctx = audioCtxRef.current;
+                if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+                const now = ctx.currentTime;
+                [440, 480].forEach(f => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.value = f;
+                    gain.gain.setValueAtTime(0.08, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.85);
+                });
+            } catch {}
+        } else {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        }
+    }, []);
+
     const startRingCountdownAndOverflow = useCallback((cId: string, timeoutSecs: number, lang: 'en' | 'ha') => {
         clearAllTimers();
         let remaining = timeoutSecs;
         setRingCountdown(remaining);
+        playRingbackPulse();
+        ringbackTimerRef.current = setInterval(() => {
+            playRingbackPulse();
+        }, 2800);
 
         ringTimerRef.current = setInterval(async () => {
             remaining -= 1;

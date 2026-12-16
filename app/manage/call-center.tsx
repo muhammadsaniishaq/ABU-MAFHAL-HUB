@@ -30,6 +30,7 @@ export default function AdminCallCenterConsole() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const [tab, setTab] = useState<'queue' | 'agents' | 'logs'>('queue');
+    const [logFilter, setLogFilter] = useState<'all' | 'recorded' | 'callbacks' | 'rated'>('all');
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [agents, setAgents] = useState<any[]>([]);
@@ -612,12 +613,41 @@ export default function AdminCallCenterConsole() {
                             </View>
                         </View>
 
+                        {/* Quick Filter Pills */}
+                        <View style={{ flexDirection: 'row', gap: 6 }}>
+                            {(
+                                [
+                                    { id: 'all', label: 'All' },
+                                    { id: 'recorded', label: 'Recorded' },
+                                    { id: 'callbacks', label: 'Complaints/CB' },
+                                    { id: 'rated', label: 'Rated' },
+                                ] as const
+                            ).map(f => (
+                                <TouchableOpacity
+                                    key={f.id}
+                                    onPress={() => setLogFilter(f.id)}
+                                    style={[s.chip, logFilter === f.id && s.chipActive, { flex: 1, alignItems: 'center' }]}
+                                >
+                                    <Text style={[s.chipText, logFilter === f.id && s.chipTextActive, { fontSize: 10.5 }]}>
+                                        {f.label}
+                                    </Text>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+
                         {calls.length === 0 ? (
                             <View style={s.emptyCard}>
                                 <Text style={s.emptyTitle}>No Call History Yet</Text>
                             </View>
                         ) : (
-                            calls.map(c => (
+                            calls
+                                .filter(c => {
+                                    if (logFilter === 'recorded') return String(c.callback_note || '').includes('[Recorded]');
+                                    if (logFilter === 'callbacks') return c.status === 'callback_requested';
+                                    if (logFilter === 'rated') return String(c.callback_note || '').includes('Rating:');
+                                    return true;
+                                })
+                                .map(c => (
                                 <View
                                     key={c.id}
                                     style={[
