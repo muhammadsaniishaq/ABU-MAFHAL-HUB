@@ -117,7 +117,7 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                         playThroughEarpieceAndroid: false,
                     });
                     const { sound } = await Audio.Sound.createAsync(
-                        { uri: 'https://actions.google.com/sounds/v1/alarms/digital_watch_alarm_long.ogg' },
+                        { uri: 'https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3' },
                         { shouldPlay: true, isLooping: true, volume: 1.0 }
                     );
                     ringSoundRef.current = sound;

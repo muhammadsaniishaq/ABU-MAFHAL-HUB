@@ -428,12 +428,12 @@ export default function InAppVoiceCallScreen() {
         setStatusHeadline(preferredIntroLang === 'ha' ? `${service.labelHa}` : `${service.labelEn}`);
         setIvrSubtitle('For English press 1  •  Domin Hausa danna 2');
         speakPrompt(
-            `Kun zaɓi ${service.spokenHa}. ` +
-            'Yanzu zaɓi yaren da kuke son magana da shi. ' +
+            `You selected ${service.labelEn}. ` +
+            'Please choose your preferred language. ' +
             'For English, press 1. ' +
-            'Domin yaren Hausa mai tsabta, danna biyu. ' +
-            'Danna alamar tauraro domin komawa baya.',
-            'ha'
+            'Domin yaren Hausa, danna biyu. ' +
+            'Press star to go back.',
+            'en'
         );
     }, [preferredIntroLang, speakPrompt]);
 
