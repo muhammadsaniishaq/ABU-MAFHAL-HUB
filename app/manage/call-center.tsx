@@ -546,6 +546,26 @@ export default function AdminCallCenterConsole() {
                 {/* TAB 3: CALL LOGS & CALLBACK REQUESTS */}
                 {!loading && tab === 'logs' && (
                     <View style={{ gap: 10 }}>
+                        {/* Summary Stats: Total Calls, Rated, Complaints/Callbacks */}
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                            <View style={[s.card, { flex: 1, alignItems: 'center', paddingVertical: 10 }]}>
+                                <Text style={{ fontSize: 18, fontWeight: '900', color: '#0D1B3E' }}>{calls.length}</Text>
+                                <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#64748B' }}>Total Calls</Text>
+                            </View>
+                            <View style={[s.card, { flex: 1, alignItems: 'center', paddingVertical: 10 }]}>
+                                <Text style={{ fontSize: 18, fontWeight: '900', color: '#D97706' }}>
+                                    {calls.filter(c => String(c.callback_note || '').includes('Rating:')).length}
+                                </Text>
+                                <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#64748B' }}>Rated</Text>
+                            </View>
+                            <View style={[s.card, { flex: 1, alignItems: 'center', paddingVertical: 10 }]}>
+                                <Text style={{ fontSize: 18, fontWeight: '900', color: '#DC2626' }}>
+                                    {callbackCalls.length}
+                                </Text>
+                                <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#64748B' }}>Complaints/CB</Text>
+                            </View>
+                        </View>
+
                         {calls.length === 0 ? (
                             <View style={s.emptyCard}>
                                 <Text style={s.emptyTitle}>No Call History Yet</Text>

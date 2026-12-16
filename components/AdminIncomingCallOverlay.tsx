@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
+import { Audio } from 'expo-av';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { supabase } from '../services/supabase';
@@ -49,6 +50,7 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
 
     const dismissedCallIdsRef = useRef<Set<string>>(new Set());
     const ringIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+    const ringSoundRef = useRef<Audio.Sound | null>(null);
     const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const pulseAnim = useRef(new Animated.Value(0)).current;
 
@@ -85,6 +87,11 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
             clearInterval(ringIntervalRef.current);
             ringIntervalRef.current = null;
         }
+        if (ringSoundRef.current) {
+            const snd = ringSoundRef.current;
+            ringSoundRef.current = null;
+            snd.stopAsync().then(() => snd.unloadAsync()).catch(() => {});
+        }
         if (Platform.OS !== 'web') {
             try {
                 Vibration.cancel();
@@ -99,6 +106,23 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                 Vibration.vibrate([450, 900], true);
                 Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
             } catch {}
+            // Play audible looping ringtone via expo-av
+            (async () => {
+                try {
+                    await Audio.setAudioModeAsync({
+                        allowsRecordingIOS: false,
+                        playsInSilentModeIOS: true,
+                        staysActiveInBackground: true,
+                        shouldDuckAndroid: false,
+                        playThroughEarpieceAndroid: false,
+                    });
+                    const { sound } = await Audio.Sound.createAsync(
+                        { uri: 'https://actions.google.com/sounds/v1/alarms/digital_watch_alarm_long.ogg' },
+                        { shouldPlay: true, isLooping: true, volume: 1.0 }
+                    );
+                    ringSoundRef.current = sound;
+                } catch {}
+            })();
             ringIntervalRef.current = setInterval(() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
             }, 1500);
@@ -404,6 +428,12 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                             <Ionicons name="language-outline" size={12} color="#38BDF8" />
                             <Text style={styles.metaPillText}>{langLabel}</Text>
                         </View>
+                        {!isRinging && isRecording ? (
+                            <View style={[styles.metaPill, { backgroundColor: 'rgba(220, 38, 38, 0.85)', borderColor: '#FCA5A5' }]}>
+                                <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: '#FFFFFF' }} />
+                                <Text style={styles.metaPillText}>REC</Text>
+                            </View>
+                        ) : null}
                     </View>
                 </View>
 

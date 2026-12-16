@@ -851,6 +851,9 @@ export default function InAppVoiceCallScreen() {
                                                     .eq('id', callIdRef.current);
                                             } catch {}
                                         }
+                                        setTimeout(() => {
+                                            router.replace('/(app)/dashboard' as any);
+                                        }, 1100);
                                     }}
                                     style={{ padding: 4 }}
                                 >
@@ -862,6 +865,14 @@ export default function InAppVoiceCallScreen() {
                                 </TouchableOpacity>
                             ))}
                         </View>
+                        <TouchableOpacity
+                            onPress={() => router.replace('/(app)/dashboard' as any)}
+                            style={{ marginTop: 10 }}
+                        >
+                            <Text style={{ color: '#94A3B8', fontSize: 12, fontWeight: '600' }}>
+                                Back to Dashboard
+                            </Text>
+                        </TouchableOpacity>
                     </View>
                 ) : null}
 
