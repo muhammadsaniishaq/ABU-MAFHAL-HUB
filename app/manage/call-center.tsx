@@ -281,6 +281,30 @@ export default function AdminCallCenterConsole() {
                 </TouchableOpacity>
             </View>
 
+            {/* Modern Live Status Banner */}
+            <View style={{ backgroundColor: '#0D1B3E', paddingHorizontal: 14, paddingBottom: 12 }}>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.09)', borderRadius: 10, paddingVertical: 8, alignItems: 'center' }}>
+                        <Text style={{ color: '#4ADE80', fontSize: 15, fontWeight: '900' }}>
+                            {agents.filter(a => a.status === 'available').length}
+                        </Text>
+                        <Text style={{ color: '#CBD5E1', fontSize: 10, fontWeight: '700' }}>Online Agents</Text>
+                    </View>
+                    <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.09)', borderRadius: 10, paddingVertical: 8, alignItems: 'center' }}>
+                        <Text style={{ color: '#F5A623', fontSize: 15, fontWeight: '900' }}>
+                            {activeQueue.length}
+                        </Text>
+                        <Text style={{ color: '#CBD5E1', fontSize: 10, fontWeight: '700' }}>Live Calls</Text>
+                    </View>
+                    <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.09)', borderRadius: 10, paddingVertical: 8, alignItems: 'center' }}>
+                        <Text style={{ color: '#F87171', fontSize: 15, fontWeight: '900' }}>
+                            {callbackCalls.length}
+                        </Text>
+                        <Text style={{ color: '#CBD5E1', fontSize: 10, fontWeight: '700' }}>Pending CB</Text>
+                    </View>
+                </View>
+            </View>
+
             {/* Tabs */}
             <View style={s.tabsRow}>
                 <TouchableOpacity onPress={() => setTab('queue')} style={[s.tabBtn, tab === 'queue' && s.tabBtnActive]}>
