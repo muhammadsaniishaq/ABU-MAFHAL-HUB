@@ -462,6 +462,13 @@ Deno.serve(async (req: Request) => {
                 .single();
 
             if (!existingCall) return jsonRes({ success: false, error: 'Call not found' });
+            if (
+                existingCall.caller_user_id !== callerUser.id &&
+                existingCall.assigned_agent_user_id !== callerUser.id &&
+                !isAdmin
+            ) {
+                return jsonRes({ success: false, error: 'Unauthorized for this call' }, 403);
+            }
             if (existingCall.status === 'connected' || existingCall.status === 'ended') {
                 return jsonRes({ success: true, routed: false, alreadyResolved: true, status: existingCall.status });
             }
@@ -541,6 +548,13 @@ Deno.serve(async (req: Request) => {
                 .single();
 
             if (!existingCall) return jsonRes({ success: false, error: 'Call not found' });
+            if (
+                existingCall.caller_user_id !== callerUser.id &&
+                existingCall.assigned_agent_user_id !== callerUser.id &&
+                !isAdmin
+            ) {
+                return jsonRes({ success: false, error: 'Unauthorized for this call' }, 403);
+            }
             if (existingCall.status === 'ended') {
                 return jsonRes({ success: false, error: 'Caller already hung up' });
             }
@@ -603,6 +617,13 @@ Deno.serve(async (req: Request) => {
                 .single();
 
             if (!existingCall) return jsonRes({ success: false, error: 'Call not found' });
+            if (
+                existingCall.caller_user_id !== callerUser.id &&
+                existingCall.assigned_agent_user_id !== callerUser.id &&
+                !isAdmin
+            ) {
+                return jsonRes({ success: false, error: 'Unauthorized for this call' }, 403);
+            }
 
             const lk = await getLiveKitVault(supabaseAdmin);
             const wantsAgent = Boolean(body.asAgent) &&
