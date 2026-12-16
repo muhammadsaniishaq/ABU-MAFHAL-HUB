@@ -337,6 +337,10 @@ export default function AdminCallCenterConsole() {
                     <View style={{ gap: 12 }}>
                         {activeQueue.length === 0 ? (
                             <View style={s.emptyCard}>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8, backgroundColor: '#DCFCE7', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}>
+                                    <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: '#16A34A' }} />
+                                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#15803D' }}>REALTIME LISTENING ACTIVE</Text>
+                                </View>
                                 <Ionicons name="headset-outline" size={38} color="#94A3B8" />
                                 <Text style={s.emptyTitle}>No Active Calls Right Now</Text>
                                 <Text style={s.emptySub}>
