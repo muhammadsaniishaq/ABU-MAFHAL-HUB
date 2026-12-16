@@ -677,8 +677,16 @@ export default function AdminCallCenterConsole() {
                                         </Text>
                                     ) : null}
                                     {(() => {
-                                        const m = String(c.callback_note || '').match(/REC_URL:(\S+)/);
-                                        if (!m) return null;
+                                        const note = String(c.callback_note || '');
+                                        const m = note.match(/REC_URL:(\S+)/);
+                                        if (!m) {
+                                            if (!note.includes('[Recorded]')) return null;
+                                            return (
+                                                <Text style={{ fontSize: 11, color: '#DC2626', marginTop: 6, fontWeight: '600' }}>
+                                                    Audio file not uploaded (check microphone & storage permissions)
+                                                </Text>
+                                            );
+                                        }
                                         const isPlaying = playingCallId === c.id;
                                         return (
                                             <TouchableOpacity
