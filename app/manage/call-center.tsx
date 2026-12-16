@@ -14,6 +14,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { Audio } from 'expo-av';
 import { supabase } from '../../services/supabase';
 
 const ALL_DEPARTMENTS = [
@@ -34,6 +35,45 @@ export default function AdminCallCenterConsole() {
     const [agents, setAgents] = useState<any[]>([]);
     const [calls, setCalls] = useState<any[]>([]);
     const [busyCallId, setBusyCallId] = useState<string | null>(null);
+    const [playingCallId, setPlayingCallId] = useState<string | null>(null);
+    const playSoundRef = React.useRef<Audio.Sound | null>(null);
+
+    const handleTogglePlayRecording = async (callId: string, url: string) => {
+        if (playingCallId === callId) {
+            if (playSoundRef.current) {
+                await playSoundRef.current.stopAsync().catch(() => {});
+                await playSoundRef.current.unloadAsync().catch(() => {});
+                playSoundRef.current = null;
+            }
+            setPlayingCallId(null);
+            return;
+        }
+        try {
+            if (playSoundRef.current) {
+                await playSoundRef.current.stopAsync().catch(() => {});
+                await playSoundRef.current.unloadAsync().catch(() => {});
+                playSoundRef.current = null;
+            }
+            await Audio.setAudioModeAsync({
+                allowsRecordingIOS: false,
+                playsInSilentModeIOS: true,
+                playThroughEarpieceAndroid: false,
+            });
+            const { sound } = await Audio.Sound.createAsync({ uri: url }, { shouldPlay: true, volume: 1.0 });
+            playSoundRef.current = sound;
+            setPlayingCallId(callId);
+            sound.setOnPlaybackStatusUpdate(st => {
+                if (st.isLoaded && st.didJustFinish) {
+                    setPlayingCallId(null);
+                    sound.unloadAsync().catch(() => {});
+                    playSoundRef.current = null;
+                }
+            });
+        } catch {
+            Alert.alert('Playback Error', 'Could not play this call recording.');
+            setPlayingCallId(null);
+        }
+    };
 
     // Registered App Users Picker state
     const [appUsers, setAppUsers] = useState<any[]>([]);
@@ -601,7 +641,37 @@ export default function AdminCallCenterConsole() {
                                             ) : null}
                                         </View>
                                     </View>
-                                    {c.callback_note ? <Text style={s.callbackNote}>{c.callback_note}</Text> : null}
+                                    {c.callback_note ? (
+                                        <Text style={s.callbackNote}>
+                                            {String(c.callback_note).replace(/\s*•?\s*REC_URL:\S+/g, '')}
+                                        </Text>
+                                    ) : null}
+                                    {(() => {
+                                        const m = String(c.callback_note || '').match(/REC_URL:(\S+)/);
+                                        if (!m) return null;
+                                        const isPlaying = playingCallId === c.id;
+                                        return (
+                                            <TouchableOpacity
+                                                onPress={() => handleTogglePlayRecording(c.id, m[1])}
+                                                style={{
+                                                    flexDirection: 'row',
+                                                    alignItems: 'center',
+                                                    gap: 6,
+                                                    marginTop: 8,
+                                                    backgroundColor: isPlaying ? '#DC2626' : '#0D1B3E',
+                                                    paddingHorizontal: 12,
+                                                    paddingVertical: 7,
+                                                    borderRadius: 10,
+                                                    alignSelf: 'flex-start',
+                                                }}
+                                            >
+                                                <Ionicons name={isPlaying ? 'stop-circle' : 'play-circle'} size={16} color="#FFFFFF" />
+                                                <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
+                                                    {isPlaying ? 'Stop Recording' : 'Play Recording'}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        );
+                                    })()}
                                     {c.caller_phone ? (
                                         <TouchableOpacity
                                             onPress={() => Linking.openURL(`tel:${c.caller_phone}`)}

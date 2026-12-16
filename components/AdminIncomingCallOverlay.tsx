@@ -51,6 +51,7 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
     const dismissedCallIdsRef = useRef<Set<string>>(new Set());
     const ringIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const ringSoundRef = useRef<Audio.Sound | null>(null);
+    const recordingRef = useRef<Audio.Recording | null>(null);
     const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const pulseAnim = useRef(new Animated.Value(0)).current;
 
@@ -311,10 +312,42 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
         }
     };
 
+    const stopAndSaveRecording = useCallback(async (callObj: any) => {
+        if (!recordingRef.current) return;
+        const rec = recordingRef.current;
+        recordingRef.current = null;
+        try {
+            await rec.stopAndUnloadAsync();
+            const uri = rec.getURI();
+            if (!uri || !callObj?.id) return;
+
+            let savedUrl = uri;
+            try {
+                const resp = await fetch(uri);
+                const blob = await resp.blob();
+                const filePath = `call-recordings/${callObj.id}_${Date.now()}.m4a`;
+                const { error: upErr } = await supabase.storage
+                    .from('files')
+                    .upload(filePath, blob, { contentType: 'audio/m4a', upsert: true });
+                if (!upErr) {
+                    const { data: pub } = supabase.storage.from('files').getPublicUrl(filePath);
+                    if (pub?.publicUrl) savedUrl = pub.publicUrl;
+                }
+            } catch {}
+
+            const prevNote = String(callObj.callback_note || '').replace(/\s*•?\s*REC_URL:\S+/g, '').trim();
+            const tag = `[Recorded] REC_URL:${savedUrl}`;
+            const newNote = prevNote && !prevNote.includes('[Recorded]') ? `${prevNote} • ${tag}` : tag;
+            await supabase.from('voice_calls').update({ callback_note: newNote }).eq('id', callObj.id);
+        } catch {}
+    }, []);
+
     const handleEndCall = async () => {
         if (!activeCall || busy) return;
         setBusy(true);
         stopRingingFeedback();
+        await stopAndSaveRecording(activeCall);
+        setIsRecording(false);
         try {
             await supabase.functions.invoke('voice-call-center', {
                 body: { action: 'end_call', callId: activeCall.id, reason: 'agent_hangup' },
@@ -518,17 +551,35 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                                         onPress={async () => {
                                             const next = !isRecording;
                                             setIsRecording(next);
-                                            if (next && activeCall?.id) {
-                                                try {
-                                                    const prevNote = String(activeCall.callback_note || '');
-                                                    if (!prevNote.includes('[Recorded]')) {
-                                                        const newNote = prevNote ? `${prevNote} • [Recorded]` : '[Recorded]';
-                                                        await supabase
-                                                            .from('voice_calls')
-                                                            .update({ callback_note: newNote })
-                                                            .eq('id', activeCall.id);
-                                                    }
-                                                } catch {}
+                                            if (next) {
+                                                if (Platform.OS !== 'web') {
+                                                    try {
+                                                        await Audio.requestPermissionsAsync();
+                                                        await Audio.setAudioModeAsync({
+                                                            allowsRecordingIOS: true,
+                                                            playsInSilentModeIOS: true,
+                                                            staysActiveInBackground: true,
+                                                        });
+                                                        const { recording } = await Audio.Recording.createAsync(
+                                                            Audio.RecordingOptionsPresets.HIGH_QUALITY
+                                                        );
+                                                        recordingRef.current = recording;
+                                                    } catch {}
+                                                }
+                                                if (activeCall?.id) {
+                                                    try {
+                                                        const prevNote = String(activeCall.callback_note || '');
+                                                        if (!prevNote.includes('[Recorded]')) {
+                                                            const newNote = prevNote ? `${prevNote} • [Recorded]` : '[Recorded]';
+                                                            await supabase
+                                                                .from('voice_calls')
+                                                                .update({ callback_note: newNote })
+                                                                .eq('id', activeCall.id);
+                                                        }
+                                                    } catch {}
+                                                }
+                                            } else {
+                                                await stopAndSaveRecording(activeCall);
                                             }
                                         }}
                                         style={styles.glassGridBtn}
