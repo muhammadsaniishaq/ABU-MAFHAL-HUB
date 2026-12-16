@@ -274,7 +274,7 @@ export default function AdminCallCenterConsole() {
                 </TouchableOpacity>
                 <View style={{ flex: 1, marginLeft: 12 }}>
                     <Text style={s.headerTitle}>IVR Voice Call Center</Text>
-                    <Text style={s.headerSub}>Live ACD Routing • {agents.filter(a => a.status === 'available').length} Agents Available</Text>
+                    <Text style={s.headerSub}>🔒 256-Bit Encrypted • {agents.filter(a => a.status === 'available').length} Agents Online</Text>
                 </View>
                 <TouchableOpacity onPress={() => loadData()} style={s.backBtn}>
                     <Ionicons name="refresh" size={18} color="#F5A623" />
