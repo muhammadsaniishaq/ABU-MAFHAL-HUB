@@ -710,6 +710,39 @@ export default function AdminCallCenterConsole() {
                                             </TouchableOpacity>
                                         );
                                     })()}
+                                    {c.status === 'callback_requested' ? (
+                                        <TouchableOpacity
+                                            onPress={async () => {
+                                                const prev = String(c.callback_note || '');
+                                                const nextNote = prev.includes('[Resolved]')
+                                                    ? prev
+                                                    : prev
+                                                    ? `${prev} • [Resolved]`
+                                                    : '[Resolved]';
+                                                await supabase
+                                                    .from('voice_calls')
+                                                    .update({ status: 'ended', callback_note: nextNote })
+                                                    .eq('id', c.id);
+                                                loadData(true);
+                                            }}
+                                            style={{
+                                                flexDirection: 'row',
+                                                alignItems: 'center',
+                                                gap: 5,
+                                                marginTop: 8,
+                                                backgroundColor: '#16A34A',
+                                                paddingHorizontal: 10,
+                                                paddingVertical: 6,
+                                                borderRadius: 8,
+                                                alignSelf: 'flex-start',
+                                            }}
+                                        >
+                                            <Ionicons name="checkmark-done" size={14} color="#FFFFFF" />
+                                            <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
+                                                Mark Resolved
+                                            </Text>
+                                        </TouchableOpacity>
+                                    ) : null}
                                     {c.caller_phone ? (
                                         <TouchableOpacity
                                             onPress={() => Linking.openURL(`tel:${c.caller_phone}`)}
