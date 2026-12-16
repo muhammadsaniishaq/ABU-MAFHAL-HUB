@@ -515,7 +515,22 @@ export default function AdminIncomingCallOverlay({ userId, isAdmin }: AdminIncom
                                     </TouchableOpacity>
 
                                     <TouchableOpacity
-                                        onPress={() => setIsRecording(r => !r)}
+                                        onPress={async () => {
+                                            const next = !isRecording;
+                                            setIsRecording(next);
+                                            if (next && activeCall?.id) {
+                                                try {
+                                                    const prevNote = String(activeCall.callback_note || '');
+                                                    if (!prevNote.includes('[Recorded]')) {
+                                                        const newNote = prevNote ? `${prevNote} • [Recorded]` : '[Recorded]';
+                                                        await supabase
+                                                            .from('voice_calls')
+                                                            .update({ callback_note: newNote })
+                                                            .eq('id', activeCall.id);
+                                                    }
+                                                } catch {}
+                                            }
+                                        }}
                                         style={styles.glassGridBtn}
                                         activeOpacity={0.75}
                                     >

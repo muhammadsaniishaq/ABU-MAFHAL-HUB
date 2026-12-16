@@ -560,6 +560,12 @@ export default function AdminCallCenterConsole() {
                             </View>
                             <View style={[s.card, { flex: 1, alignItems: 'center', paddingVertical: 10 }]}>
                                 <Text style={{ fontSize: 18, fontWeight: '900', color: '#DC2626' }}>
+                                    {calls.filter(c => String(c.callback_note || '').includes('[Recorded]')).length}
+                                </Text>
+                                <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#64748B' }}>Recorded</Text>
+                            </View>
+                            <View style={[s.card, { flex: 1, alignItems: 'center', paddingVertical: 10 }]}>
+                                <Text style={{ fontSize: 18, fontWeight: '900', color: '#EA580C' }}>
                                     {callbackCalls.length}
                                 </Text>
                                 <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#64748B' }}>Complaints/CB</Text>
@@ -586,7 +592,14 @@ export default function AdminCallCenterConsole() {
                                                 {String(c.department).toUpperCase()} • {c.language === 'ha' ? 'Hausa' : 'English'} • {c.duration_seconds || 0}s
                                             </Text>
                                         </View>
-                                        <Text style={s.logStatus}>{String(c.status).replace(/_/g, ' ').toUpperCase()}</Text>
+                                        <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                                            <Text style={s.logStatus}>{String(c.status).replace(/_/g, ' ').toUpperCase()}</Text>
+                                            {String(c.callback_note || '').includes('[Recorded]') ? (
+                                                <View style={{ backgroundColor: '#FEE2E2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                                                    <Text style={{ fontSize: 9.5, fontWeight: '800', color: '#DC2626' }}>● RECORDED</Text>
+                                                </View>
+                                            ) : null}
+                                        </View>
                                     </View>
                                     {c.callback_note ? <Text style={s.callbackNote}>{c.callback_note}</Text> : null}
                                     {c.caller_phone ? (
