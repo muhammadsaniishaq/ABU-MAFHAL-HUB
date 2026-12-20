@@ -22,6 +22,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '../../services/supabase';
 import { payvesselCardService, VirtualCard, CardTransaction } from '../../services/payvesselCards';
+import Animated3DVirtualCard, { CARD_THEMES, CardThemeId } from '../../components/Animated3DVirtualCard';
 
 const { width: W } = Dimensions.get('window');
 
@@ -46,6 +47,7 @@ export default function VirtualCardsScreen() {
   const [actionLoading, setActionLoading] = useState(false);
   const [cards, setCards] = useState<VirtualCard[]>([]);
   const [selectedCard, setSelectedCard] = useState<VirtualCard | null>(null);
+  const [cardThemeId, setCardThemeId] = useState<CardThemeId>('emerald');
   const [transactions, setTransactions] = useState<CardTransaction[]>([]);
   const [walletBalance, setWalletBalance] = useState(0);
   const [userName, setUserName] = useState('MUHAMMAD SANI ISYAKU');
@@ -387,61 +389,81 @@ export default function VirtualCardsScreen() {
     return true;
   });
 
-  // ── Physical Card Renderer using Clean Master Templates ──
+  // ── 3D Animated Virtual Card Renderer ──
   const renderPhysicalCard = (
     card: VirtualCard,
     isInteractive: boolean = false,
     customStyle?: any
   ) => {
     const isVisa = card.card_type === 'VISA' || card.currency === 'USD';
-    const templateImg = isVisa
-      ? require('../../assets/images/vc_template_visa.png')
-      : require('../../assets/images/vc_template_mastercard.png');
+    const balanceSymbol = card.currency === 'USD' ? '$' : '₦';
+    const formattedBal = `${balanceSymbol}${Number(card.balance || 0).toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+    const displayNum = showFullDetails
+      ? (card.card_number_full || card.card_number_masked || '•••• •••• •••• ••••')
+      : (card.card_number_masked || '•••• •••• •••• ••••');
 
     return (
-      <View style={[s.liveCardWrapper, customStyle]}>
-        <Image
-          source={templateImg}
-          style={s.liveCardBg}
-          resizeMode="contain"
+      <View style={[{ width: '100%' }, customStyle]}>
+        <Animated3DVirtualCard
+          cardNumber={displayNum}
+          cardHolder={(card.card_name || 'ABU MAFHAL USER').toUpperCase()}
+          expiry={showFullDetails ? `${card.expiry_month || '12'}/${card.expiry_year || '28'}` : '••/••'}
+          cvv={showFullDetails ? (card.cvv || '•••') : '•••'}
+          currency={card.currency || 'USD'}
+          brand={isVisa ? 'VISA' : 'VERVE'}
+          balanceText={formattedBal}
+          isFrozen={card.status === 'frozen'}
+          showDetails={showFullDetails}
+          themeId={cardThemeId}
+          onPress={() => {
+            if (isInteractive) setShowFullDetails(prev => !prev);
+          }}
         />
-
-        {/* Currency Flag Pill */}
-        <View style={s.liveCardCurrencyPill}>
-          <Text style={s.liveCardCurrencyTxt}>
-            {card.currency === 'USD' ? '🇺🇸 USD' : '🇳🇬 NGN'}
-          </Text>
-        </View>
-
-        {/* Live Card Number */}
-        <View style={s.liveCardNumberBox}>
-          <Text style={s.liveCardNumberTxt}>
-            {showFullDetails
-              ? (card.card_number_full || card.card_number_masked)
-              : card.card_number_masked}
-          </Text>
-        </View>
-
-        {/* Live Expiry Date */}
-        <View style={s.liveCardExpiryBox}>
-          <Text style={s.liveCardExpiryTxt}>
-            {card.expiry_month}/{card.expiry_year}
-          </Text>
-        </View>
-
-        {/* Live Cardholder Name */}
-        <View style={s.liveCardHolderBox}>
-          <Text style={s.liveCardHolderTxt} numberOfLines={1}>
-            {(card.card_holder_name || userName).toUpperCase()}
-          </Text>
-        </View>
-
-        {/* Frosted Freeze Overlay */}
-        {card.status === 'frozen' && (
-          <View style={s.liveCardFrozenOverlay}>
-            <Ionicons name="snow" size={28} color="#93C5FD" />
-            <Text style={s.liveCardFrozenTxt}>CARD FROZEN • PAYMENTS PAUSED</Text>
-          </View>
+        {isInteractive && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 8, paddingTop: 12, paddingHorizontal: 2 }}
+          >
+            {CARD_THEMES.map(th => {
+              const active = cardThemeId === th.id;
+              return (
+                <TouchableOpacity
+                  key={th.id}
+                  onPress={() => setCardThemeId(th.id)}
+                  activeOpacity={0.8}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    paddingHorizontal: 11,
+                    paddingVertical: 6,
+                    borderRadius: 16,
+                    backgroundColor: active ? '#0F172A' : '#FFFFFF',
+                    borderWidth: 1,
+                    borderColor: active ? '#0F172A' : '#E2E8F0',
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 12,
+                      height: 12,
+                      borderRadius: 6,
+                      backgroundColor: th.colors[0],
+                      borderWidth: th.id === 'clean' ? 1 : 0,
+                      borderColor: '#CBD5E1',
+                    }}
+                  />
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#FFFFFF' : '#334155' }}>
+                    {th.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
         )}
       </View>
     );
