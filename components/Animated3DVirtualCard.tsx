@@ -7,9 +7,12 @@ import {
     Animated,
     Easing,
     Dimensions,
+    Image,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+
+const BRAND_LOGO = require('../assets/images/logo.png');
 
 const { width: W } = Dimensions.get('window');
 
@@ -202,11 +205,11 @@ export default function Animated3DVirtualCard({
                         ]}
                     />
 
-                    {/* Top Row: Brand + Virtual Pill */}
+                    {/* Top Row: Abu Mafhal Logo + Virtual Pill */}
                     <View style={styles.topRow}>
                         <View style={styles.brandRow}>
-                            <View style={[styles.brandBadge, { backgroundColor: theme.accentColor }]}>
-                                <Ionicons name="card" size={14} color={theme.textColor} />
+                            <View style={styles.logoFrame}>
+                                <Image source={BRAND_LOGO} style={styles.logoImg} resizeMode="cover" />
                             </View>
                             <Text style={[styles.brandTitle, { color: theme.textColor }]}>
                                 ABU MAFHAL
@@ -220,14 +223,23 @@ export default function Animated3DVirtualCard({
                         </View>
                     </View>
 
-                    {/* Balance */}
-                    <View style={styles.balanceRow}>
-                        <Text style={[styles.balanceLabel, { color: theme.subTextColor }]}>
-                            Available Balance
-                        </Text>
-                        <Text style={[styles.balanceValue, { color: theme.textColor }]}>
-                            {balanceText}
-                        </Text>
+                    {/* Realistic Metallic EMV Chip + Contactless NFC */}
+                    <View style={styles.chipRow}>
+                        <LinearGradient
+                            colors={['#FDE68A', '#D97706', '#FCD34D']}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={styles.emvChip}
+                        >
+                            <View style={styles.emvLineH} />
+                            <View style={styles.emvLineV} />
+                        </LinearGradient>
+                        <Ionicons
+                            name="wifi"
+                            size={18}
+                            color={theme.subTextColor}
+                            style={{ transform: [{ rotate: '90deg' }], marginLeft: 8 }}
+                        />
                     </View>
 
                     {/* Card Number */}
@@ -235,7 +247,7 @@ export default function Animated3DVirtualCard({
                         {cardNumber}
                     </Text>
 
-                    {/* Bottom Row: Holder, Expiry, CVV, Network */}
+                    {/* Bottom Row: Holder, Expiry, CVV, Authentic Visa / Mastercard Logo */}
                     <View style={styles.bottomRow}>
                         <View style={{ flex: 1 }}>
                             <Text style={[styles.metaLabel, { color: theme.subTextColor }]}>CARD HOLDER</Text>
@@ -244,21 +256,31 @@ export default function Animated3DVirtualCard({
                             </Text>
                         </View>
 
-                        <View style={{ marginRight: 16 }}>
+                        <View style={{ marginRight: 14 }}>
                             <Text style={[styles.metaLabel, { color: theme.subTextColor }]}>EXPIRES</Text>
                             <Text style={[styles.metaValue, { color: theme.textColor }]}>{expiry}</Text>
                         </View>
 
-                        <View style={{ marginRight: 14 }}>
+                        <View style={{ marginRight: 12 }}>
                             <Text style={[styles.metaLabel, { color: theme.subTextColor }]}>CVV</Text>
                             <Text style={[styles.metaValue, { color: theme.textColor }]}>{cvv}</Text>
                         </View>
 
-                        <View style={styles.networkBadge}>
-                            <Text style={[styles.networkText, { color: theme.textColor }]}>
-                                {brand || 'VISA'}
-                            </Text>
-                        </View>
+                        {String(brand || '').toUpperCase().includes('MASTER') ? (
+                            <View style={styles.mcWrap}>
+                                <View style={styles.mcCircles}>
+                                    <View style={[styles.mcCircle, { backgroundColor: '#EB001B' }]} />
+                                    <View style={[styles.mcCircle, { backgroundColor: '#F79E1B', marginLeft: -10, opacity: 0.92 }]} />
+                                </View>
+                                <Text style={[styles.mcLabel, { color: theme.textColor }]}>mastercard</Text>
+                            </View>
+                        ) : (
+                            <View style={styles.visaWrap}>
+                                <Text style={[styles.visaText, { color: theme.id === 'clean' || theme.id === 'gold' ? '#1A1F71' : '#FFFFFF' }]}>
+                                    VISA
+                                </Text>
+                            </View>
+                        )}
                     </View>
                 </LinearGradient>
             </Animated.View>
@@ -326,12 +348,71 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: 8,
     },
-    brandBadge: {
-        width: 28,
-        height: 28,
+    logoFrame: {
+        width: 30,
+        height: 30,
         borderRadius: 9,
+        backgroundColor: '#FFFFFF',
+        overflow: 'hidden',
         justifyContent: 'center',
         alignItems: 'center',
+    },
+    logoImg: {
+        width: 30,
+        height: 30,
+    },
+    chipRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: 2,
+    },
+    emvChip: {
+        width: 40,
+        height: 28,
+        borderRadius: 6,
+        justifyContent: 'center',
+        alignItems: 'center',
+        overflow: 'hidden',
+    },
+    emvLineH: {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        height: 1,
+        backgroundColor: 'rgba(120, 53, 15, 0.35)',
+    },
+    emvLineV: {
+        position: 'absolute',
+        top: 0,
+        bottom: 0,
+        width: 1,
+        backgroundColor: 'rgba(120, 53, 15, 0.35)',
+    },
+    mcWrap: {
+        alignItems: 'center',
+    },
+    mcCircles: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    mcCircle: {
+        width: 22,
+        height: 22,
+        borderRadius: 11,
+    },
+    mcLabel: {
+        fontSize: 8.5,
+        fontWeight: '700',
+        marginTop: 1,
+    },
+    visaWrap: {
+        paddingHorizontal: 4,
+    },
+    visaText: {
+        fontSize: 20,
+        fontWeight: '900',
+        fontStyle: 'italic',
+        letterSpacing: 1,
     },
     brandTitle: {
         fontSize: 15,
