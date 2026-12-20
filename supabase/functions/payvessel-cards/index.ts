@@ -317,7 +317,26 @@ serve(async (req) => {
                 }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
             }
 
-            const dob = kyc_data.dob || profile.dob || '1995-05-15';
+            const rawDob = String(kyc_data.dob || profile.dob || '').trim();
+            const normalizeDob = (val: string): string => {
+                if (!val) return '1995-05-15';
+                if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+                const isoMatch = val.match(/^(\d{4}-\d{2}-\d{2})T/);
+                if (isoMatch) return isoMatch[1];
+                const dmyMatch = val.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+                if (dmyMatch) {
+                    const p1 = dmyMatch[1].padStart(2, '0');
+                    const p2 = dmyMatch[2].padStart(2, '0');
+                    const yr = dmyMatch[3];
+                    return Number(p1) > 12 ? `${yr}-${p2}-${p1}` : `${yr}-${p2}-${p1}`;
+                }
+                const parsed = new Date(val);
+                if (!isNaN(parsed.getTime())) {
+                    return parsed.toISOString().slice(0, 10);
+                }
+                return '1995-05-15';
+            };
+            const dob = normalizeDob(rawDob);
             const state = kyc_data.state || profile.state || 'Kano';
             const lga = kyc_data.lga || profile.lga || 'Nassarawa';
             const street = kyc_data.street || profile.address || 'Plot 40 Commercial District';
