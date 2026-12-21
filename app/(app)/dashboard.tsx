@@ -704,8 +704,10 @@ export default function Dashboard() {
           }}>
             <View style={s.brandRow}>
               <View style={[s.logoWrapper, {
+                width: 46,
+                height: 46,
                 backgroundColor: '#FFFFFF',
-                borderRadius: 12,
+                borderRadius: 13,
                 borderWidth: 1,
                 borderColor: '#E2E8F0',
                 shadowColor: '#0D1B3E',
@@ -713,16 +715,17 @@ export default function Dashboard() {
                 shadowOpacity: 0.14,
                 shadowRadius: 8,
                 elevation: 5,
+                overflow: 'hidden',
               }]}>
                 <Image
-                  source={logoUrl ? { uri: logoUrl } : (settings?.app_logo ? { uri: typeof settings.app_logo === 'string' ? settings.app_logo : settings.app_logo.url } : require('../../assets/images/logo.png'))}
-                  style={s.headerLogo as any}
+                  source={require('../../assets/images/logo.png')}
+                  style={{ width: 42, height: 42 }}
                   resizeMode="contain"
                 />
               </View>
               <Image
                 source={require('../../assets/images/abumafhal_sub_3d.png')}
-                style={{ width: 150, height: 42 }}
+                style={{ width: 175, height: 48 }}
                 resizeMode="contain"
               />
             </View>
