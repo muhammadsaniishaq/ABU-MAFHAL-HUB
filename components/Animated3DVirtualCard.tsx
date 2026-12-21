@@ -16,7 +16,7 @@ const BRAND_LOGO = require('../assets/images/logo.png');
 
 const { width: W } = Dimensions.get('window');
 
-export type CardThemeId = 'emerald' | 'purple' | 'gold' | 'sky' | 'clean';
+export type CardThemeId = 'emerald' | 'purple' | 'gold' | 'sky' | 'clean' | 'ramadan' | 'newyear';
 
 export interface CardTheme {
     id: CardThemeId;
@@ -67,6 +67,22 @@ export const CARD_THEMES: CardTheme[] = [
         textColor: '#0F172A',
         subTextColor: '#475569',
         accentColor: 'rgba(16, 185, 129, 0.10)',
+    },
+    {
+        id: 'ramadan',
+        name: '🌙 Eid & Ramadan',
+        colors: ['#0F766E', '#065F46'],
+        textColor: '#FEF3C7',
+        subTextColor: 'rgba(254, 243, 199, 0.85)',
+        accentColor: 'rgba(253, 224, 71, 0.20)',
+    },
+    {
+        id: 'newyear',
+        name: '🎆 New Year',
+        colors: ['#4338CA', '#7C3AED'],
+        textColor: '#FFFFFF',
+        subTextColor: 'rgba(255, 255, 255, 0.85)',
+        accentColor: 'rgba(253, 224, 71, 0.24)',
     },
 ];
 
@@ -176,6 +192,20 @@ export default function Animated3DVirtualCard({
                     <View style={[styles.geoRingOuter, { borderColor: theme.accentColor }]} />
                     <View style={[styles.geoRingInner, { borderColor: theme.accentColor }]} />
                     <View style={[styles.geoSquircle, { backgroundColor: theme.accentColor }]} />
+
+                    {/* Seasonal / Festive Decorations */}
+                    {theme.id === 'ramadan' && (
+                        <View pointerEvents="none" style={styles.festiveBadgeWrap}>
+                            <Ionicons name="moon" size={26} color="#FDE047" style={{ opacity: 0.85 }} />
+                            <Ionicons name="sparkles" size={16} color="#FDE68A" style={{ marginLeft: 4, marginTop: -8 }} />
+                        </View>
+                    )}
+                    {theme.id === 'newyear' && (
+                        <View pointerEvents="none" style={styles.festiveBadgeWrap}>
+                            <Ionicons name="sparkles" size={26} color="#FDE047" style={{ opacity: 0.9 }} />
+                            <Ionicons name="star" size={14} color="#FCD34D" style={{ marginLeft: 4, marginTop: -8 }} />
+                        </View>
+                    )}
 
                     {/* Animated Shimmer Gloss */}
                     <Animated.View
@@ -394,6 +424,13 @@ const styles = StyleSheet.create({
         fontWeight: '900',
         fontStyle: 'italic',
         letterSpacing: 1,
+    },
+    festiveBadgeWrap: {
+        position: 'absolute',
+        right: 22,
+        top: 56,
+        flexDirection: 'row',
+        alignItems: 'center',
     },
     brandTitle: {
         fontSize: 15,
