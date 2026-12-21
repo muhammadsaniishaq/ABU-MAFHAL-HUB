@@ -112,7 +112,7 @@ export default function Animated3DVirtualCard({
         }).start();
     }, [showDetails, flipAnim]);
 
-    // Continuous subtle 3D gloss shimmer & gentle float
+    // Subtle 3D gloss shimmer (no heavy infinite float loop)
     useEffect(() => {
         const shimmerLoop = Animated.loop(
             Animated.sequence([
@@ -122,7 +122,7 @@ export default function Animated3DVirtualCard({
                     easing: Easing.inOut(Easing.ease),
                     useNativeDriver: true,
                 }),
-                Animated.delay(1800),
+                Animated.delay(2500),
                 Animated.timing(shimmerAnim, {
                     toValue: -1,
                     duration: 0,
@@ -130,29 +130,11 @@ export default function Animated3DVirtualCard({
                 }),
             ])
         );
-        const floatLoop = Animated.loop(
-            Animated.sequence([
-                Animated.timing(floatAnim, {
-                    toValue: -4,
-                    duration: 2200,
-                    easing: Easing.inOut(Easing.ease),
-                    useNativeDriver: true,
-                }),
-                Animated.timing(floatAnim, {
-                    toValue: 0,
-                    duration: 2200,
-                    easing: Easing.inOut(Easing.ease),
-                    useNativeDriver: true,
-                }),
-            ])
-        );
         shimmerLoop.start();
-        floatLoop.start();
         return () => {
             shimmerLoop.stop();
-            floatLoop.stop();
         };
-    }, [shimmerAnim, floatAnim]);
+    }, [shimmerAnim]);
 
     const tiltY = flipAnim.interpolate({
         inputRange: [0, 0.5, 1],
@@ -175,7 +157,6 @@ export default function Animated3DVirtualCard({
                     {
                         transform: [
                             { perspective: 1000 },
-                            { translateY: floatAnim },
                             { rotateY: tiltY },
                             { rotateX: tiltX },
                         ],
