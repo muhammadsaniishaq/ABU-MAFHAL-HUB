@@ -1002,13 +1002,48 @@ export default function VirtualCardsScreen() {
                   <View style={{ width: 32 }} />
                 </View>
 
-                {/* Real Card Template Preview based on selected currency */}
-                <View style={s.modalHeroCardStack}>
-                  <Image
-                    source={selectedCurrency === 'USD' ? require('../../assets/images/vc_template_visa.png') : require('../../assets/images/vc_template_mastercard.png')}
-                    style={s.cardChoiceStackImg}
-                    resizeMode="contain"
+                {/* Live 3D Animated Card Preview */}
+                <View style={{ marginBottom: 14 }}>
+                  <Animated3DVirtualCard
+                    cardNumber="4532  ••••  ••••  2026"
+                    cardHolder={(cardNameInput || userName || 'ABU MAFHAL USER').toUpperCase()}
+                    expiry="08/31"
+                    cvv="•••"
+                    currency={selectedCurrency}
+                    brand={selectedCurrency === 'USD' ? 'VISA' : 'MASTERCARD'}
+                    balanceText="$0.00"
+                    showDetails={false}
+                    themeId={cardThemeId}
                   />
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 8, paddingTop: 10 }}
+                  >
+                    {CARD_THEMES.map(th => {
+                      const active = cardThemeId === th.id;
+                      return (
+                        <TouchableOpacity
+                          key={th.id}
+                          onPress={() => setCardThemeId(th.id)}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 5,
+                            paddingHorizontal: 10,
+                            paddingVertical: 5,
+                            borderRadius: 14,
+                            backgroundColor: active ? '#0F172A' : '#F1F5F9',
+                          }}
+                        >
+                          <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: th.colors[0] }} />
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#FFFFFF' : '#334155' }}>
+                            {th.name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
                 </View>
 
                 <ScrollView showsVerticalScrollIndicator={false}>
