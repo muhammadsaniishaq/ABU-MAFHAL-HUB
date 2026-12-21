@@ -74,6 +74,19 @@ export default function Dashboard() {
   const [cardUsdBalance, setCardUsdBalance] = useState<number>(0);
   const [cryptoUsdBalance, setCryptoUsdBalance] = useState<number>(0);
   const [copiedAcct, setCopiedAcct] = useState(false);
+  const cardShimmer = useRef(new Animated.Value(-1)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(cardShimmer, { toValue: 1.5, duration: 2600, useNativeDriver: true }),
+        Animated.delay(2200),
+        Animated.timing(cardShimmer, { toValue: -1, duration: 0, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [cardShimmer]);
 
   const [activePartners, setActivePartners] = useState<any[]>([]);
   const [serviceCustoms, setServiceCustoms] = useState<Record<string, any>>(inMemoryServiceCustoms);
@@ -770,8 +783,21 @@ export default function Dashboard() {
             shadowRadius: 18,
             elevation: 10,
           }]}>
-            {/* 3D ATM Glossy Shine & Geometric Rings */}
-            <View pointerEvents="none" style={{ position: 'absolute', left: -30, top: -60, width: 110, height: 260, backgroundColor: 'rgba(255, 255, 255, 0.04)', transform: [{ rotate: '22deg' }] }} />
+            {/* 3D ATM Glossy Animated Shine & Geometric Rings */}
+            <Animated.View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: -60,
+                bottom: -60,
+                width: 70,
+                backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                transform: [
+                  { translateX: cardShimmer.interpolate({ inputRange: [-1, 1.5], outputRange: [-220, 420] }) },
+                  { rotate: '22deg' },
+                ],
+              }}
+            />
             {/* Decorative 3D Geometric Rings */}
             <View pointerEvents="none" style={{ position: 'absolute', right: -30, top: -30, width: 120, height: 120, borderRadius: 60, borderWidth: 12, borderColor: 'rgba(245, 166, 35, 0.08)' }} />
             <View pointerEvents="none" style={{ position: 'absolute', left: -24, bottom: -28, width: 90, height: 90, borderRadius: 45, backgroundColor: 'rgba(255, 255, 255, 0.04)' }} />
