@@ -106,16 +106,18 @@ export default function VirtualCardsScreen() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const config = await payvesselCardService.getConfig();
-      setPvConfig(config);
+      const [config, authRes] = await Promise.all([
+        payvesselCardService.getConfig().catch(() => null),
+        supabase.auth.getUser(),
+      ]);
+      if (config) setPvConfig(config);
 
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = authRes?.data?.user;
       if (user) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('balance, full_name, role')
-          .eq('id', user.id)
-          .maybeSingle();
+        const [{ data: profile }, userCards] = await Promise.all([
+          supabase.from('profiles').select('balance, full_name, role').eq('id', user.id).maybeSingle(),
+          payvesselCardService.getUserCards(user.id).catch(() => []),
+        ]);
 
         if (profile) {
           setWalletBalance(Number(profile.balance) || 0);
@@ -126,16 +128,16 @@ export default function VirtualCardsScreen() {
 
           if (profile.role === 'admin' || profile.role === 'manager') {
             setIsAdminUser(true);
-            try {
-              const bRes = await payvesselCardService.getBusinessBalance();
-              if (bRes?.status && bRes?.data) {
-                setBizBalance(bRes.data);
-              }
-            } catch (_) {}
+            // Non-blocking background fetch so page opens immediately
+            payvesselCardService
+              .getBusinessBalance()
+              .then(bRes => {
+                if (bRes?.status && bRes?.data) setBizBalance(bRes.data);
+              })
+              .catch(() => {});
           }
         }
 
-        const userCards = await payvesselCardService.getUserCards(user.id);
         setCards(userCards);
 
         if (userCards.length > 0) {
