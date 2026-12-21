@@ -702,7 +702,7 @@ export default function Dashboard() {
             borderBottomWidth: 1,
             borderBottomColor: '#E2E8F0',
           }}>
-            <View style={s.brandRow}>
+            <View style={[s.brandRow, { gap: 4 }]}>
               <View style={[s.logoWrapper, {
                 width: 46,
                 height: 46,
@@ -725,7 +725,7 @@ export default function Dashboard() {
               </View>
               <Image
                 source={require('../../assets/images/abumafhal_sub_3d.png')}
-                style={{ width: 175, height: 48 }}
+                style={{ width: 145, height: 42, marginLeft: -2 }}
                 resizeMode="contain"
               />
             </View>
