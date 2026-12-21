@@ -678,7 +678,7 @@ export default function Dashboard() {
 
   return (
     <View style={s.container}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
 
       {/* ── Festive Confetti Engine & Floating Particles ── */}
       <CelebrationConfetti settings={celebrationSettings} />
@@ -689,65 +689,67 @@ export default function Dashboard() {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={T.gold} />}
       >
-        {/* ─── PREMIUM HEADER ─── */}
+        {/* ── Separate Clean Light Top Header (Outside ATM Card) ── */}
+        {!isWebDesktop && (
+          <View style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: '#FFFFFF',
+            paddingTop: Math.max(insets.top + 8, 22),
+            paddingBottom: 12,
+            paddingHorizontal: 18,
+            borderBottomWidth: 1,
+            borderBottomColor: '#E2E8F0',
+          }}>
+            <View style={s.brandRow}>
+              <View style={[s.logoWrapper, { backgroundColor: '#F1F5F9' }]}>
+                <Image
+                  source={logoUrl ? { uri: logoUrl } : (settings?.app_logo ? { uri: typeof settings.app_logo === 'string' ? settings.app_logo : settings.app_logo.url } : require('../../assets/images/logo.png'))}
+                  style={s.headerLogo as any}
+                  resizeMode="contain"
+                />
+              </View>
+              <View>
+                <Text style={[s.brandTxt, { color: '#0D1B3E' }]}>ABU MAFHAL</Text>
+                <Text style={[s.brandSub, { color: '#D97706' }]}>SUB</Text>
+              </View>
+            </View>
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              {['admin', 'super_admin'].includes(userData?.role || '') && (
+                <TouchableOpacity onPress={() => router.push('/manage')} style={s.adminConsoleBtn} activeOpacity={0.8}>
+                  <LinearGradient colors={['#f5a623', '#d4890e']} style={s.adminConsoleBtnGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+                    <Ionicons name="shield-checkmark" size={10} color="#0d1b3e" style={{ marginRight: 3 }} />
+                    <Text style={s.adminConsoleBtnTxt}>Admin</Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity onPress={() => router.push('/(app)/voice-call' as any)} style={[s.bellBtn, { backgroundColor: '#F1F5F9' }]} activeOpacity={0.8}>
+                <Ionicons name="call-outline" size={19} color="#0D1B3E" />
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => router.push('/notifications')} style={[s.bellBtn, { backgroundColor: '#F1F5F9' }]} activeOpacity={0.8}>
+                <Ionicons name="notifications-outline" size={20} color="#0D1B3E" />
+                {unreadCount > 0 && (
+                  <View style={s.bellBadge}>
+                    <Text style={s.bellBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {/* ─── SEPARATE 3D ATM CARD HERO ─── */}
         <LinearGradient
           colors={['#06112b', '#0d1f4a', '#112660']}
-          style={[s.headerContainer, { paddingTop: isWebDesktop ? 24 : insets.top + 12 }]}
+          style={[s.headerContainer, { paddingTop: 18, marginHorizontal: 14, marginTop: 12, borderRadius: 24, overflow: 'hidden' }]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
         >
           {/* Decorative circles */}
           <View style={s.decorCircle1} />
           <View style={s.decorCircle2} />
-
-          {/* ── Top bar: Logo + Brand + Admin + Bell (Mobile only - Desktop has WebDesktopHeader) ── */}
-          {!isWebDesktop && (
-            <View style={[s.headerTop, {
-              backgroundColor: 'rgba(255,255,255,0.08)',
-              borderRadius: 18,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              borderWidth: 1,
-              borderColor: 'rgba(255,255,255,0.14)',
-              marginBottom: 14,
-            }]}>
-              <View style={s.brandRow}>
-                <View style={s.logoWrapper}>
-                  <Image
-                    source={logoUrl ? { uri: logoUrl } : (settings?.app_logo ? { uri: typeof settings.app_logo === 'string' ? settings.app_logo : settings.app_logo.url } : require('../../assets/images/logo.png'))}
-                    style={s.headerLogo as any}
-                    resizeMode="contain"
-                  />
-                </View>
-                <View>
-                  <Text style={s.brandTxt}>ABU MAFHAL</Text>
-                  <Text style={s.brandSub}>SUB</Text>
-                </View>
-              </View>
-
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                {['admin', 'super_admin'].includes(userData?.role || '') && (
-                  <TouchableOpacity onPress={() => router.push('/manage')} style={s.adminConsoleBtn} activeOpacity={0.8}>
-                    <LinearGradient colors={['#f5a623', '#d4890e']} style={s.adminConsoleBtnGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
-                      <Ionicons name="shield-checkmark" size={10} color="#0d1b3e" style={{ marginRight: 3 }} />
-                      <Text style={s.adminConsoleBtnTxt}>Admin</Text>
-                    </LinearGradient>
-                  </TouchableOpacity>
-                )}
-                <TouchableOpacity onPress={() => router.push('/(app)/voice-call' as any)} style={s.bellBtn} activeOpacity={0.8}>
-                  <Ionicons name="call-outline" size={19} color={T.white} />
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => router.push('/notifications')} style={s.bellBtn} activeOpacity={0.8}>
-                  <Ionicons name="notifications-outline" size={20} color={T.white} />
-                  {unreadCount > 0 && (
-                    <View style={s.bellBadge}>
-                      <Text style={s.bellBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
-                    </View>
-                  )}
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
 
           {/* ── Welcome Row ── */}
           <View style={s.welcomeRow}>
