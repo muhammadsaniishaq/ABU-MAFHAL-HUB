@@ -428,19 +428,6 @@ export default function UserProfileScreen() {
                             <Text style={{ fontSize: 10, fontWeight: '700', color: '#E2E8F0', letterSpacing: 0.6, marginTop: -2 }}>
                                 Profile Hub
                             </Text>
-                        </View> 
-                                justifyContent: 'center' 
-                            }}
-                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                        >
-                            <Ionicons name="arrow-back" size={16} color={L.gold} />
-                        </TouchableOpacity>
-
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                            <MaterialCommunityIcons name="shield-crown" size={15} color={L.gold} />
-                            <Text style={{ fontSize: 12, fontWeight: '800', color: L.gold, letterSpacing: 0.8, textTransform: 'uppercase' }}>
-                                Profile Hub
-                            </Text>
                         </View>
 
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
