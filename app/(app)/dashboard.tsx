@@ -750,7 +750,10 @@ export default function Dashboard() {
           </View>
 
           {/* ── Floating Balance Card ── */}
-          <View style={s.balanceCard}>
+          <View style={[s.balanceCard, { borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.28)', overflow: 'hidden' }]}>
+            {/* Decorative 3D Geometric Rings */}
+            <View pointerEvents="none" style={{ position: 'absolute', right: -30, top: -30, width: 120, height: 120, borderRadius: 60, borderWidth: 12, borderColor: 'rgba(245, 166, 35, 0.08)' }} />
+            <View pointerEvents="none" style={{ position: 'absolute', left: -24, bottom: -28, width: 90, height: 90, borderRadius: 45, backgroundColor: 'rgba(255, 255, 255, 0.04)' }} />
             <View style={s.watermarkWrapper}>
               <Image
                 source={(settings?.app_logo ? { uri: typeof settings.app_logo === 'string' ? settings.app_logo : settings.app_logo.url } : require('../../assets/images/logo.png'))}
