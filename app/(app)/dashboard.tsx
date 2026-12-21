@@ -757,8 +757,21 @@ export default function Dashboard() {
             </View>
           </View>
 
-          {/* ── Floating Balance Card ── */}
-          <View style={[s.balanceCard, { borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.28)', overflow: 'hidden' }]}>
+          {/* ── Floating 3D ATM Balance Card ── */}
+          <View style={[s.balanceCard, {
+            borderRadius: 22,
+            borderWidth: 1.5,
+            borderColor: 'rgba(245, 166, 35, 0.45)',
+            marginTop: 14,
+            overflow: 'hidden',
+            shadowColor: '#F5A623',
+            shadowOffset: { width: 0, height: 10 },
+            shadowOpacity: 0.25,
+            shadowRadius: 18,
+            elevation: 10,
+          }]}>
+            {/* 3D ATM Glossy Shine & Geometric Rings */}
+            <View pointerEvents="none" style={{ position: 'absolute', left: -30, top: -60, width: 110, height: 260, backgroundColor: 'rgba(255, 255, 255, 0.04)', transform: [{ rotate: '22deg' }] }} />
             {/* Decorative 3D Geometric Rings */}
             <View pointerEvents="none" style={{ position: 'absolute', right: -30, top: -30, width: 120, height: 120, borderRadius: 60, borderWidth: 12, borderColor: 'rgba(245, 166, 35, 0.08)' }} />
             <View pointerEvents="none" style={{ position: 'absolute', left: -24, bottom: -28, width: 90, height: 90, borderRadius: 45, backgroundColor: 'rgba(255, 255, 255, 0.04)' }} />
