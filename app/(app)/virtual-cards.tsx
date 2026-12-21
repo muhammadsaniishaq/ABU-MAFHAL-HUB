@@ -43,7 +43,7 @@ export default function VirtualCardsScreen() {
   const router = useRouter();
 
   // Core Data States
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [cards, setCards] = useState<VirtualCard[]>([]);
   const [selectedCard, setSelectedCard] = useState<VirtualCard | null>(null);
@@ -547,7 +547,7 @@ export default function VirtualCardsScreen() {
         {loading ? (
           <View style={s.loaderBox}>
             <ActivityIndicator size="large" color="#D97706" />
-            <Text style={s.loaderTxt}>Connecting to Payvessel Card Services...</Text>
+            <Text style={s.loaderTxt}>Loading Virtual Cards...</Text>
           </View>
         ) : selectedCard ? (
           <>
