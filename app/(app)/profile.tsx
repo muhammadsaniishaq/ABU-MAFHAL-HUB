@@ -712,7 +712,7 @@ export default function UserProfileScreen() {
                                 </TouchableOpacity>
                             )}
                         </View>
-                    </View>
+                    </LinearGradient>
 
                     {/* PANEL B: 4 BALANCED QUICK TOUCH ACTION CHIPS */}
                     <View style={{ flexDirection: 'row', gap: 7 }}>
