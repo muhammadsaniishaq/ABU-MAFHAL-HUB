@@ -1,6 +1,6 @@
 import { 
     View, Text, TouchableOpacity, ScrollView, Image, Alert, 
-    ActivityIndicator, Platform, RefreshControl 
+    ActivityIndicator, Platform, RefreshControl, Animated 
 } from 'react-native';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import { Stack, useRouter } from 'expo-router';
@@ -80,6 +80,19 @@ export default function UserProfileScreen() {
     const [refreshing, setRefreshing] = useState(false);
     const [uploading, setUploading] = useState(false);
     const [toastMsg, setToastMsg] = useState<string | null>(null);
+    const heroShimmer = React.useRef(new Animated.Value(-1)).current;
+
+    useEffect(() => {
+        const loop = Animated.loop(
+            Animated.sequence([
+                Animated.timing(heroShimmer, { toValue: 1.5, duration: 2800, useNativeDriver: true }),
+                Animated.delay(2200),
+                Animated.timing(heroShimmer, { toValue: -1, duration: 0, useNativeDriver: true }),
+            ])
+        );
+        loop.start();
+        return () => loop.stop();
+    }, [heroShimmer]);
     const [showBalance, setShowBalance] = useState<boolean>(true);
 
     useEffect(() => {
@@ -367,9 +380,27 @@ export default function UserProfileScreen() {
                         shadowOpacity: 0.2,
                         shadowRadius: 10,
                         elevation: 8,
-                        zIndex: 10
+                        zIndex: 10,
+                        overflow: 'hidden',
                     }}
                 >
+                    {/* 3D Animated Shimmer & Geometric Decorations */}
+                    <View pointerEvents="none" style={{ position: 'absolute', right: -30, top: -30, width: 130, height: 130, borderRadius: 65, borderWidth: 12, borderColor: 'rgba(245, 166, 35, 0.10)' }} />
+                    <View pointerEvents="none" style={{ position: 'absolute', left: -24, bottom: -28, width: 90, height: 90, borderRadius: 45, backgroundColor: 'rgba(255, 255, 255, 0.04)' }} />
+                    <Animated.View
+                        pointerEvents="none"
+                        style={{
+                            position: 'absolute',
+                            top: -60,
+                            bottom: -60,
+                            width: 70,
+                            backgroundColor: 'rgba(255, 255, 255, 0.07)',
+                            transform: [
+                                { translateX: heroShimmer.interpolate({ inputRange: [-1, 1.5], outputRange: [-220, 420] }) },
+                                { rotate: '22deg' },
+                            ],
+                        }}
+                    />
                     {/* Header Navigation Bar */}
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
                         <TouchableOpacity 
