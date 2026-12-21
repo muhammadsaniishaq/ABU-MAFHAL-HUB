@@ -7,7 +7,7 @@ import { Stack, useRouter } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { supabase, forceSignOut } from '../../services/supabase';
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
@@ -80,7 +80,7 @@ export default function UserProfileScreen() {
     const [refreshing, setRefreshing] = useState(false);
     const [uploading, setUploading] = useState(false);
     const [toastMsg, setToastMsg] = useState<string | null>(null);
-    const heroShimmer = React.useRef(new Animated.Value(-1)).current;
+    const heroShimmer = useRef(new Animated.Value(-1)).current;
 
     useEffect(() => {
         const loop = Animated.loop(
