@@ -342,7 +342,23 @@ serve(async (req) => {
             const street = kyc_data.street || profile.address || 'Plot 40 Commercial District';
             const postalCode = kyc_data.postal_code || '700001';
             const cardBrand = (brand === 'MASTERCARD' || currency === 'NGN') ? 'MASTERCARD' : 'VISA';
-            const kycImage = kyc_data.image || profile.avatar_url || DEFAULT_KYC_IMAGE;
+            const rawImg = String(kyc_data.image || profile.avatar_url || '').trim();
+            let kycImage = DEFAULT_KYC_IMAGE;
+            if (rawImg.startsWith('data:image/')) {
+                kycImage = rawImg;
+            } else if (rawImg.startsWith('http://') || rawImg.startsWith('https://')) {
+                try {
+                    const imgRes = await fetch(rawImg);
+                    if (imgRes.ok) {
+                        const ct = imgRes.headers.get('content-type') || 'image/jpeg';
+                        const mime = ct.startsWith('image/') ? ct.split(';')[0] : 'image/jpeg';
+                        const buf = new Uint8Array(await imgRes.arrayBuffer());
+                        let bin = '';
+                        for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+                        kycImage = `data:${mime};base64,${btoa(bin)}`;
+                    }
+                } catch {}
+            }
 
             // 3. Official PayVessel Virtual Card API Call
             const pvPayload = {
