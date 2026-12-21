@@ -689,7 +689,15 @@ export default function Dashboard() {
 
           {/* ── Top bar: Logo + Brand + Admin + Bell (Mobile only - Desktop has WebDesktopHeader) ── */}
           {!isWebDesktop && (
-            <View style={s.headerTop}>
+            <View style={[s.headerTop, {
+              backgroundColor: 'rgba(255,255,255,0.08)',
+              borderRadius: 18,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              borderWidth: 1,
+              borderColor: 'rgba(255,255,255,0.14)',
+              marginBottom: 14,
+            }]}>
               <View style={s.brandRow}>
                 <View style={s.logoWrapper}>
                   <Image
@@ -727,7 +735,6 @@ export default function Dashboard() {
               </View>
             </View>
           )}
-          <View style={{ height: 1, backgroundColor: 'rgba(255,255,255,0.12)', marginTop: 8, marginBottom: 12 }} />
 
           {/* ── Welcome Row ── */}
           <View style={s.welcomeRow}>
