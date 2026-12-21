@@ -720,18 +720,11 @@ export default function Dashboard() {
                   resizeMode="contain"
                 />
               </View>
-              <View>
-                <Text style={[s.brandTxt, {
-                  color: '#0D1B3E',
-                  fontSize: 16,
-                  fontWeight: '900',
-                  letterSpacing: 0.6,
-                  textShadowColor: 'rgba(13, 27, 62, 0.14)',
-                  textShadowOffset: { width: 0, height: 2 },
-                  textShadowRadius: 3,
-                }]}>ABU MAFHAL</Text>
-                <Text style={[s.brandSub, { color: '#D97706', fontWeight: '800', letterSpacing: 1.5 }]}>SUB</Text>
-              </View>
+              <Image
+                source={require('../../assets/images/abumafhal_sub_3d.png')}
+                style={{ width: 150, height: 42 }}
+                resizeMode="contain"
+              />
             </View>
 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
