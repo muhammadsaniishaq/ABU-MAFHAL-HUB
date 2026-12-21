@@ -597,45 +597,69 @@ export default function UserProfileScreen() {
                         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={L.gold} />
                     }
                 >
-                    {/* PANEL A: FINANCIAL MATRIX & VIRTUAL BANK PASSBOOK */}
-                    <View style={{ 
-                        backgroundColor: L.card, 
-                        borderRadius: 16, 
-                        padding: 12, 
-                        borderWidth: 1.5, 
-                        borderColor: L.goldBorder,
-                        shadowColor: '#070E24',
-                        shadowOffset: { width: 0, height: 2 },
-                        shadowOpacity: 0.08,
-                        shadowRadius: 6,
-                        elevation: 3 
-                    }}>
+                    {/* PANEL A: DARK NAVY GOLD-BORDERED WALLET CARD */}
+                    <LinearGradient
+                        colors={['#0B1636', '#142456']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={{
+                            borderRadius: 18,
+                            padding: 14,
+                            borderWidth: 1.5,
+                            borderColor: '#D4941A',
+                            shadowColor: '#070E24',
+                            shadowOffset: { width: 0, height: 6 },
+                            shadowOpacity: 0.22,
+                            shadowRadius: 10,
+                            elevation: 6,
+                        }}
+                    >
                         {/* Balance & Stats Row */}
-                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 10, borderBottomWidth: 1, borderColor: '#F1F5F9' }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 12, borderBottomWidth: 1, borderColor: 'rgba(255,255,255,0.10)' }}>
                             <View>
                                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                    <Text style={{ color: L.textMuted, fontSize: 9.5, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                                    <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 10.5, fontWeight: '700' }}>
                                         Wallet Balance
                                     </Text>
                                     <TouchableOpacity onPress={() => setShowBalance(!showBalance)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                                        <Ionicons name={showBalance ? "eye-outline" : "eye-off-outline"} size={13} color={L.textMuted} />
+                                        <Ionicons name={showBalance ? 'eye-outline' : 'eye-off-outline'} size={13} color="rgba(255,255,255,0.75)" />
                                     </TouchableOpacity>
                                 </View>
-                                <Text style={{ color: L.navyHeader, fontSize: 17, fontWeight: '900', marginTop: 2 }}>
+                                <Text style={{ color: '#FFFFFF', fontSize: 21, fontWeight: '900', marginTop: 2 }}>
                                     {showBalance ? `₦${Number(profile?.balance || 0).toLocaleString('en-NG', { minimumFractionDigits: 2 })}` : '₦••••••••'}
                                 </Text>
                             </View>
 
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                <View style={{ backgroundColor: L.emeraldBg, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, borderWidth: 1, borderColor: L.emeraldBorder, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                                    <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: L.emerald }} />
-                                    <Text style={{ color: L.emerald, fontSize: 10, fontWeight: '900' }}>Active</Text>
+                                <View style={{ backgroundColor: 'rgba(34,197,94,0.18)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(74,222,128,0.4)', flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                                    <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#4ADE80' }} />
+                                    <Text style={{ color: '#4ADE80', fontSize: 10, fontWeight: '800' }}>Active</Text>
                                 </View>
 
-                                <View style={{ backgroundColor: '#F8FAFC', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, borderWidth: 1, borderColor: '#E2E8F0' }}>
-                                    <Text style={{ color: L.navyHeader, fontSize: 10, fontWeight: '900' }}>{txCount} Trx</Text>
+                                <View style={{ backgroundColor: 'rgba(255,255,255,0.10)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' }}>
+                                    <Text style={{ color: '#E2E8F0', fontSize: 10, fontWeight: '800' }}>{txCount} Trx</Text>
                                 </View>
                             </View>
+                        </View>
+
+                        {/* 4 Quick Action Buttons */}
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-around', paddingTop: 12, paddingBottom: 6 }}>
+                            {[
+                                { label: 'Fund Wallet', icon: 'wallet', route: '/(app)/wallet' },
+                                { label: 'Send Money', icon: 'paper-plane', route: '/(app)/transfer' },
+                                { label: 'Withdraw', icon: 'download', route: '/(app)/wallet' },
+                                { label: 'Transactions', icon: 'receipt', route: '/(app)/history' },
+                            ].map(act => (
+                                <TouchableOpacity
+                                    key={act.label}
+                                    onPress={() => router.push(act.route as any)}
+                                    style={{ alignItems: 'center', gap: 5 }}
+                                    activeOpacity={0.8}
+                                >
+                                    <Ionicons name={act.icon as any} size={20} color="#F5A623" />
+                                    <Text style={{ color: '#F8FAFC', fontSize: 10, fontWeight: '700' }}>{act.label}</Text>
+                                </TouchableOpacity>
+                            ))}
                         </View>
 
                         {/* Dedicated Virtual Bank Deposit Account Section */}
@@ -876,69 +900,93 @@ export default function UserProfileScreen() {
                         </TouchableOpacity>
                     </View>
 
-                    {/* PANEL D: REFERRAL REWARDS GOLD STRIP */}
-                    <View style={{ 
-                        backgroundColor: L.goldBg, 
-                        borderRadius: 12, 
-                        paddingVertical: 7, 
-                        paddingHorizontal: 10, 
-                        borderWidth: 1, 
-                        borderColor: L.goldBorder, 
-                        elevation: 1 
-                    }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                <Ionicons name="gift" size={14} color={L.goldAmber} />
-                                <Text style={{ color: L.goldAmber, fontSize: 10, fontWeight: '900' }}>
-                                    Referral Rewards <Text style={{ color: L.navyHeader }}>(Earn ₦500 Cash)</Text>
-                                </Text>
-                            </View>
-
-                            <TouchableOpacity 
-                                onPress={() => copyToClipboard(refLink, 'Referral Link')}
-                                style={{ 
-                                    backgroundColor: L.navyHeader, 
-                                    paddingHorizontal: 8, 
-                                    paddingVertical: 3, 
-                                    borderRadius: 5,
-                                    borderWidth: 1,
-                                    borderColor: L.gold,
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    gap: 3
-                                }}
-                            >
-                                <Ionicons name="copy-outline" size={10} color={L.gold} />
-                                <Text style={{ color: L.gold, fontSize: 8.5, fontWeight: '900' }}>COPY</Text>
-                            </TouchableOpacity>
-                        </View>
-                        
-                        <Text style={{ color: L.textSecondary, fontSize: 8.5, fontWeight: '600', marginTop: 2 }} numberOfLines={1}>
-                            {refLink}
-                        </Text>
-                    </View>
-
-                    {/* PANEL E: EXECUTIVE LOG OUT BUTTON (Landing with precision right above floating bottom bar) */}
-                    <TouchableOpacity 
-                        onPress={handleLogout}
-                        style={{ 
-                            backgroundColor: L.roseBg, 
-                            borderRadius: 12, 
-                            paddingVertical: 10, 
-                            alignItems: 'center', 
-                            justifyContent: 'center', 
-                            flexDirection: 'row', 
-                            gap: 6, 
-                            borderWidth: 1.2, 
-                            borderColor: L.roseBorder,
-                            marginTop: 2 
+                    {/* PANEL D: DARK NAVY & GOLD REFERRAL REWARDS BANNER */}
+                    <LinearGradient
+                        colors={['#0B1636', '#142456']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={{
+                            borderRadius: 16,
+                            paddingVertical: 12,
+                            paddingHorizontal: 14,
+                            borderWidth: 1,
+                            borderColor: '#D4941A',
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
                         }}
                     >
-                        <Ionicons name="log-out-outline" size={15} color={L.rose} />
-                        <Text style={{ color: L.rose, fontWeight: '900', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                            Log Out Account
-                        </Text>
-                    </TouchableOpacity>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                            <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: 'rgba(245,166,35,0.18)', justifyContent: 'center', alignItems: 'center' }}>
+                                <Ionicons name="gift" size={20} color="#F5A623" />
+                            </View>
+                            <View>
+                                <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>Referral Rewards</Text>
+                                <Text style={{ color: '#F5A623', fontSize: 13.5, fontWeight: '900' }}>Earn ₦500 Cash</Text>
+                            </View>
+                        </View>
+
+                        <TouchableOpacity
+                            onPress={() => copyToClipboard(refLink, 'Referral Link')}
+                            style={{
+                                backgroundColor: '#F5A623',
+                                paddingHorizontal: 12,
+                                paddingVertical: 7,
+                                borderRadius: 16,
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 5,
+                            }}
+                        >
+                            <Ionicons name="people" size={13} color="#0B1636" />
+                            <Text style={{ color: '#0B1636', fontSize: 11, fontWeight: '900' }}>Invite Friends ›</Text>
+                        </TouchableOpacity>
+                    </LinearGradient>
+
+                    {/* PANEL E: LOG OUT & SWITCH ACCOUNT PILLS */}
+                    <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+                        <TouchableOpacity
+                            onPress={handleLogout}
+                            style={{
+                                flex: 1,
+                                backgroundColor: '#FFFFFF',
+                                borderRadius: 20,
+                                paddingVertical: 11,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexDirection: 'row',
+                                gap: 6,
+                                borderWidth: 1.2,
+                                borderColor: '#FCA5A5',
+                            }}
+                        >
+                            <Ionicons name="power" size={15} color="#DC2626" />
+                            <Text style={{ color: '#DC2626', fontWeight: '800', fontSize: 11.5 }}>
+                                Log Out Account
+                            </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            onPress={handleLogout}
+                            style={{
+                                flex: 1,
+                                backgroundColor: '#FFFFFF',
+                                borderRadius: 20,
+                                paddingVertical: 11,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexDirection: 'row',
+                                gap: 6,
+                                borderWidth: 1.2,
+                                borderColor: '#CBD5E1',
+                            }}
+                        >
+                            <Ionicons name="sync" size={15} color="#0D1B3E" />
+                            <Text style={{ color: '#0D1B3E', fontWeight: '800', fontSize: 11.5 }}>
+                                Switch Account
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
 
                 </ScrollView>
             </View>
