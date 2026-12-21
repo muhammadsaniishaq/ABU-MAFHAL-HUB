@@ -412,7 +412,23 @@ export default function UserProfileScreen() {
                                 backgroundColor: 'rgba(255,255,255,0.08)', 
                                 borderWidth: 1, 
                                 borderColor: L.goldBorder, 
-                                alignItems: 'center', 
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                            }}
+                        >
+                            <Ionicons name="arrow-back" size={16} color="#FFFFFF" />
+                        </TouchableOpacity>
+
+                        <View style={{ alignItems: 'center' }}>
+                            <Image
+                                source={require('../../assets/images/abumafhal_sub_3d.png')}
+                                style={{ width: 150, height: 36 }}
+                                resizeMode="contain"
+                            />
+                            <Text style={{ fontSize: 10, fontWeight: '700', color: '#E2E8F0', letterSpacing: 0.6, marginTop: -2 }}>
+                                Profile Hub
+                            </Text>
+                        </View> 
                                 justifyContent: 'center' 
                             }}
                             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
