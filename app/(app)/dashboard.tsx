@@ -720,8 +720,8 @@ export default function Dashboard() {
                   />
                 </View>
                 <View>
-                  <Text style={s.brandTxt}>{firstPart.toUpperCase()}</Text>
-                  {rest ? <Text style={s.brandSub}>{rest.toUpperCase()}</Text> : null}
+                  <Text style={s.brandTxt}>ABU MAFHAL</Text>
+                  <Text style={s.brandSub}>SUB</Text>
                 </View>
               </View>
 
