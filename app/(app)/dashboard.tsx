@@ -70,6 +70,10 @@ export default function Dashboard() {
   const [showAllActions, setShowAllActions] = useState(false);
   const [featureFlags, setFeatureFlags] = useState<Record<string, any>>({});
   const [unreadCount, setUnreadCount] = useState(0);
+  const [primaryAccount, setPrimaryAccount] = useState<{ account_number: string; bank_name: string } | null>(null);
+  const [cardUsdBalance, setCardUsdBalance] = useState<number>(0);
+  const [cryptoUsdBalance, setCryptoUsdBalance] = useState<number>(0);
+  const [copiedAcct, setCopiedAcct] = useState(false);
 
   const [activePartners, setActivePartners] = useState<any[]>([]);
   const [serviceCustoms, setServiceCustoms] = useState<Record<string, any>>(inMemoryServiceCustoms);
@@ -386,7 +390,30 @@ export default function Dashboard() {
         setUserData(data); saveCache({ userData: data }); setDbError(false);
         setTimeout(async () => {
           try {
-            const { data: vaList } = await supabase.from('virtual_accounts').select('id').eq('user_id', user.id);
+            const { data: vaList } = await supabase.from('virtual_accounts').select('id, account_number, bank_name').eq('user_id', user.id);
+            if (vaList && vaList.length > 0 && vaList[0].account_number) {
+              setPrimaryAccount({
+                account_number: vaList[0].account_number,
+                bank_name: vaList[0].bank_name || 'Bank',
+              });
+            }
+            Promise.all([
+              supabase.from('user_virtual_cards').select('balance, status').eq('user_id', user.id),
+              supabase.from('crypto_wallets').select('balance').eq('user_id', user.id),
+            ])
+              .then(([vcRes, crRes]) => {
+                if (vcRes.data) {
+                  const totalCard = vcRes.data
+                    .filter((c: any) => c.status !== 'terminated')
+                    .reduce((acc: number, c: any) => acc + (Number(c.balance) || 0), 0);
+                  setCardUsdBalance(totalCard);
+                }
+                if (crRes.data) {
+                  const totalCrypto = crRes.data.reduce((acc: number, c: any) => acc + (Number(c.balance) || 0), 0);
+                  setCryptoUsdBalance(totalCrypto);
+                }
+              })
+              .catch(() => {});
             const count = vaList?.length || 0;
             if (count === 0) {
               supabase.functions.invoke('create-virtual-account', { body: { userId: user.id } }).catch(console.error);
@@ -753,6 +780,75 @@ export default function Dashboard() {
                 )}
               </View>
               <Text style={s.availLabel}>Available Balance</Text>
+
+              {/* Account Number + Card & Crypto Balances */}
+              {primaryAccount?.account_number ? (
+                <TouchableOpacity
+                  onPress={async () => {
+                    await Clipboard.setStringAsync(primaryAccount.account_number);
+                    setCopiedAcct(true);
+                    setTimeout(() => setCopiedAcct(false), 1800);
+                  }}
+                  activeOpacity={0.8}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                    marginTop: 6,
+                    backgroundColor: 'rgba(255,255,255,0.10)',
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    borderRadius: 8,
+                    alignSelf: 'flex-start',
+                  }}
+                >
+                  <Ionicons name="business-outline" size={11} color="#F5A623" />
+                  <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '700' }}>
+                    {primaryAccount.account_number} • {primaryAccount.bank_name}
+                  </Text>
+                  <Ionicons name={copiedAcct ? 'checkmark' : 'copy-outline'} size={11} color={copiedAcct ? '#4ADE80' : '#CBD5E1'} />
+                </TouchableOpacity>
+              ) : null}
+
+              <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
+                <TouchableOpacity
+                  onPress={() => router.push('/(app)/virtual-cards' as any)}
+                  activeOpacity={0.8}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+                    paddingHorizontal: 7,
+                    paddingVertical: 3,
+                    borderRadius: 7,
+                  }}
+                >
+                  <Ionicons name="card-outline" size={10} color="#34D399" />
+                  <Text style={{ color: '#A7F3D0', fontSize: 10, fontWeight: '800' }}>
+                    Card: {showBalance ? `$${cardUsdBalance.toFixed(2)}` : '••••'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => router.push('/(app)/crypto' as any)}
+                  activeOpacity={0.8}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    backgroundColor: 'rgba(247, 147, 26, 0.18)',
+                    paddingHorizontal: 7,
+                    paddingVertical: 3,
+                    borderRadius: 7,
+                  }}
+                >
+                  <Ionicons name="logo-bitcoin" size={10} color="#FBBF24" />
+                  <Text style={{ color: '#FDE68A', fontSize: 10, fontWeight: '800' }}>
+                    Crypto: {showBalance ? `$${cryptoUsdBalance.toFixed(2)}` : '••••'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             {/* Right: Action buttons */}
