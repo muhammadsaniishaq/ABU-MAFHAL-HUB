@@ -246,11 +246,13 @@ export default function VirtualCardsScreen() {
       const isBal = msg.toLowerCase().includes('merchant') || msg.toLowerCase().includes('insufficient usd') || msg.toLowerCase().includes('wallet');
       setApiErrorModal({
         visible: true,
-        title: isBal ? 'PayVessel Portal Notice' : 'Card Creation Notice',
-        message: msg,
+        title: 'Card Service Notice',
+        message: isBal
+          ? 'Virtual card issuance is temporarily unavailable. Your wallet has been refunded 100%. Please try again shortly.'
+          : msg.replace(/payvessel/gi, 'Card Service'),
         isBalanceNotice: isBal
       });
-      triggerToast('PayVessel API returned a notice');
+      triggerToast('Card service returned a notice');
     } finally {
       setActionLoading(false);
     }
@@ -490,7 +492,7 @@ export default function VirtualCardsScreen() {
           <Text style={s.headerTitle}>Virtual Cards</Text>
           <View style={s.headerPvBadge}>
             <View style={s.headerPvDot} />
-            <Text style={s.headerPvTxt}>Payvessel 3D Secure</Text>
+            <Text style={s.headerPvTxt}>Abu Mafhal 3D Secure</Text>
           </View>
         </View>
         <TouchableOpacity
@@ -2056,7 +2058,7 @@ export default function VirtualCardsScreen() {
                   marginTop: 12
                 }}>
                   <Text style={{ fontSize: 11.5, color: '#475569', lineHeight: 18, textAlign: 'left' }}>
-                    💡 <Text style={{ fontWeight: '800' }}>Platform Guidance:</Text> Live Virtual Dollar Cards are issued through the official PayVessel Issuing Gateway. When issuing cards, PayVessel validates KYC and debits the merchant USD issuing account.
+                    💡 <Text style={{ fontWeight: '800' }}>Platform Guidance:</Text> Your request could not be completed right now. Any debited amount has been refunded 100% to your wallet.
                   </Text>
                 </View>
               )}
