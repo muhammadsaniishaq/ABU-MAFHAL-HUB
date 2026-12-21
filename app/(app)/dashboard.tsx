@@ -727,6 +727,7 @@ export default function Dashboard() {
               </View>
             </View>
           )}
+          <View style={{ height: 1, backgroundColor: 'rgba(255,255,255,0.12)', marginTop: 8, marginBottom: 12 }} />
 
           {/* ── Welcome Row ── */}
           <View style={s.welcomeRow}>
