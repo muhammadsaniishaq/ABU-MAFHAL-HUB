@@ -703,7 +703,17 @@ export default function Dashboard() {
             borderBottomColor: '#E2E8F0',
           }}>
             <View style={s.brandRow}>
-              <View style={[s.logoWrapper, { backgroundColor: '#F1F5F9' }]}>
+              <View style={[s.logoWrapper, {
+                backgroundColor: '#FFFFFF',
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: '#E2E8F0',
+                shadowColor: '#0D1B3E',
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.14,
+                shadowRadius: 8,
+                elevation: 5,
+              }]}>
                 <Image
                   source={logoUrl ? { uri: logoUrl } : (settings?.app_logo ? { uri: typeof settings.app_logo === 'string' ? settings.app_logo : settings.app_logo.url } : require('../../assets/images/logo.png'))}
                   style={s.headerLogo as any}
@@ -711,8 +721,16 @@ export default function Dashboard() {
                 />
               </View>
               <View>
-                <Text style={[s.brandTxt, { color: '#0D1B3E' }]}>ABU MAFHAL</Text>
-                <Text style={[s.brandSub, { color: '#D97706' }]}>SUB</Text>
+                <Text style={[s.brandTxt, {
+                  color: '#0D1B3E',
+                  fontSize: 16,
+                  fontWeight: '900',
+                  letterSpacing: 0.6,
+                  textShadowColor: 'rgba(13, 27, 62, 0.14)',
+                  textShadowOffset: { width: 0, height: 2 },
+                  textShadowRadius: 3,
+                }]}>ABU MAFHAL</Text>
+                <Text style={[s.brandSub, { color: '#D97706', fontWeight: '800', letterSpacing: 1.5 }]}>SUB</Text>
               </View>
             </View>
 
@@ -725,11 +743,29 @@ export default function Dashboard() {
                   </LinearGradient>
                 </TouchableOpacity>
               )}
-              <TouchableOpacity onPress={() => router.push('/(app)/voice-call' as any)} style={[s.bellBtn, { backgroundColor: '#F1F5F9' }]} activeOpacity={0.8}>
-                <Ionicons name="call-outline" size={19} color="#0D1B3E" />
+              <TouchableOpacity onPress={() => router.push('/(app)/voice-call' as any)} style={[s.bellBtn, {
+                backgroundColor: '#FFFFFF',
+                borderWidth: 1,
+                borderColor: '#E2E8F0',
+                shadowColor: '#0D1B3E',
+                shadowOffset: { width: 0, height: 3 },
+                shadowOpacity: 0.12,
+                shadowRadius: 6,
+                elevation: 4,
+              }]} activeOpacity={0.8}>
+                <Ionicons name="call" size={18} color="#16A34A" />
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => router.push('/notifications')} style={[s.bellBtn, { backgroundColor: '#F1F5F9' }]} activeOpacity={0.8}>
-                <Ionicons name="notifications-outline" size={20} color="#0D1B3E" />
+              <TouchableOpacity onPress={() => router.push('/notifications')} style={[s.bellBtn, {
+                backgroundColor: '#FFFFFF',
+                borderWidth: 1,
+                borderColor: '#E2E8F0',
+                shadowColor: '#0D1B3E',
+                shadowOffset: { width: 0, height: 3 },
+                shadowOpacity: 0.12,
+                shadowRadius: 6,
+                elevation: 4,
+              }]} activeOpacity={0.8}>
+                <Ionicons name="notifications" size={19} color="#0D1B3E" />
                 {unreadCount > 0 && (
                   <View style={s.bellBadge}>
                     <Text style={s.bellBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
