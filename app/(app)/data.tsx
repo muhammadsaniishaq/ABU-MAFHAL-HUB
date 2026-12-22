@@ -1,5 +1,5 @@
 import { View, Text, TouchableOpacity, TextInput, ScrollView, Alert, ActivityIndicator, Image, KeyboardAvoidingView, Platform, LayoutAnimation, Modal, FlatList, StyleSheet, Linking, Pressable, Animated } from 'react-native';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -245,7 +245,7 @@ export default function DataScreen() {
     const [networksData, setNetworksData] = useState(NETWORKS_DATA);
     const [showTour, setShowTour] = useState(false);
     const [tourStep, setTourStep] = useState(0);
-    const tourZoom = React.useRef(new Animated.Value(0.88)).current;
+    const tourZoom = useRef(new Animated.Value(0.88)).current;
 
     useEffect(() => {
         if (showTour) {
