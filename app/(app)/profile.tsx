@@ -170,10 +170,16 @@ export default function UserProfileScreen() {
 
     const fetchVirtualAccount = async (userId: string) => {
         try {
-            const { data, error } = await supabase.from('virtual_accounts').select('*').eq('user_id', userId).maybeSingle();
-            if (data && !error) {
-                setVirtualAcc(data);
-                saveCache({ virtualAcc: data });
+            const { data, error } = await supabase
+                .from('virtual_accounts')
+                .select('*')
+                .eq('user_id', userId)
+                .order('created_at', { ascending: false })
+                .limit(1);
+            const acc = data?.[0] || null;
+            if (acc && !error) {
+                setVirtualAcc(acc);
+                saveCache({ virtualAcc: acc });
             }
         } catch (e) {
             console.warn("fetchVirtualAccount error:", e);
