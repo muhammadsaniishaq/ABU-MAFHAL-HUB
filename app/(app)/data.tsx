@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { View, Text, TouchableOpacity, TextInput, ScrollView, Alert, ActivityIndicator, Image, KeyboardAvoidingView, Platform, LayoutAnimation, Modal, FlatList, StyleSheet, Linking, Pressable } from 'react-native';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Stack, useRouter } from 'expo-router';
@@ -243,6 +244,19 @@ export default function DataScreen() {
     const insets = useSafeAreaInsets();
     const [network, setNetwork] = useState('');
     const [networksData, setNetworksData] = useState(NETWORKS_DATA);
+    const [showTour, setShowTour] = useState(false);
+    const [tourStep, setTourStep] = useState(0);
+
+    useEffect(() => {
+        AsyncStorage.getItem('@data_tour_seen_v1').then(val => {
+            if (!val) setShowTour(true);
+        }).catch(() => {});
+    }, []);
+
+    const closeTour = () => {
+        setShowTour(false);
+        AsyncStorage.setItem('@data_tour_seen_v1', '1').catch(() => {});
+    };
     const [showNetworkDropdown, setShowNetworkDropdown] = useState(false);
     const [phoneNumber, setPhoneNumber] = useState('');
     const [selectedPlan, setSelectedPlan] = useState<DataPlan | null>(null);
@@ -4010,6 +4024,55 @@ export default function DataScreen() {
                     </View>
                 </TouchableOpacity>
             </Modal>
+
+      {/* ── Interactive 3-Step New User Walkthrough Modal ── */}
+      <Modal visible={showTour} transparent animationType="fade" onRequestClose={closeTour}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(6, 11, 30, 0.72)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+          <View style={{ width: '100%', maxWidth: 360, backgroundColor: '#FFFFFF', borderRadius: 24, padding: 22, alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.25, shadowRadius: 20, elevation: 12 }}>
+            <View style={{ width: 62, height: 62, borderRadius: 20, backgroundColor: '#EFF6FF', justifyContent: 'center', alignItems: 'center', marginBottom: 14 }}>
+              <Ionicons
+                name={tourStep === 0 ? 'cellular' : tourStep === 1 ? 'call' : 'flash'}
+                size={30}
+                color="#0D1B3E"
+              />
+            </View>
+            <Text style={{ fontSize: 11, fontWeight: '800', color: '#D97706', letterSpacing: 1, marginBottom: 4 }}>
+              STEP {tourStep + 1} OF 3
+            </Text>
+            <Text style={{ fontSize: 19, fontWeight: '900', color: '#0F172A', textAlign: 'center', marginBottom: 8 }}>
+              {tourStep === 0 ? '1. Choose Your Network' : tourStep === 1 ? '2. Enter Phone Number' : '3. Tap Any Plan & Buy'}
+            </Text>
+            <Text style={{ fontSize: 13, color: '#475569', textAlign: 'center', lineHeight: 19, marginBottom: 20 }}>
+              {tourStep === 0
+                ? 'Tap MTN, Airtel, Glo, or 9mobile at the top to see all available data plans.'
+                : tourStep === 1
+                ? 'Type the recipient phone number or pick directly from your Contacts / Recent numbers.'
+                : 'Select your preferred data plan, confirm with your PIN, and your data is delivered in seconds!'}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 6, marginBottom: 18 }}>
+              {[0, 1, 2].map(i => (
+                <View key={i} style={{ width: tourStep === i ? 22 : 8, height: 8, borderRadius: 4, backgroundColor: tourStep === i ? '#0D1B3E' : '#CBD5E1' }} />
+              ))}
+            </View>
+            <View style={{ flexDirection: 'row', gap: 10, width: '100%' }}>
+              <TouchableOpacity onPress={closeTour} style={{ flex: 1, paddingVertical: 12, borderRadius: 14, backgroundColor: '#F1F5F9', alignItems: 'center' }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>Skip</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  if (tourStep < 2) setTourStep(s => s + 1);
+                  else closeTour();
+                }}
+                style={{ flex: 2, paddingVertical: 12, borderRadius: 14, backgroundColor: '#0D1B3E', alignItems: 'center' }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '800', color: '#FFFFFF' }}>
+                  {tourStep < 2 ? 'Next →' : 'Got It, Start!'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
         );
     }
 
