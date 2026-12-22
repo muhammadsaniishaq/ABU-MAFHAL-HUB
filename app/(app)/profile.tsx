@@ -384,8 +384,15 @@ export default function UserProfileScreen() {
                         overflow: 'hidden',
                     }}
                 >
-                    {/* 3D Animated Shimmer & Geometric Decorations */}
-                    <View pointerEvents="none" style={{ position: 'absolute', right: -30, top: -30, width: 130, height: 130, borderRadius: 65, borderWidth: 12, borderColor: 'rgba(245, 166, 35, 0.10)' }} />
+                    {/* 3D Animated Shimmer & Sweeping Gold Ribbon Decorations */}
+                    <LinearGradient
+                        colors={['rgba(245, 166, 35, 0.35)', 'rgba(217, 119, 6, 0.05)']}
+                        start={{ x: 0, y: 1 }}
+                        end={{ x: 1, y: 0 }}
+                        pointerEvents="none"
+                        style={{ position: 'absolute', right: -40, bottom: -25, width: 220, height: 110, borderRadius: 55, transform: [{ rotate: '-18deg' }] }}
+                    />
+                    <View pointerEvents="none" style={{ position: 'absolute', right: -30, top: -30, width: 130, height: 130, borderRadius: 65, borderWidth: 12, borderColor: 'rgba(245, 166, 35, 0.12)' }} />
                     <View pointerEvents="none" style={{ position: 'absolute', left: -24, bottom: -28, width: 90, height: 90, borderRadius: 45, backgroundColor: 'rgba(255, 255, 255, 0.04)' }} />
                     <Animated.View
                         pointerEvents="none"
