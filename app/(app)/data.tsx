@@ -1,4 +1,4 @@
-import { View, Text, TouchableOpacity, TextInput, ScrollView, Alert, ActivityIndicator, Image, KeyboardAvoidingView, Platform, LayoutAnimation, Modal, FlatList, StyleSheet, Linking, Pressable } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, Alert, ActivityIndicator, Image, KeyboardAvoidingView, Platform, LayoutAnimation, Modal, FlatList, StyleSheet, Linking, Pressable, Animated } from 'react-native';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -245,6 +245,14 @@ export default function DataScreen() {
     const [networksData, setNetworksData] = useState(NETWORKS_DATA);
     const [showTour, setShowTour] = useState(false);
     const [tourStep, setTourStep] = useState(0);
+    const tourZoom = React.useRef(new Animated.Value(0.88)).current;
+
+    useEffect(() => {
+        if (showTour) {
+            tourZoom.setValue(0.86);
+            Animated.spring(tourZoom, { toValue: 1, friction: 6, tension: 60, useNativeDriver: true }).start();
+        }
+    }, [showTour, tourStep, tourZoom]);
 
     useEffect(() => {
         AsyncStorage.getItem('@data_tour_seen_v1').then(val => {
@@ -1443,8 +1451,8 @@ export default function DataScreen() {
         <View style={s.pageWrapper}>
             {/* ── Interactive 3-Step New User Walkthrough Modal ── */}
             <Modal visible={showTour} transparent animationType="fade" onRequestClose={closeTour}>
-                <View style={{ flex: 1, backgroundColor: 'rgba(6, 11, 30, 0.72)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
-                    <View style={{ width: '100%', maxWidth: 360, backgroundColor: '#FFFFFF', borderRadius: 24, padding: 22, alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.25, shadowRadius: 20, elevation: 12 }}>
+                <View style={{ flex: 1, backgroundColor: 'rgba(6, 11, 30, 0.76)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+                    <Animated.View style={{ width: '100%', maxWidth: 360, backgroundColor: '#FFFFFF', borderRadius: 26, padding: 22, alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 12 }, shadowOpacity: 0.28, shadowRadius: 22, elevation: 14, transform: [{ scale: tourZoom }] }}>
                         <View style={{ width: 62, height: 62, borderRadius: 20, backgroundColor: '#EFF6FF', justifyContent: 'center', alignItems: 'center', marginBottom: 14 }}>
                             <Ionicons
                                 name={tourStep === 0 ? 'cellular' : tourStep === 1 ? 'call' : 'flash'}
@@ -1486,7 +1494,7 @@ export default function DataScreen() {
                                 </Text>
                             </TouchableOpacity>
                         </View>
-                    </View>
+                    </Animated.View>
                 </View>
             </Modal>
             <Stack.Screen options={{ headerShown: false }} />
