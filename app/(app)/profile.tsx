@@ -642,12 +642,10 @@ export default function UserProfileScreen() {
                             </View>
                         </View>
 
-                        {/* 4 Quick Action Buttons */}
+                        {/* 2 Quick Action Buttons */}
                         <View style={{ flexDirection: 'row', justifyContent: 'space-around', paddingTop: 12, paddingBottom: 6 }}>
                             {[
                                 { label: 'Fund Wallet', icon: 'wallet', route: '/(app)/wallet' },
-                                { label: 'Send Money', icon: 'paper-plane', route: '/(app)/transfer' },
-                                { label: 'Withdraw', icon: 'download', route: '/(app)/wallet' },
                                 { label: 'Transactions', icon: 'receipt', route: '/(app)/history' },
                             ].map(act => (
                                 <TouchableOpacity
