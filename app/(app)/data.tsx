@@ -253,6 +253,8 @@ export default function DataScreen() {
     const headerShimmer = useRef(new Animated.Value(-1)).current;
     const netBounce = useRef(new Animated.Value(1)).current;
     const planBounce = useRef(new Animated.Value(1)).current;
+    const plansFade = useRef(new Animated.Value(1)).current;
+    const plansSlide = useRef(new Animated.Value(0)).current;
 
     const triggerNetBounce = () => {
         netBounce.setValue(0.92);
@@ -263,6 +265,15 @@ export default function DataScreen() {
         planBounce.setValue(0.93);
         Animated.spring(planBounce, { toValue: 1, friction: 5, tension: 110, useNativeDriver: true }).start();
     };
+
+    useEffect(() => {
+        plansFade.setValue(0.35);
+        plansSlide.setValue(10);
+        Animated.parallel([
+            Animated.timing(plansFade, { toValue: 1, duration: 220, useNativeDriver: true }),
+            Animated.spring(plansSlide, { toValue: 0, friction: 8, tension: 90, useNativeDriver: true }),
+        ]).start();
+    }, [network, planTypeFilter, planFilter, plansFade, plansSlide]);
 
     const TOUR_STEPS = [
         {
@@ -2136,10 +2147,10 @@ export default function DataScreen() {
                             )}
                         </View>
 
-                        {/* Single Clean Category + Validity Bar */}
+                        {/* Single Clean Category + Slim Validity/Favorites + Search Bar */}
                         {plans.length > 0 && (
                             <>
-                                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 10 }}>
+                                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 7 }}>
                                     {[
                                         { id: 'All', label: 'All' },
                                         { id: 'SME', label: 'SME' },
@@ -2153,15 +2164,16 @@ export default function DataScreen() {
                                                 key={t.id}
                                                 onPress={() => setPlanTypeFilter(t.id)}
                                                 style={{
-                                                    paddingHorizontal: 13,
-                                                    paddingVertical: 7,
-                                                    borderRadius: 16,
+                                                    paddingHorizontal: 12,
+                                                    paddingVertical: 6,
+                                                    borderRadius: 14,
                                                     backgroundColor: active ? '#0D1B3E' : '#FFFFFF',
                                                     borderWidth: 1,
-                                                    borderColor: active ? '#0D1B3E' : '#E2E8F0',
+                                                    borderBottomWidth: active ? 2.5 : 1.5,
+                                                    borderColor: active ? '#F5A623' : '#E2E8F0',
                                                 }}
                                             >
-                                                <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? '#FFFFFF' : '#475569' }}>
+                                                <Text style={{ fontSize: 11, fontWeight: '800', color: active ? '#FFFFFF' : '#475569' }}>
                                                     {t.label}
                                                 </Text>
                                             </TouchableOpacity>
@@ -2169,19 +2181,52 @@ export default function DataScreen() {
                                     })}
                                 </ScrollView>
 
+                                {/* Slim Validity + Favorites Chips */}
+                                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5, marginBottom: 9 }}>
+                                    {(
+                                        [
+                                            { id: 'All', label: 'Any Duration' },
+                                            { id: 'Daily', label: 'Daily' },
+                                            { id: 'Weekly', label: 'Weekly' },
+                                            { id: 'Monthly', label: 'Monthly' },
+                                            { id: 'Favorites', label: '♥ Saved' },
+                                        ] as const
+                                    ).map(v => {
+                                        const active = planFilter === v.id;
+                                        return (
+                                            <TouchableOpacity
+                                                key={v.id}
+                                                onPress={() => setPlanFilter(v.id)}
+                                                style={{
+                                                    paddingHorizontal: 9,
+                                                    paddingVertical: 4,
+                                                    borderRadius: 10,
+                                                    backgroundColor: active ? '#FEF3C7' : '#F1F5F9',
+                                                    borderWidth: 1,
+                                                    borderColor: active ? '#F5A623' : 'transparent',
+                                                }}
+                                            >
+                                                <Text style={{ fontSize: 10, fontWeight: '800', color: active ? '#92400E' : '#64748B' }}>
+                                                    {v.label}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        );
+                                    })}
+                                </ScrollView>
+
                                 {/* Compact Search Input */}
-                                <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 14, paddingHorizontal: 12, height: 40, marginBottom: 12, borderWidth: 1, borderColor: '#E2E8F0' }}>
-                                    <Ionicons name="search-outline" size={16} color="#94A3B8" />
+                                <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 12, paddingHorizontal: 11, height: 37, marginBottom: 10, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                                    <Ionicons name="search-outline" size={15} color="#94A3B8" />
                                     <TextInput
-                                        style={{ flex: 1, marginLeft: 8, fontSize: 13, color: '#0F172A', fontWeight: '500' }}
-                                        placeholder="Search bundle (e.g. 1GB, 2GB, Weekly)..."
+                                        style={{ flex: 1, marginLeft: 7, fontSize: 12.5, color: '#0F172A', fontWeight: '600' }}
+                                        placeholder="Search bundle (e.g. 1GB, 2GB, 500MB)..."
                                         placeholderTextColor="#94A3B8"
                                         value={searchQuery}
                                         onChangeText={setSearchQuery}
                                     />
                                     {searchQuery.length > 0 && (
                                         <TouchableOpacity onPress={() => setSearchQuery('')}>
-                                            <Ionicons name="close-circle" size={16} color="#CBD5E1" />
+                                            <Ionicons name="close-circle" size={15} color="#CBD5E1" />
                                         </TouchableOpacity>
                                     )}
                                 </View>
@@ -2209,12 +2254,15 @@ export default function DataScreen() {
                                 </TouchableOpacity>
                             </View>
                         ) : (
-                            /* Compact 3-Column 3D Animated Plan Cards Grid */
-                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                            /* Compact 3-Column 3D Animated Plan Cards Grid with Smooth Entrance & Shimmer */
+                            <Animated.View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, opacity: plansFade, transform: [{ translateY: plansSlide }] }}>
                                 {filteredPlans.map(plan => {
                                     const isSelected = selectedPlan?.id === plan.id;
                                     const isFav = favorites.includes(plan.id);
+                                    const isBest = smartPickPlan?.id === plan.id;
                                     const planInfo = parsePlanInfo(plan.volume, plan.originalName || plan.name, plan.validity);
+                                    const costPerGB = planInfo.volumeInGB >= 1 ? Math.round(plan.price / planInfo.volumeInGB) : null;
+                                    const accentClr = getNetworkColor(network);
                                     return (
                                         <Animated.View
                                             key={plan.id}
@@ -2234,32 +2282,53 @@ export default function DataScreen() {
                                                     borderRadius: 15,
                                                     overflow: 'hidden',
                                                     borderWidth: isSelected ? 1.8 : 1,
-                                                    borderBottomWidth: isSelected ? 4 : 2.8,
-                                                    borderColor: isSelected ? '#F5A623' : '#E2E8F0',
+                                                    borderBottomWidth: isSelected ? 4 : 3,
+                                                    borderColor: isSelected ? '#F5A623' : isBest ? '#FCD34D' : '#E2E8F0',
                                                     backgroundColor: isSelected ? '#0D1B3E' : '#FFFFFF',
                                                     shadowColor: isSelected ? '#0D1B3E' : '#0F172A',
                                                     shadowOffset: { width: 0, height: isSelected ? 5 : 2 },
-                                                    shadowOpacity: isSelected ? 0.24 : 0.06,
+                                                    shadowOpacity: isSelected ? 0.25 : 0.06,
                                                     shadowRadius: isSelected ? 8 : 4,
                                                     elevation: isSelected ? 6 : 2,
                                                 }}
                                             >
+                                                {/* Sleek 3D Top Accent Bar */}
+                                                <View style={{ height: 3, width: '100%', backgroundColor: isSelected ? '#F5A623' : isBest ? '#F59E0B' : accentClr, opacity: isSelected ? 1 : 0.75 }} />
+
                                                 <LinearGradient
                                                     colors={isSelected ? ['#0B1636', '#162D6B'] : ['#FFFFFF', '#F8FAFC']}
-                                                    style={{ padding: 9, minHeight: 88, justifyContent: 'space-between' }}
+                                                    style={{ padding: 8.5, minHeight: 88, justifyContent: 'space-between', overflow: 'hidden' }}
                                                 >
-                                                    {/* Top: Compact Type Pill + Heart */}
+                                                    {/* Live 3D Glossy Shimmer on Selected Card */}
+                                                    {isSelected && (
+                                                        <Animated.View
+                                                            pointerEvents="none"
+                                                            style={{
+                                                                position: 'absolute',
+                                                                top: -30,
+                                                                bottom: -30,
+                                                                width: 34,
+                                                                backgroundColor: 'rgba(255, 255, 255, 0.14)',
+                                                                transform: [
+                                                                    { translateX: headerShimmer.interpolate({ inputRange: [-1, 1.5], outputRange: [-90, 180] }) },
+                                                                    { rotate: '22deg' },
+                                                                ],
+                                                            }}
+                                                        />
+                                                    )}
+
+                                                    {/* Top: Compact Type/Best Pill + Heart */}
                                                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                                                         <View
                                                             style={{
-                                                                backgroundColor: isSelected ? 'rgba(245, 166, 35, 0.22)' : '#FEF3C7',
+                                                                backgroundColor: isBest ? '#F5A623' : isSelected ? 'rgba(245, 166, 35, 0.22)' : '#F1F5F9',
                                                                 paddingHorizontal: 5,
                                                                 paddingVertical: 1.5,
                                                                 borderRadius: 5,
                                                             }}
                                                         >
-                                                            <Text style={{ fontSize: 8, fontWeight: '900', color: isSelected ? '#FDE68A' : '#B45309' }}>
-                                                                {(plan.plan_type || 'DATA').slice(0, 6).toUpperCase()}
+                                                            <Text style={{ fontSize: 7.5, fontWeight: '900', color: isBest ? '#060D21' : isSelected ? '#FDE68A' : '#475569' }}>
+                                                                {isBest ? '⚡ BEST' : (plan.plan_type || 'DATA').slice(0, 6).toUpperCase()}
                                                             </Text>
                                                         </View>
                                                         <TouchableOpacity onPress={() => toggleFavorite(plan.id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
@@ -2271,13 +2340,13 @@ export default function DataScreen() {
                                                         </TouchableOpacity>
                                                     </View>
 
-                                                    {/* Center: Crisp Compact Volume + Validity */}
+                                                    {/* Center: Crisp Compact Volume + Validity / ₦ per GB */}
                                                     <View style={{ marginVertical: 4 }}>
                                                         <Text style={{ fontSize: 15.5, fontWeight: '900', color: isSelected ? '#FFFFFF' : '#0F172A' }} numberOfLines={1}>
                                                             {planInfo.volumeVal ? `${planInfo.volumeVal}${planInfo.volumeUnit}` : plan.name}
                                                         </Text>
-                                                        <Text style={{ fontSize: 9.5, fontWeight: '600', color: isSelected ? 'rgba(255,255,255,0.72)' : '#64748B' }} numberOfLines={1}>
-                                                            {planInfo.validity || plan.validity || '30 Days'}
+                                                        <Text style={{ fontSize: 9, fontWeight: '600', color: isSelected ? 'rgba(255,255,255,0.72)' : '#64748B' }} numberOfLines={1}>
+                                                            {planInfo.validity || plan.validity || '30d'}{costPerGB ? ` • ₦${costPerGB}/GB` : ''}
                                                         </Text>
                                                     </View>
 
@@ -2293,7 +2362,7 @@ export default function DataScreen() {
                                         </Animated.View>
                                     );
                                 })}
-                            </View>
+                            </Animated.View>
                         )}
                     </Animated.View>
 
