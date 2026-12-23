@@ -251,6 +251,18 @@ export default function DataScreen() {
     const spotlightScale = useRef(new Animated.Value(1)).current;
     const tooltipSlide = useRef(new Animated.Value(20)).current;
     const headerShimmer = useRef(new Animated.Value(-1)).current;
+    const netBounce = useRef(new Animated.Value(1)).current;
+    const planBounce = useRef(new Animated.Value(1)).current;
+
+    const triggerNetBounce = () => {
+        netBounce.setValue(0.92);
+        Animated.spring(netBounce, { toValue: 1, friction: 5, tension: 110, useNativeDriver: true }).start();
+    };
+
+    const triggerPlanBounce = () => {
+        planBounce.setValue(0.93);
+        Animated.spring(planBounce, { toValue: 1, friction: 5, tension: 110, useNativeDriver: true }).start();
+    };
 
     const TOUR_STEPS = [
         {
@@ -1726,16 +1738,16 @@ export default function DataScreen() {
                     {/* Dynamic Promo Banners (if configured by Admin) */}
                     <DynamicBanners placement="data" />
 
-                    {/* ── STEP 1: 3D NETWORK CARDS (Direct 1-Tap — Zero Dropdown Friction!) ── */}
+                    {/* ── STEP 1: COMPACT 3D ANIMATED NETWORK CARDS ── */}
                     <Animated.View
                         onLayout={e => {
                             sectionYRef.current.network = e.nativeEvent.layout.y;
                         }}
-                        style={[{ marginBottom: 14 }, getSpotlightAnimStyle('network')]}
+                        style={[{ marginBottom: 12 }, getSpotlightAnimStyle('network')]}
                     >
-                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 9 }}>
-                            <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#0F172A', letterSpacing: 0.2 }}>
-                                1. Choose Network
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
+                            <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F172A', letterSpacing: 0.2 }}>
+                                1. Network
                             </Text>
                             {extraNetworks.length > 0 && (
                                 <TouchableOpacity
@@ -1743,95 +1755,101 @@ export default function DataScreen() {
                                     style={{
                                         flexDirection: 'row',
                                         alignItems: 'center',
-                                        gap: 4,
+                                        gap: 3,
                                         backgroundColor: activeExtraNet ? '#0D1B3E' : '#FFFFFF',
-                                        paddingHorizontal: 10,
-                                        paddingVertical: 4,
-                                        borderRadius: 12,
+                                        paddingHorizontal: 9,
+                                        paddingVertical: 3.5,
+                                        borderRadius: 10,
                                         borderWidth: 1,
                                         borderColor: activeExtraNet ? '#0D1B3E' : '#E2E8F0',
                                     }}
                                     activeOpacity={0.8}
                                 >
-                                    <Text style={{ fontSize: 11, fontWeight: '800', color: activeExtraNet ? '#FDE68A' : '#475569' }}>
-                                        {activeExtraNet ? activeExtraNet.name : 'More Networks'}
+                                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: activeExtraNet ? '#FDE68A' : '#475569' }}>
+                                        {activeExtraNet ? activeExtraNet.name : 'More'}
                                     </Text>
-                                    <Ionicons name="chevron-down" size={12} color={activeExtraNet ? '#FDE68A' : '#64748B'} />
+                                    <Ionicons name="chevron-down" size={11} color={activeExtraNet ? '#FDE68A' : '#64748B'} />
                                 </TouchableOpacity>
                             )}
                         </View>
 
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 7 }}>
                             {primaryNetworks.map(net => {
                                 const isSelected = network === net.id;
                                 const netStyle = getNetworkStyles(net.id, isSelected);
                                 return (
-                                    <TouchableOpacity
+                                    <Animated.View
                                         key={net.id}
-                                        onPress={() => {
-                                            try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
-                                            setNetwork(net.id);
-                                        }}
-                                        activeOpacity={0.8}
                                         style={{
                                             flex: 1,
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            paddingVertical: 11,
-                                            borderRadius: 18,
-                                            backgroundColor: isSelected ? netStyle.bg : '#FFFFFF',
-                                            borderWidth: isSelected ? 2 : 1,
-                                            borderBottomWidth: isSelected ? 4.5 : 3,
-                                            borderColor: isSelected ? netStyle.border : '#E2E8F0',
-                                            shadowColor: isSelected ? netStyle.border : '#0D1B3E',
-                                            shadowOffset: { width: 0, height: isSelected ? 6 : 3 },
-                                            shadowOpacity: isSelected ? 0.24 : 0.06,
-                                            shadowRadius: isSelected ? 10 : 5,
-                                            elevation: isSelected ? 7 : 3,
-                                            transform: [{ translateY: isSelected ? -2 : 0 }],
+                                            transform: [{ scale: isSelected ? netBounce : 1 }, { translateY: isSelected ? -2 : 0 }],
                                         }}
                                     >
-                                        {isSelected && (
-                                            <View
-                                                style={{
-                                                    position: 'absolute',
-                                                    top: 6,
-                                                    right: 6,
-                                                    width: 16,
-                                                    height: 16,
-                                                    borderRadius: 8,
-                                                    backgroundColor: netStyle.border,
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center',
-                                                }}
-                                            >
-                                                <Ionicons name="checkmark" size={10} color="#FFFFFF" />
-                                            </View>
-                                        )}
-                                        <View
+                                        <TouchableOpacity
+                                            onPress={() => {
+                                                try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+                                                setNetwork(net.id);
+                                                triggerNetBounce();
+                                            }}
+                                            activeOpacity={0.82}
                                             style={{
-                                                width: 40,
-                                                height: 40,
-                                                borderRadius: 13,
-                                                backgroundColor: '#FFFFFF',
                                                 alignItems: 'center',
                                                 justifyContent: 'center',
-                                                overflow: 'hidden',
-                                                marginBottom: 6,
-                                                borderWidth: 1,
-                                                borderColor: '#F1F5F9',
+                                                paddingVertical: 8,
+                                                borderRadius: 15,
+                                                backgroundColor: isSelected ? netStyle.bg : '#FFFFFF',
+                                                borderWidth: isSelected ? 1.8 : 1,
+                                                borderBottomWidth: isSelected ? 4 : 2.5,
+                                                borderColor: isSelected ? netStyle.border : '#E2E8F0',
+                                                shadowColor: isSelected ? netStyle.border : '#0D1B3E',
+                                                shadowOffset: { width: 0, height: isSelected ? 5 : 2 },
+                                                shadowOpacity: isSelected ? 0.24 : 0.06,
+                                                shadowRadius: isSelected ? 8 : 4,
+                                                elevation: isSelected ? 6 : 2,
                                             }}
                                         >
-                                            <Image
-                                                source={NETWORK_LOGOS[net.id]}
-                                                style={{ width: '86%', height: '86%' }}
-                                                resizeMode="contain"
-                                            />
-                                        </View>
-                                        <Text style={{ fontSize: 11.5, fontWeight: isSelected ? '900' : '700', color: isSelected ? netStyle.text : '#334155' }}>
-                                            {net.name}
-                                        </Text>
-                                    </TouchableOpacity>
+                                            {isSelected && (
+                                                <View
+                                                    style={{
+                                                        position: 'absolute',
+                                                        top: 5,
+                                                        right: 5,
+                                                        width: 14,
+                                                        height: 14,
+                                                        borderRadius: 7,
+                                                        backgroundColor: netStyle.border,
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                    }}
+                                                >
+                                                    <Ionicons name="checkmark" size={9} color="#FFFFFF" />
+                                                </View>
+                                            )}
+                                            <View
+                                                style={{
+                                                    width: 32,
+                                                    height: 32,
+                                                    borderRadius: 10,
+                                                    backgroundColor: '#FFFFFF',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    overflow: 'hidden',
+                                                    marginBottom: 4,
+                                                    borderWidth: 1,
+                                                    borderColor: '#F1F5F9',
+                                                }}
+                                            >
+                                                <Image
+                                                    source={NETWORK_LOGOS[net.id]}
+                                                    style={{ width: '84%', height: '84%' }}
+                                                    resizeMode="contain"
+                                                />
+                                            </View>
+                                            <Text style={{ fontSize: 10.5, fontWeight: isSelected ? '900' : '700', color: isSelected ? netStyle.text : '#334155' }}>
+                                                {net.name}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    </Animated.View>
                                 );
                             })}
                         </View>
@@ -1906,34 +1924,34 @@ export default function DataScreen() {
                         </Pressable>
                     </Modal>
 
-                    {/* ── STEP 2: CLEAN 3D PHONE & RECIPIENT CARD ── */}
+                    {/* ── STEP 2: COMPACT MODERN 3D PHONE NUMBER CARD ── */}
                     <Animated.View
                         onLayout={e => {
                             sectionYRef.current.phone = e.nativeEvent.layout.y;
                         }}
-                        style={[{ marginBottom: 14 }, getSpotlightAnimStyle('phone')]}
+                        style={[{ marginBottom: 12 }, getSpotlightAnimStyle('phone')]}
                     >
                         <View
                             style={{
                                 backgroundColor: '#FFFFFF',
-                                borderRadius: 20,
-                                padding: 14,
+                                borderRadius: 17,
+                                padding: 11,
                                 borderWidth: 1,
-                                borderBottomWidth: 3.5,
+                                borderBottomWidth: 3,
                                 borderColor: '#E2E8F0',
                                 shadowColor: '#0D1B3E',
-                                shadowOffset: { width: 0, height: 4 },
+                                shadowOffset: { width: 0, height: 3 },
                                 shadowOpacity: 0.06,
-                                shadowRadius: 10,
+                                shadowRadius: 8,
                                 elevation: 3,
                             }}
                         >
                             {/* Header + Compact For Me / For Others Toggle */}
-                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-                                <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#0F172A' }}>
-                                    2. Recipient Number
+                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                                <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F172A' }}>
+                                    2. Phone Number
                                 </Text>
-                                <View style={{ flexDirection: 'row', backgroundColor: '#F1F5F9', borderRadius: 10, padding: 3 }}>
+                                <View style={{ flexDirection: 'row', backgroundColor: '#F1F5F9', borderRadius: 9, padding: 2.5 }}>
                                     {(['self', 'others'] as const).map(mode => {
                                         const active = purchaseMode === mode;
                                         return (
@@ -1941,14 +1959,14 @@ export default function DataScreen() {
                                                 key={mode}
                                                 onPress={() => setPurchaseMode(mode)}
                                                 style={{
-                                                    paddingHorizontal: 10,
-                                                    paddingVertical: 5,
-                                                    borderRadius: 8,
+                                                    paddingHorizontal: 9,
+                                                    paddingVertical: 4,
+                                                    borderRadius: 7,
                                                     backgroundColor: active ? '#0D1B3E' : 'transparent',
                                                 }}
                                                 activeOpacity={0.8}
                                             >
-                                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: active ? '#FFFFFF' : '#64748B' }}>
+                                                <Text style={{ fontSize: 10, fontWeight: '800', color: active ? '#FFFFFF' : '#64748B' }}>
                                                     {mode === 'self' ? 'For Me' : 'For Others'}
                                                 </Text>
                                             </TouchableOpacity>
@@ -1958,34 +1976,44 @@ export default function DataScreen() {
                             </View>
 
                             {purchaseMode === 'self' ? (
-                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F8FAFC', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 11, borderWidth: 1, borderColor: '#E2E8F0' }}>
-                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                                        <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' }}>
-                                            <Ionicons name="person" size={16} color="#0D1B3E" />
+                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F8FAFC', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+                                        <View style={{ width: 28, height: 28, borderRadius: 9, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' }}>
+                                            <Ionicons name="person" size={14} color="#0D1B3E" />
                                         </View>
                                         <View>
-                                            <Text style={{ fontSize: 14, fontWeight: '800', color: '#0F172A' }}>
+                                            <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0F172A' }}>
                                                 {phoneNumber || 'No number on profile'}
                                             </Text>
-                                            <Text style={{ fontSize: 10.5, color: '#64748B' }}>Your registered phone number</Text>
+                                            <Text style={{ fontSize: 10, color: '#64748B' }}>My registered number</Text>
                                         </View>
                                     </View>
                                     <TouchableOpacity onPress={() => setPurchaseMode('others')}>
-                                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#2563EB' }}>Change</Text>
+                                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#2563EB' }}>Change</Text>
                                     </TouchableOpacity>
                                 </View>
                             ) : (
                                 <>
-                                    <View style={[s.inputBoxContainer, { marginBottom: 6, borderRadius: 14 }, phoneNumber.length === 11 && { borderColor: '#16A34A', backgroundColor: '#F0FDF4' }]}>
-                                        <View style={s.inputBoxLogoWrapper}>
+                                    <View style={{
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        height: 43,
+                                        backgroundColor: phoneNumber.length === 11 ? '#F0FDF4' : '#F8FAFC',
+                                        borderRadius: 12,
+                                        paddingHorizontal: 8,
+                                        borderWidth: 1.5,
+                                        borderColor: phoneNumber.length === 11 ? '#22C55E' : '#E2E8F0',
+                                        marginBottom: 6,
+                                    }}>
+                                        <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', marginRight: 8, borderWidth: 1, borderColor: '#E2E8F0', overflow: 'hidden' }}>
                                             {network && NETWORK_LOGOS[network] ? (
-                                                <Image source={NETWORK_LOGOS[network]} style={s.inputBoxLogo as any} resizeMode="contain" />
+                                                <Image source={NETWORK_LOGOS[network]} style={{ width: '82%', height: '82%' }} resizeMode="contain" />
                                             ) : (
-                                                <Ionicons name="call-outline" size={16} color="#94A3B8" />
+                                                <Ionicons name="call" size={14} color="#64748B" />
                                             )}
                                         </View>
                                         <TextInput
-                                            style={s.textInput}
+                                            style={{ flex: 1, fontSize: 14, fontWeight: '800', color: '#0F172A', letterSpacing: 0.4 }}
                                             keyboardType="phone-pad"
                                             placeholder="0803 123 4567"
                                             placeholderTextColor="#94A3B8"
@@ -1994,16 +2022,16 @@ export default function DataScreen() {
                                             maxLength={11}
                                         />
                                         {phoneNumber.length === 0 ? (
-                                            <TouchableOpacity onPress={handlePasteFromClipboard} style={[s.beneficiaryBtn, { backgroundColor: '#F1F5F9', borderColor: '#CBD5E1' }]}>
-                                                <Ionicons name="clipboard-outline" size={15} color="#475569" />
+                                            <TouchableOpacity onPress={handlePasteFromClipboard} style={{ width: 29, height: 29, borderRadius: 8, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', alignItems: 'center', justifyContent: 'center' }}>
+                                                <Ionicons name="clipboard-outline" size={14} color="#475569" />
                                             </TouchableOpacity>
                                         ) : (
-                                            <TouchableOpacity onPress={() => handlePhoneChange('')} style={s.clearBtn}>
-                                                <Ionicons name="close-circle" size={17} color="#94A3B8" />
+                                            <TouchableOpacity onPress={() => handlePhoneChange('')} style={{ padding: 4 }}>
+                                                <Ionicons name="close-circle" size={16} color="#94A3B8" />
                                             </TouchableOpacity>
                                         )}
-                                        <TouchableOpacity onPress={handleLaunchNativeContactPicker} style={[s.beneficiaryBtn, { marginLeft: 4, backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' }]}>
-                                            <Ionicons name="person-add" size={15} color="#16A34A" />
+                                        <TouchableOpacity onPress={handleLaunchNativeContactPicker} style={{ width: 29, height: 29, borderRadius: 8, marginLeft: 5, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0', alignItems: 'center', justifyContent: 'center' }}>
+                                            <Ionicons name="person-add" size={14} color="#16A34A" />
                                         </TouchableOpacity>
                                         <TouchableOpacity
                                             onPress={() => {
@@ -2011,43 +2039,46 @@ export default function DataScreen() {
                                                 setContactModalTab('beneficiaries');
                                                 handleOpenContactModal();
                                             }}
-                                            style={[s.beneficiaryBtn, { marginLeft: 4, backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}
+                                            style={{ width: 29, height: 29, borderRadius: 8, marginLeft: 5, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE', alignItems: 'center', justifyContent: 'center' }}
                                         >
-                                            <Ionicons name="people" size={15} color="#0056D2" />
+                                            <Ionicons name="people" size={14} color="#0056D2" />
                                         </TouchableOpacity>
                                     </View>
 
                                     {/* Live Digit Counter & Quick Repeat */}
                                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 }}>
-                                        <Text style={{ fontSize: 10.5, fontWeight: '700', color: phoneNumber.length === 11 ? '#16A34A' : '#64748B' }}>
-                                            {phoneNumber.length === 11 ? '✓ Valid 11-digit number' : `${phoneNumber.length}/11 digits`}
+                                        <Text style={{ fontSize: 10, fontWeight: '700', color: phoneNumber.length === 11 ? '#16A34A' : '#64748B' }}>
+                                            {phoneNumber.length === 11 ? '✓ Ready (11 digits)' : `${phoneNumber.length}/11 digits`}
                                         </Text>
                                         {lastTransaction && (
-                                            <TouchableOpacity onPress={handleQuickRepeat} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                                                <Ionicons name="refresh" size={12} color="#D97706" />
-                                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#D97706' }}>Repeat Last</Text>
+                                            <TouchableOpacity onPress={handleQuickRepeat} style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                                                <Ionicons name="refresh" size={11} color="#D97706" />
+                                                <Text style={{ fontSize: 10, fontWeight: '800', color: '#D97706' }}>Repeat Last</Text>
                                             </TouchableOpacity>
                                         )}
                                     </View>
 
                                     {/* Smart Network Mismatch Warning */}
                                     {isNetworkMismatch && detectedCarrier && (
-                                        <View style={{ marginTop: 8, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#F59E0B', borderRadius: 12, padding: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                                            <Text style={{ flex: 1, fontSize: 11, color: '#92400E', fontWeight: '700' }}>
-                                                Looks like {detectedCarrier.name} ({phoneNumber.slice(0, 4)}).
+                                        <View style={{ marginTop: 7, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#F59E0B', borderRadius: 10, padding: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                                            <Text style={{ flex: 1, fontSize: 10.5, color: '#92400E', fontWeight: '700' }}>
+                                                Prefix {phoneNumber.slice(0, 4)} is {detectedCarrier.name}
                                             </Text>
                                             <TouchableOpacity
-                                                onPress={() => setNetwork(detectedCarrier.id)}
-                                                style={{ backgroundColor: '#D97706', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, marginLeft: 8 }}
+                                                onPress={() => {
+                                                    setNetwork(detectedCarrier.id);
+                                                    triggerNetBounce();
+                                                }}
+                                                style={{ backgroundColor: '#D97706', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 7, marginLeft: 8 }}
                                             >
-                                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#FFFFFF' }}>Switch</Text>
+                                                <Text style={{ fontSize: 10, fontWeight: '800', color: '#FFFFFF' }}>Switch</Text>
                                             </TouchableOpacity>
                                         </View>
                                     )}
 
                                     {/* Compact Saved Beneficiaries Chips */}
                                     {beneficiaries.length > 0 && (
-                                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingTop: 9 }}>
+                                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5, paddingTop: 7 }}>
                                             {beneficiaries.slice(0, 6).map((b: any, i: number) => {
                                                 const phone = b.phone_number || b.phone || b.account_number || b;
                                                 const label = b.name || phone;
@@ -2063,18 +2094,15 @@ export default function DataScreen() {
                                                             if (b.name) setRecipientName(b.name);
                                                         }}
                                                         style={{
-                                                            flexDirection: 'row',
-                                                            alignItems: 'center',
-                                                            gap: 5,
-                                                            paddingHorizontal: 10,
-                                                            paddingVertical: 5,
-                                                            borderRadius: 12,
+                                                            paddingHorizontal: 9,
+                                                            paddingVertical: 4,
+                                                            borderRadius: 10,
                                                             backgroundColor: isPicked ? '#0D1B3E' : '#F8FAFC',
                                                             borderWidth: 1,
                                                             borderColor: isPicked ? '#0D1B3E' : '#E2E8F0',
                                                         }}
                                                     >
-                                                        <Text style={{ fontSize: 11, fontWeight: '700', color: isPicked ? '#FFFFFF' : '#334155' }} numberOfLines={1}>
+                                                        <Text style={{ fontSize: 10.5, fontWeight: '700', color: isPicked ? '#FFFFFF' : '#334155' }} numberOfLines={1}>
                                                             {label}
                                                         </Text>
                                                     </TouchableOpacity>
@@ -2181,82 +2209,88 @@ export default function DataScreen() {
                                 </TouchableOpacity>
                             </View>
                         ) : (
-                            /* 2-Column Clean 3D Plan Cards Grid */
-                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 }}>
+                            /* Compact 3-Column 3D Animated Plan Cards Grid */
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                                 {filteredPlans.map(plan => {
                                     const isSelected = selectedPlan?.id === plan.id;
                                     const isFav = favorites.includes(plan.id);
                                     const planInfo = parsePlanInfo(plan.volume, plan.originalName || plan.name, plan.validity);
                                     return (
-                                        <TouchableOpacity
+                                        <Animated.View
                                             key={plan.id}
-                                            onPress={() => {
-                                                try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
-                                                setSelectedPlan(plan);
-                                            }}
-                                            activeOpacity={0.82}
                                             style={{
-                                                width: '48.4%',
-                                                borderRadius: 18,
-                                                overflow: 'hidden',
-                                                borderWidth: isSelected ? 2 : 1,
-                                                borderBottomWidth: isSelected ? 4.5 : 3,
-                                                borderColor: isSelected ? '#F5A623' : '#E2E8F0',
-                                                backgroundColor: isSelected ? '#0D1B3E' : '#FFFFFF',
-                                                shadowColor: isSelected ? '#0D1B3E' : '#0F172A',
-                                                shadowOffset: { width: 0, height: isSelected ? 6 : 3 },
-                                                shadowOpacity: isSelected ? 0.22 : 0.06,
-                                                shadowRadius: isSelected ? 10 : 5,
-                                                elevation: isSelected ? 7 : 3,
-                                                transform: [{ translateY: isSelected ? -2 : 0 }],
+                                                width: '31.5%',
+                                                transform: [{ scale: isSelected ? planBounce : 1 }, { translateY: isSelected ? -2 : 0 }],
                                             }}
                                         >
-                                            <LinearGradient
-                                                colors={isSelected ? ['#0B1636', '#162D6B'] : ['#FFFFFF', '#F8FAFC']}
-                                                style={{ padding: 12, minHeight: 112, justifyContent: 'space-between' }}
+                                            <TouchableOpacity
+                                                onPress={() => {
+                                                    try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+                                                    setSelectedPlan(plan);
+                                                    triggerPlanBounce();
+                                                }}
+                                                activeOpacity={0.82}
+                                                style={{
+                                                    borderRadius: 15,
+                                                    overflow: 'hidden',
+                                                    borderWidth: isSelected ? 1.8 : 1,
+                                                    borderBottomWidth: isSelected ? 4 : 2.8,
+                                                    borderColor: isSelected ? '#F5A623' : '#E2E8F0',
+                                                    backgroundColor: isSelected ? '#0D1B3E' : '#FFFFFF',
+                                                    shadowColor: isSelected ? '#0D1B3E' : '#0F172A',
+                                                    shadowOffset: { width: 0, height: isSelected ? 5 : 2 },
+                                                    shadowOpacity: isSelected ? 0.24 : 0.06,
+                                                    shadowRadius: isSelected ? 8 : 4,
+                                                    elevation: isSelected ? 6 : 2,
+                                                }}
                                             >
-                                                {/* Top: Type Pill + Heart */}
-                                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                                                    <View
-                                                        style={{
-                                                            backgroundColor: isSelected ? 'rgba(245, 166, 35, 0.22)' : '#FEF3C7',
-                                                            paddingHorizontal: 7,
-                                                            paddingVertical: 2,
-                                                            borderRadius: 7,
-                                                        }}
-                                                    >
-                                                        <Text style={{ fontSize: 9, fontWeight: '900', color: isSelected ? '#FDE68A' : '#B45309' }}>
-                                                            {(plan.plan_type || 'DATA').toUpperCase()}
+                                                <LinearGradient
+                                                    colors={isSelected ? ['#0B1636', '#162D6B'] : ['#FFFFFF', '#F8FAFC']}
+                                                    style={{ padding: 9, minHeight: 88, justifyContent: 'space-between' }}
+                                                >
+                                                    {/* Top: Compact Type Pill + Heart */}
+                                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                                                        <View
+                                                            style={{
+                                                                backgroundColor: isSelected ? 'rgba(245, 166, 35, 0.22)' : '#FEF3C7',
+                                                                paddingHorizontal: 5,
+                                                                paddingVertical: 1.5,
+                                                                borderRadius: 5,
+                                                            }}
+                                                        >
+                                                            <Text style={{ fontSize: 8, fontWeight: '900', color: isSelected ? '#FDE68A' : '#B45309' }}>
+                                                                {(plan.plan_type || 'DATA').slice(0, 6).toUpperCase()}
+                                                            </Text>
+                                                        </View>
+                                                        <TouchableOpacity onPress={() => toggleFavorite(plan.id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                                                            <Ionicons
+                                                                name={isFav ? 'heart' : 'heart-outline'}
+                                                                size={12}
+                                                                color={isFav ? '#EF4444' : isSelected ? 'rgba(255,255,255,0.55)' : '#94A3B8'}
+                                                            />
+                                                        </TouchableOpacity>
+                                                    </View>
+
+                                                    {/* Center: Crisp Compact Volume + Validity */}
+                                                    <View style={{ marginVertical: 4 }}>
+                                                        <Text style={{ fontSize: 15.5, fontWeight: '900', color: isSelected ? '#FFFFFF' : '#0F172A' }} numberOfLines={1}>
+                                                            {planInfo.volumeVal ? `${planInfo.volumeVal}${planInfo.volumeUnit}` : plan.name}
+                                                        </Text>
+                                                        <Text style={{ fontSize: 9.5, fontWeight: '600', color: isSelected ? 'rgba(255,255,255,0.72)' : '#64748B' }} numberOfLines={1}>
+                                                            {planInfo.validity || plan.validity || '30 Days'}
                                                         </Text>
                                                     </View>
-                                                    <TouchableOpacity onPress={() => toggleFavorite(plan.id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                                                        <Ionicons
-                                                            name={isFav ? 'heart' : 'heart-outline'}
-                                                            size={15}
-                                                            color={isFav ? '#EF4444' : isSelected ? 'rgba(255,255,255,0.55)' : '#94A3B8'}
-                                                        />
-                                                    </TouchableOpacity>
-                                                </View>
 
-                                                {/* Center: Big Bold Volume + Validity */}
-                                                <View style={{ marginVertical: 6 }}>
-                                                    <Text style={{ fontSize: 20, fontWeight: '900', color: isSelected ? '#FFFFFF' : '#0F172A' }} numberOfLines={1}>
-                                                        {planInfo.volumeVal ? `${planInfo.volumeVal}${planInfo.volumeUnit}` : plan.name}
-                                                    </Text>
-                                                    <Text style={{ fontSize: 10.5, fontWeight: '600', color: isSelected ? 'rgba(255,255,255,0.72)' : '#64748B', marginTop: 1 }} numberOfLines={1}>
-                                                        {planInfo.validity || plan.validity || '30 Days'}
-                                                    </Text>
-                                                </View>
-
-                                                {/* Bottom: Crisp Price + Check */}
-                                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                                                    <Text style={{ fontSize: 15, fontWeight: '900', color: isSelected ? '#FDE047' : '#0D1B3E' }}>
-                                                        ₦{plan.price.toLocaleString()}
-                                                    </Text>
-                                                    {isSelected && <Ionicons name="checkmark-circle" size={17} color="#4ADE80" />}
-                                                </View>
-                                            </LinearGradient>
-                                        </TouchableOpacity>
+                                                    {/* Bottom: Crisp Price + Check */}
+                                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                                                        <Text style={{ fontSize: 12.5, fontWeight: '900', color: isSelected ? '#FDE047' : '#0D1B3E' }}>
+                                                            ₦{plan.price.toLocaleString()}
+                                                        </Text>
+                                                        {isSelected && <Ionicons name="checkmark-circle" size={14} color="#4ADE80" />}
+                                                    </View>
+                                                </LinearGradient>
+                                            </TouchableOpacity>
+                                        </Animated.View>
                                     );
                                 })}
                             </View>
