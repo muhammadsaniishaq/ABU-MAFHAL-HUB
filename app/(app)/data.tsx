@@ -4166,35 +4166,6 @@ export default function DataScreen() {
                     </View>
                 </TouchableOpacity>
             </Modal>
-
-            {/* ── Clean 3-Step Visual Progress Bar & Replay Guide Pill ── */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 4 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    {[
-                        { n: '1', label: 'Network', active: true },
-                        { n: '2', label: 'Number', active: Boolean(phoneNumber && phoneNumber.length >= 10) },
-                        { n: '3', label: 'Plan', active: Boolean(selectedPlan) },
-                    ].map((st, idx) => (
-                        <View key={st.n} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                            <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: st.active ? '#0D1B3E' : '#E2E8F0', justifyContent: 'center', alignItems: 'center' }}>
-                                <Text style={{ fontSize: 10, fontWeight: '800', color: st.active ? '#FFFFFF' : '#64748B' }}>{st.n}</Text>
-                            </View>
-                            <Text style={{ fontSize: 11, fontWeight: st.active ? '800' : '600', color: st.active ? '#0D1B3E' : '#64748B' }}>{st.label}</Text>
-                            {idx < 2 ? <Text style={{ color: '#CBD5E1', fontSize: 11 }}>›</Text> : null}
-                        </View>
-                    ))}
-                </View>
-                <TouchableOpacity
-                    onPress={() => {
-                        setTourStep(0);
-                        setShowTour(true);
-                    }}
-                    style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FEF3C7', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 12 }}
-                >
-                    <Ionicons name="help-circle" size={13} color="#D97706" />
-                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#B45309' }}>Guide</Text>
-                </TouchableOpacity>
-            </View>
         );
     }
 
