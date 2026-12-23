@@ -78,6 +78,115 @@ function DashboardContent() {
   const [copiedAcct, setCopiedAcct] = useState(false);
   const cardShimmer = useRef(new Animated.Value(-1)).current;
 
+  // ── Interactive Dashboard Spotlight Zoom Guide ──
+  const [showTour, setShowTour] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
+  const scrollViewRef = useRef<ScrollView | null>(null);
+  const sectionYRef = useRef<{ wallet: number; actions: number; telecom: number; rewards: number; transactions: number }>({
+    wallet: 0,
+    actions: 260,
+    telecom: 520,
+    rewards: 740,
+    transactions: 960,
+  });
+  const spotlightScale = useRef(new Animated.Value(1)).current;
+  const tooltipSlide = useRef(new Animated.Value(20)).current;
+  const staticOne = useRef(new Animated.Value(1)).current;
+
+  const DASHBOARD_TOUR_STEPS = [
+    {
+      key: 'wallet' as const,
+      badge: 'STEP 1 OF 5',
+      icon: 'wallet' as const,
+      title: '3D Wallet & 1-Tap Account Copy',
+      desc: 'Check your Naira, Virtual Card & Crypto balances here. Tap your Account Number to copy in 1 click, or tap Fund Wallet to top up instantly.',
+    },
+    {
+      key: 'actions' as const,
+      badge: 'STEP 2 OF 5',
+      icon: 'apps' as const,
+      title: 'Quick Services Hub',
+      desc: 'Buy Data, Airtime, Transfer, Pay Bills, NIN/BVN & more in 1 tap. Tap "Edit Actions" anytime to pin your favorite shortcuts.',
+    },
+    {
+      key: 'telecom' as const,
+      badge: 'STEP 3 OF 5',
+      icon: 'hardware-chip' as const,
+      title: 'Telecom & SIM Hub',
+      desc: 'Order Kirani SIM cards, fast 4G/5G Data bundles, and instant Airtime recharge directly from one dedicated hub.',
+    },
+    {
+      key: 'rewards' as const,
+      badge: 'STEP 4 OF 5',
+      icon: 'gift' as const,
+      title: 'Refer & Earn Cash Rewards',
+      desc: 'Share your unique referral link with friends and earn instant cash bonuses every time they transact!',
+    },
+    {
+      key: 'transactions' as const,
+      badge: 'STEP 5 OF 5',
+      icon: 'receipt' as const,
+      title: 'Live Recent Transactions',
+      desc: 'Monitor your latest deposits, purchases, and transfers in real time — tap "See All" for full receipts & history.',
+    },
+  ];
+
+  useEffect(() => {
+    AsyncStorage.getItem('@dashboard_spotlight_tour_v1')
+      .then((val) => {
+        if (!val) {
+          setTimeout(() => setShowTour(true), 850);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!showTour) {
+      spotlightScale.setValue(1);
+      return;
+    }
+    const activeKey = DASHBOARD_TOUR_STEPS[tourStep]?.key;
+    if (activeKey === 'wallet') {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+    } else if (activeKey && sectionYRef.current[activeKey] !== undefined) {
+      scrollViewRef.current?.scrollTo({ y: Math.max(0, sectionYRef.current[activeKey] - 24), animated: true });
+    }
+
+    spotlightScale.setValue(0.96);
+    tooltipSlide.setValue(18);
+    Animated.parallel([
+      Animated.spring(spotlightScale, { toValue: 1.02, friction: 6, tension: 70, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.spring(tooltipSlide, { toValue: 0, friction: 7, tension: 75, useNativeDriver: Platform.OS !== 'web' }),
+    ]).start();
+  }, [showTour, tourStep, spotlightScale, tooltipSlide]);
+
+  const closeTour = () => {
+    setShowTour(false);
+    spotlightScale.setValue(1);
+    AsyncStorage.setItem('@dashboard_spotlight_tour_v1', '1').catch(() => {});
+  };
+
+  const getSpotlightStyle = (key: 'wallet' | 'actions' | 'telecom' | 'rewards' | 'transactions') => {
+    if (!showTour) return { transform: [{ scale: staticOne }] } as any;
+    const isCurrent = DASHBOARD_TOUR_STEPS[tourStep]?.key === key;
+    if (isCurrent) {
+      return {
+        transform: [{ scale: spotlightScale }],
+        borderRadius: 24,
+        borderWidth: 2.5,
+        borderColor: '#F5A623',
+        shadowColor: '#F5A623',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.35,
+        shadowRadius: 16,
+        elevation: 14,
+        zIndex: 30,
+      } as any;
+    }
+    return { opacity: 0.25, transform: [{ scale: staticOne }] } as any;
+  };
+
   const copyToClipboard = async (value: string) => {
     const text = String(value || '').trim();
     if (!text) return false;
@@ -750,6 +859,7 @@ function DashboardContent() {
       <CelebrationConfetti settings={celebrationSettings} />
 
       <ScrollView 
+        ref={scrollViewRef}
         style={s.scrollView}
         contentContainerStyle={[{ paddingBottom: isWebDesktop ? 40 : 180 }, isWebDesktop && { maxWidth: 1280, width: '100%', alignSelf: 'center' }]}
         showsVerticalScrollIndicator={false}
@@ -839,6 +949,10 @@ function DashboardContent() {
         )}
 
         {/* ─── SEPARATE 3D ATM CARD HERO ─── */}
+        <Animated.View
+          onLayout={(e) => { sectionYRef.current.wallet = e.nativeEvent.layout.y; }}
+          style={getSpotlightStyle('wallet')}
+        >
         <LinearGradient
           colors={['#06112b', '#0d1f4a', '#112660']}
           style={[s.headerContainer, { paddingTop: 18, marginHorizontal: 14, marginTop: 12, borderRadius: 24, overflow: 'hidden' }]}
@@ -849,7 +963,7 @@ function DashboardContent() {
           <View style={s.decorCircle1} />
           <View style={s.decorCircle2} />
 
-          {/* ── Welcome Row ── */}
+          {/* ── Welcome Row + 1-Tap Guide Pill ── */}
           <View style={s.welcomeRow}>
             <View style={s.avatarWrapper}>
               <Image
@@ -868,6 +982,29 @@ function DashboardContent() {
                 </Text>
               </View>
             </View>
+            <TouchableOpacity
+              onPress={() => {
+                setTourStep(0);
+                setShowTour(true);
+              }}
+              activeOpacity={0.8}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                backgroundColor: 'rgba(245, 166, 35, 0.18)',
+                borderWidth: 1,
+                borderBottomWidth: 2.5,
+                borderColor: 'rgba(245, 166, 35, 0.5)',
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: 12,
+                marginLeft: 8,
+              }}
+            >
+              <Ionicons name="sparkles" size={13} color="#FDE047" />
+              <Text style={{ fontSize: 10.5, fontWeight: '900', color: '#FDE68A' }}>Guide</Text>
+            </TouchableOpacity>
           </View>
 
           {/* ── Floating 3D ATM Balance Card ── */}
@@ -1035,6 +1172,7 @@ function DashboardContent() {
             </View>
           </View>
         </LinearGradient>
+        </Animated.View>
 
         {/* ── Content Sections: 2-column on Desktop, 1-column on Mobile/Tablet ── */}
         {(() => {
@@ -1052,7 +1190,10 @@ function DashboardContent() {
           ) : null;
 
           const quickActionsEl = (
-            <View style={[s.section, isDesktop && { marginHorizontal: 0, marginTop: 0 }]}>
+            <Animated.View
+              onLayout={(e) => { sectionYRef.current.actions = e.nativeEvent.layout.y; }}
+              style={[s.section, isDesktop && { marginHorizontal: 0, marginTop: 0 }, getSpotlightStyle('actions')]}
+            >
               <View style={s.sectionHeader}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <Text style={s.sectionTitle}>Quick Actions</Text>
@@ -1107,7 +1248,7 @@ function DashboardContent() {
                   );
                 })}
               </View>
-            </View>
+            </Animated.View>
           );
 
           // ── Telecom & SIM Hub Dynamic Banner Slider ──
@@ -1133,7 +1274,10 @@ function DashboardContent() {
           const currentSlide = activeTelecomSlides[telecomSlideIdx % activeTelecomSlides.length] || activeTelecomSlides[0];
 
           const telecomHubEl = !isTelecomHidden ? (
-            <View style={[s.section, isDesktop && { marginHorizontal: 0 }]}>
+            <Animated.View
+              onLayout={(e) => { sectionYRef.current.telecom = e.nativeEvent.layout.y; }}
+              style={[s.section, isDesktop && { marginHorizontal: 0 }, getSpotlightStyle('telecom')]}
+            >
               {/* Sliding Telecom Hub Card */}
               <View
                 style={{
@@ -1230,7 +1374,7 @@ function DashboardContent() {
                   </TouchableOpacity>
                 </View>
               </View>
-            </View>
+            </Animated.View>
           ) : null;
 
           const payBillsEl = !safeHiddenFeatures.includes('feature_bills') ? (
@@ -1263,7 +1407,10 @@ function DashboardContent() {
           ) : null;
 
           const referEarnEl = !safeHiddenFeatures.includes('feature_rewards') ? (
-            <View style={[s.promoContainer, isDesktop && { marginHorizontal: 0 }]}>
+            <Animated.View
+              onLayout={(e) => { sectionYRef.current.rewards = e.nativeEvent.layout.y; }}
+              style={[s.promoContainer, isDesktop && { marginHorizontal: 0 }, getSpotlightStyle('rewards')]}
+            >
               <LinearGradient 
                 colors={['#071633', '#0e2652']} 
                 style={s.promoCard}
@@ -1281,7 +1428,7 @@ function DashboardContent() {
                   <Image source={require('../../assets/images/referral_gift.jpg')} style={s.promoGiftImage} resizeMode="contain" />
                 </View>
               </LinearGradient>
-            </View>
+            </Animated.View>
           ) : null;
 
           const reviewsEl = (
@@ -1314,7 +1461,10 @@ function DashboardContent() {
           );
 
           const transactionsEl = (
-            <View style={[s.section, isDesktop && { marginHorizontal: 0, marginTop: 0 }]}>
+            <Animated.View
+              onLayout={(e) => { sectionYRef.current.transactions = e.nativeEvent.layout.y; }}
+              style={[s.section, isDesktop && { marginHorizontal: 0, marginTop: 0 }, getSpotlightStyle('transactions')]}
+            >
               <View style={s.sectionHeader}>
                 <Text style={s.sectionTitle}>Recent Transactions</Text>
                 <TouchableOpacity onPress={() => router.push('/history')} activeOpacity={0.7}>
@@ -1378,7 +1528,7 @@ function DashboardContent() {
                   );
                 });
               })()}
-            </View>
+            </Animated.View>
           );
 
           const safePartners = Array.isArray(activePartners) ? activePartners : [];
@@ -1648,6 +1798,99 @@ function DashboardContent() {
           </View>
         </View>
       </Modal>
+
+      {/* ── INTERACTIVE DASHBOARD SPOTLIGHT ZOOM GUIDE TOOLTIP ── */}
+      {showTour && DASHBOARD_TOUR_STEPS[tourStep] && (() => {
+        const activeInfo = DASHBOARD_TOUR_STEPS[tourStep];
+        const showAtTop = activeInfo.key === 'rewards' || activeInfo.key === 'transactions';
+        return (
+          <Animated.View
+            style={{
+              position: 'absolute',
+              left: 16,
+              right: 16,
+              maxWidth: 460,
+              alignSelf: 'center',
+              ...(showAtTop
+                ? { top: Math.max(insets.top, 16) + 14 }
+                : { bottom: isWebDesktop ? 28 : Math.max(insets.bottom, 16) + 88 }),
+              zIndex: 99,
+              elevation: 20,
+              transform: [{ translateY: tooltipSlide }],
+            }}
+          >
+            <LinearGradient
+              colors={['#060D21', '#0D1B3E']}
+              style={{
+                borderRadius: 22,
+                padding: 16,
+                borderWidth: 1.5,
+                borderColor: '#F5A623',
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 10 },
+                shadowOpacity: 0.38,
+                shadowRadius: 18,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(245, 166, 35, 0.2)', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 10 }}>
+                  <Ionicons name={activeInfo.icon} size={13} color="#F5A623" />
+                  <Text style={{ fontSize: 10, fontWeight: '900', color: '#FDE68A', letterSpacing: 0.8 }}>
+                    {activeInfo.badge}
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={closeTour} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#94A3B8' }}>Skip</Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={{ fontSize: 16, fontWeight: '900', color: '#FFFFFF', marginBottom: 4 }}>
+                {activeInfo.title}
+              </Text>
+              <Text style={{ fontSize: 12.5, color: '#CBD5E1', lineHeight: 18, marginBottom: 14 }}>
+                {activeInfo.desc}
+              </Text>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <View style={{ flexDirection: 'row', gap: 5 }}>
+                  {DASHBOARD_TOUR_STEPS.map((_, idx) => (
+                    <View
+                      key={idx}
+                      style={{
+                        width: tourStep === idx ? 20 : 7,
+                        height: 7,
+                        borderRadius: 3.5,
+                        backgroundColor: tourStep === idx ? '#F5A623' : 'rgba(255,255,255,0.22)',
+                      }}
+                    />
+                  ))}
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {tourStep > 0 && (
+                    <TouchableOpacity
+                      onPress={() => setTourStep((st) => st - 1)}
+                      style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.12)' }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#FFFFFF' }}>Back</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (tourStep < DASHBOARD_TOUR_STEPS.length - 1) setTourStep((st) => st + 1);
+                      else closeTour();
+                    }}
+                    style={{ paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, backgroundColor: '#F5A623' }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '900', color: '#060D21' }}>
+                      {tourStep < DASHBOARD_TOUR_STEPS.length - 1 ? 'Next →' : 'Got It ✓'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </LinearGradient>
+          </Animated.View>
+        );
+      })()}
 
       <GlobalAnnouncementModal />
     </View>
