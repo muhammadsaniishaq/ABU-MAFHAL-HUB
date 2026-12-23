@@ -255,6 +255,7 @@ export default function DataScreen() {
     const planBounce = useRef(new Animated.Value(1)).current;
     const plansFade = useRef(new Animated.Value(1)).current;
     const plansSlide = useRef(new Animated.Value(0)).current;
+    const staticOne = useRef(new Animated.Value(1)).current;
 
     const triggerNetBounce = () => {
         netBounce.setValue(0.92);
@@ -265,15 +266,6 @@ export default function DataScreen() {
         planBounce.setValue(0.93);
         Animated.spring(planBounce, { toValue: 1, friction: 5, tension: 110, useNativeDriver: true }).start();
     };
-
-    useEffect(() => {
-        plansFade.setValue(0.35);
-        plansSlide.setValue(10);
-        Animated.parallel([
-            Animated.timing(plansFade, { toValue: 1, duration: 220, useNativeDriver: true }),
-            Animated.spring(plansSlide, { toValue: 0, friction: 8, tension: 90, useNativeDriver: true }),
-        ]).start();
-    }, [network, planTypeFilter, planFilter, plansFade, plansSlide]);
 
     const TOUR_STEPS = [
         {
@@ -355,7 +347,7 @@ export default function DataScreen() {
     };
 
     const getSpotlightAnimStyle = (key: 'network' | 'phone' | 'plans' | 'pay') => {
-        if (!showTour) return undefined;
+        if (!showTour) return { transform: [{ scale: staticOne }] } as any;
         const isCurrent = TOUR_STEPS[tourStep]?.key === key;
         if (isCurrent) {
             return {
@@ -373,7 +365,7 @@ export default function DataScreen() {
                 zIndex: 30,
             } as any;
         }
-        return { opacity: 0.24 } as any;
+        return { opacity: 0.24, transform: [{ scale: staticOne }] } as any;
     };
     const [showNetworkDropdown, setShowNetworkDropdown] = useState(false);
     const [phoneNumber, setPhoneNumber] = useState('');
@@ -519,6 +511,16 @@ export default function DataScreen() {
     // Plan Type Dropdown State
     const [planTypeFilter, setPlanTypeFilter] = useState<string>('All');
     const [showPlanTypeModal, setShowPlanTypeModal] = useState(false);
+
+    // Smoothly animate plans grid whenever network, category, or duration filter changes
+    useEffect(() => {
+        plansFade.setValue(0.35);
+        plansSlide.setValue(10);
+        Animated.parallel([
+            Animated.timing(plansFade, { toValue: 1, duration: 220, useNativeDriver: true }),
+            Animated.spring(plansSlide, { toValue: 0, friction: 8, tension: 90, useNativeDriver: true }),
+        ]).start();
+    }, [network, planTypeFilter, planFilter, plansFade, plansSlide]);
 
     // Brand Theme (Navy, White & Gold) & Vendor Filtering State
     const [vendorFilter, setVendorFilter] = useState<string>('All');
@@ -1793,7 +1795,7 @@ export default function DataScreen() {
                                         key={net.id}
                                         style={{
                                             flex: 1,
-                                            transform: [{ scale: isSelected ? netBounce : 1 }, { translateY: isSelected ? -2 : 0 }],
+                                            transform: [{ scale: isSelected ? netBounce : staticOne }, { translateY: isSelected ? -2 : 0 }],
                                         }}
                                     >
                                         <TouchableOpacity
@@ -2268,7 +2270,7 @@ export default function DataScreen() {
                                             key={plan.id}
                                             style={{
                                                 width: '31.5%',
-                                                transform: [{ scale: isSelected ? planBounce : 1 }, { translateY: isSelected ? -2 : 0 }],
+                                                transform: [{ scale: isSelected ? planBounce : staticOne }, { translateY: isSelected ? -2 : 0 }],
                                             }}
                                         >
                                             <TouchableOpacity
