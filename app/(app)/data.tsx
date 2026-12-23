@@ -1,4 +1,4 @@
-import { View, Text, TouchableOpacity, TextInput, ScrollView, Alert, ActivityIndicator, Image, KeyboardAvoidingView, Platform, LayoutAnimation, Modal, FlatList, StyleSheet, Linking, Pressable, Animated } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, Alert, ActivityIndicator, Image, KeyboardAvoidingView, Platform, LayoutAnimation, Modal, FlatList, StyleSheet, Linking, Pressable, Animated, useWindowDimensions } from 'react-native';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -227,15 +227,34 @@ const T = {
 
 
 const cleanNigerianPhone = (raw: string): string => {
-    let p = (raw || '').replace(/\D/g, '');
-    if (p.startsWith('2340') && p.length === 14) {
+    const str = String(raw || '').trim();
+    if (!str) return '';
+
+    // 1. If pasted text has surrounding words/spaces/WhatsApp marks, extract the Nigerian phone number cleanly
+    const embeddedMatch = str.match(
+        /(?:\+?0{0,2}234|0)[\s\-().\u200B-\u200F\u202A-\u202E]*0?[789]\d{2}[\s\-().\u200B-\u200F\u202A-\u202E]*\d{3}[\s\-().\u200B-\u200F\u202A-\u202E]*\d{4}/
+    );
+    const source = embeddedMatch ? embeddedMatch[0] : str;
+
+    // 2. Strip all spaces, dashes, +, brackets, and invisible characters
+    let p = source.replace(/\D/g, '');
+
+    // 3. Remove Nigerian country code (+234 / 234 / 00234 / 2340) and normalize to leading 0
+    if (p.startsWith('002340')) {
+        p = '0' + p.slice(6);
+    } else if (p.startsWith('00234')) {
+        p = '0' + p.slice(5);
+    } else if (p.startsWith('2340') && p.length >= 12) {
         p = '0' + p.slice(4);
-    } else if (p.startsWith('234') && p.length === 13) {
-        p = '0' + p.slice(3);
-    } else if (p.length === 10 && !p.startsWith('0')) {
+    } else if (p.startsWith('234') && (p.length >= 11 || source.includes('+'))) {
+        const rest = p.slice(3);
+        p = rest.startsWith('0') ? rest : '0' + rest;
+    } else if (p.length === 10 && /^[789]/.test(p)) {
         p = '0' + p;
     }
-    if (p.length > 11 && p.startsWith('0')) {
+
+    // 4. Enforce crisp 11-digit Nigerian format
+    if (p.length > 11) {
         p = p.slice(0, 11);
     }
     return p;
@@ -629,7 +648,9 @@ function DataScreenContent() {
     const [contactSearch, setContactSearch] = useState('');
     
     const router = useRouter();
+    const { width: windowWidth } = useWindowDimensions();
     const isWeb = Platform.OS === 'web';
+    const hasBottomTabBar = !(isWeb && windowWidth >= 768);
     const headerTopPadding = Math.max(insets.top, Platform.OS === 'android' ? 32 : 20) + 12;
 
     // Initial Data Load (Parallel Execution)
@@ -701,17 +722,26 @@ function DataScreenContent() {
         loadDeviceContacts(false);
     };
 
-    // Quick Paste from Clipboard
+    // Quick Paste from Clipboard (supports spaces, +234 / 234 / 00234 country codes & Web fallback)
     const handlePasteFromClipboard = async () => {
         try {
-            const clip = await Clipboard.getStringAsync();
+            let clip = '';
+            try {
+                clip = await Clipboard.getStringAsync();
+            } catch (_) {}
+            if (!clip && Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+                try {
+                    clip = await navigator.clipboard.readText();
+                } catch (_) {}
+            }
             if (clip) {
                 const cleaned = cleanNigerianPhone(clip);
                 if (cleaned && cleaned.length === 11) {
                     setPhoneNumber(cleaned);
                     detectNetwork(cleaned);
+                    triggerNetBounce();
                     try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
-                    showBrandAlert("Phone Pasted", `Pasted: ${cleaned}`, "success");
+                    showBrandAlert("Phone Pasted", `Formatted & ready: ${cleaned}`, "success");
                 } else if (cleaned) {
                     setPhoneNumber(cleaned);
                     detectNetwork(cleaned);
@@ -799,7 +829,7 @@ function DataScreenContent() {
                 const { data } = await supabase.from('profiles').select('balance, phone').eq('id', user.id).single();
                 if (data) {
                     setBalance(Number(data.balance) || 0);
-                    const safePhone = data.phone ? String(data.phone) : '';
+                    const safePhone = data.phone ? cleanNigerianPhone(String(data.phone)) : '';
                     if (safePhone) {
                         setUserPhone(safePhone);
                         // Pre-fill phone number if currently in 'self' mode
@@ -1041,8 +1071,15 @@ function DataScreenContent() {
     }, []);
 
     const handlePhoneChange = (text: string) => {
-        setPhoneNumber(text);
-        detectNetwork(text);
+        const cleaned = cleanNigerianPhone(text);
+        setPhoneNumber(cleaned);
+        detectNetwork(cleaned);
+        if (cleaned.length >= 4 && cleaned !== phoneNumber) {
+            const carrier = getCarrierForPhone(cleaned);
+            if (carrier && carrier.id !== network) {
+                triggerNetBounce();
+            }
+        }
     };
 
     const handlePickContact = async () => {
@@ -1859,7 +1896,7 @@ function DataScreenContent() {
                     ref={scrollViewRef}
                     style={{ flex: 1 }}
                     contentContainerStyle={[
-                        { paddingHorizontal: 15, paddingTop: 14, paddingBottom: 155 },
+                        { paddingHorizontal: 15, paddingTop: 14, paddingBottom: hasBottomTabBar ? 230 : 155 },
                         isWeb && s.webPageContainer,
                     ]}
                     showsVerticalScrollIndicator={false}
@@ -2201,7 +2238,6 @@ function DataScreenContent() {
                                             placeholderTextColor="#94A3B8"
                                             value={phoneNumber}
                                             onChangeText={handlePhoneChange}
-                                            maxLength={11}
                                         />
                                         {phoneNumber.length === 0 ? (
                                             <TouchableOpacity onPress={handlePasteFromClipboard} style={{ width: 31, height: 31, borderRadius: 9, backgroundColor: '#FFFFFF', borderWidth: 1, borderBottomWidth: 2.5, borderColor: '#CBD5E1', alignItems: 'center', justifyContent: 'center' }}>
@@ -2680,7 +2716,9 @@ function DataScreenContent() {
                     style={[
                         s.bottomButtonWrapper,
                         {
-                            paddingBottom: Math.max(insets.bottom, Platform.OS === 'ios' ? 20 : 14) + 8,
+                            paddingBottom: hasBottomTabBar
+                                ? Math.max(insets.bottom, Platform.OS === 'ios' ? 20 : 14) + 84
+                                : Math.max(insets.bottom, Platform.OS === 'ios' ? 20 : 14) + 8,
                             backgroundColor: '#FFFFFF',
                             borderTopWidth: 1.5,
                             borderTopColor: isPayReady ? 'rgba(245, 166, 35, 0.45)' : '#E2E8F0',
@@ -2782,7 +2820,7 @@ function DataScreenContent() {
                         right: 16,
                         ...(activeTourInfo.key === 'pay' || activeTourInfo.key === 'plans'
                             ? { top: headerTopPadding + 10 }
-                            : { bottom: Math.max(insets.bottom, 16) + 92 }),
+                            : { bottom: Math.max(insets.bottom, 16) + (hasBottomTabBar ? 164 : 92) }),
                         zIndex: 99,
                         elevation: 20,
                         transform: [{ translateY: tooltipSlide }],
@@ -3386,9 +3424,8 @@ function DataScreenContent() {
                                             placeholderTextColor="#94a3b8"
                                             keyboardType="phone-pad"
                                             value={newBenPhone}
-                                            maxLength={11}
                                             onChangeText={(t) => {
-                                                const cleaned = t.replace(/\D/g, '');
+                                                const cleaned = cleanNigerianPhone(t);
                                                 setNewBenPhone(cleaned);
                                                 const carrier = getCarrierForPhone(cleaned);
                                                 if (carrier) setNewBenNetwork(carrier.id);
@@ -3397,7 +3434,11 @@ function DataScreenContent() {
                                         <TouchableOpacity
                                             onPress={async () => {
                                                 try {
-                                                    const clip = await Clipboard.getStringAsync();
+                                                    let clip = '';
+                                                    try { clip = await Clipboard.getStringAsync(); } catch (_) {}
+                                                    if (!clip && Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+                                                        try { clip = await navigator.clipboard.readText(); } catch (_) {}
+                                                    }
                                                     if (clip) {
                                                         const clean = cleanNigerianPhone(clip);
                                                         setNewBenPhone(clean);
