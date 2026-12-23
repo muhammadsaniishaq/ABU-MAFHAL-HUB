@@ -43,7 +43,18 @@ serve(async (req) => {
         const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
 
         const body = await req.json();
-        const { action, identifier, code, channel, purpose = 'profile_completion', userId, name } = body;
+        const {
+            action,
+            identifier,
+            code,
+            channel,
+            purpose = 'profile_completion',
+            userId,
+            name,
+            fallbackEmail,
+            resetToken,
+            newPassword
+        } = body;
 
         if (!action) {
             return new Response(JSON.stringify({ success: false, message: 'Action is required (send or verify)' }), {
@@ -197,25 +208,25 @@ serve(async (req) => {
             }
 
             let deliveryResult = { success: false, channel: targetChannel, details: '' };
+            const deliveredVia: string[] = [];
 
-            // 1. Channel: WHATSAPP
+            // 1. Channel: WHATSAPP (Strict honest server delivery — NEVER return wa.me URL or fake success!)
             if (targetChannel === 'whatsapp') {
                 const intlPhone = toInternationalPhone(cleanId);
                 const localPhone = toLocalPhone(cleanId);
                 const secrets = await getSystemSecrets([
                     'WHATSAPP_PHONE_NUMBER_ID', 
                     'WHATSAPP_ACCESS_TOKEN', 
-                    'WHATSAPP_BOT_NUMBER',
                     'BIGI_API_TOKEN', 
                     'BIGI_API_PIN', 
                     'BIGIHUB_BASE_URL'
                 ]);
                 const phoneId = secrets['WHATSAPP_PHONE_NUMBER_ID'] || Deno.env.get('WHATSAPP_PHONE_NUMBER_ID');
                 const accessToken = secrets['WHATSAPP_ACCESS_TOKEN'] || Deno.env.get('WHATSAPP_ACCESS_TOKEN');
-                const botNumber = (secrets['WHATSAPP_BOT_NUMBER'] || '09065645747').replace(/\D/g, '');
-                const intlBotNumber = botNumber.startsWith('0') ? '234' + botNumber.slice(1) : (botNumber.startsWith('234') ? botNumber : '2349065645747');
 
                 let waSuccess = false;
+                let smsSuccess = false;
+                let emailSuccess = false;
 
                 if (phoneId && accessToken) {
                     try {
@@ -239,7 +250,7 @@ serve(async (req) => {
                         const waData = await waRes.json().catch(() => null);
                         if (waRes.ok && waData?.messages?.[0]?.id) {
                             waSuccess = true;
-                            deliveryResult = { success: true, channel: 'whatsapp', details: 'Sent directly via WhatsApp' };
+                            deliveredVia.push('WhatsApp');
                         } else {
                             console.warn("[send-otp] Meta WhatsApp text attempt notice:", waRes.status, waData);
                             
@@ -277,7 +288,7 @@ serve(async (req) => {
                                 const tplData = await tplRes.json().catch(() => null);
                                 if (tplRes.ok && tplData?.messages?.[0]?.id) {
                                     waSuccess = true;
-                                    deliveryResult = { success: true, channel: 'whatsapp', details: 'Sent via WhatsApp Template' };
+                                    deliveredVia.push('WhatsApp');
                                 }
                             } catch (_) {}
                         }
@@ -286,7 +297,7 @@ serve(async (req) => {
                     }
                 }
 
-                // Resilient Multi-Channel Fallback: Also dispatch via SMS so user ALWAYS receives OTP
+                // Automatic SMS fallback if WhatsApp Cloud API did not deliver
                 if (!waSuccess) {
                     const smsToken = secrets['BIGI_API_TOKEN'];
                     const smsPin = secrets['BIGI_API_PIN'] || '1234';
@@ -294,7 +305,7 @@ serve(async (req) => {
 
                     if (smsToken && localPhone) {
                         try {
-                            await fetch(`${smsBaseUrl}/sms/`, {
+                            const smsRes = await fetch(`${smsBaseUrl}/sms/`, {
                                 method: 'POST',
                                 headers: {
                                     'Authorization': `Token ${smsToken}`,
@@ -306,30 +317,85 @@ serve(async (req) => {
                                     message: `Your Abu Mafhal Sub verification code is: ${generatedOtp}. Valid for 10 minutes.`,
                                     pin: smsPin
                                 })
-                            }).catch(() => {});
-                        } catch (_) {}
-                    }
-
-                    // Also check if user has an email and send to email as well
-                    if (userId) {
-                        try {
-                            const { data: userProf } = await supabaseAdmin.from('profiles').select('email').eq('id', userId).maybeSingle();
-                            if (userProf?.email) {
-                                await sendEmail(
-                                    userProf.email,
-                                    `🔐 Abu Mafhal Sub WhatsApp/SMS Verification Code: ${generatedOtp}`,
-                                    `Your Abu Mafhal Sub verification code is: ${generatedOtp}. Valid for 10 minutes.`,
-                                    undefined,
-                                    supabaseAdmin
-                                ).catch(() => {});
+                            });
+                            const smsData = await smsRes.json().catch(() => null);
+                            if (smsRes.ok && smsData?.success !== false && smsData?.status !== 'failed') {
+                                smsSuccess = true;
+                                deliveredVia.push('SMS');
                             }
                         } catch (_) {}
                     }
 
-                    deliveryResult = { 
-                        success: true, 
-                        channel: 'whatsapp', 
-                        details: 'Verification code generated and dispatched via WhatsApp Bot & SMS' 
+                    // Automatic Email fallback if user has a verified/known email address
+                    let resolvedEmail = (typeof fallbackEmail === 'string' && fallbackEmail.includes('@')) ? fallbackEmail.trim().toLowerCase() : '';
+                    if (!resolvedEmail && userId) {
+                        try {
+                            const { data: userProf } = await supabaseAdmin.from('profiles').select('email').eq('id', userId).maybeSingle();
+                            if (userProf?.email && userProf.email.includes('@')) {
+                                resolvedEmail = userProf.email.trim().toLowerCase();
+                            }
+                        } catch (_) {}
+                    }
+                    if (!resolvedEmail && !waSuccess && !smsSuccess) {
+                        try {
+                            const last10 = cleanId.replace(/\D/g, '').slice(-10);
+                            if (last10.length === 10) {
+                                const { data: byPhone } = await supabaseAdmin
+                                    .from('profiles')
+                                    .select('email')
+                                    .or(`phone.ilike.%${last10},whatsapp_number.ilike.%${last10}`)
+                                    .limit(1)
+                                    .maybeSingle();
+                                if (byPhone?.email && byPhone.email.includes('@')) {
+                                    resolvedEmail = byPhone.email.trim().toLowerCase();
+                                }
+                            }
+                        } catch (_) {}
+                    }
+
+                    if (resolvedEmail) {
+                        try {
+                            const emailHtml = `
+                                <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; max-width: 500px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
+                                    <div style="text-align: center; margin-bottom: 20px;">
+                                        <h2 style="color: #0f172a; margin: 0; font-size: 22px; font-weight: 800;">ABU MAFHAL SUB</h2>
+                                        <p style="color: #64748b; font-size: 13px; margin-top: 4px;">Mandatory Security Verification</p>
+                                    </div>
+                                    <div style="background-color: #f8fafc; border-radius: 10px; padding: 20px; text-align: center; margin-bottom: 20px; border: 1px dashed #cbd5e1;">
+                                        <span style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 1px;">Your 6-Digit Security Code</span>
+                                        <div style="font-size: 36px; font-weight: 900; letter-spacing: 6px; color: #0f172a; margin: 12px 0;">${generatedOtp}</div>
+                                        <span style="font-size: 12px; color: #e11d48; font-weight: 600;">Valid for 10 minutes • Never share</span>
+                                    </div>
+                                    <p style="font-size: 13px; color: #334155; line-height: 1.6;">Hello ${name || 'Valued User'}, enter this code in Abu Mafhal Sub to verify your identity.</p>
+                                </div>
+                            `;
+                            const emRes = await sendEmail(
+                                resolvedEmail,
+                                `🔐 Abu Mafhal Sub Verification Code: ${generatedOtp}`,
+                                `Your Abu Mafhal Sub verification code is: ${generatedOtp}. Valid for 10 minutes.`,
+                                emailHtml,
+                                supabaseAdmin
+                            );
+                            if (emRes?.success) {
+                                emailSuccess = true;
+                                deliveredVia.push('Email');
+                            }
+                        } catch (_) {}
+                    }
+                }
+
+                // STRICT HONESTY: Succeed ONLY if at least ONE real channel actually delivered the OTP!
+                if (waSuccess || smsSuccess || emailSuccess) {
+                    deliveryResult = {
+                        success: true,
+                        channel: deliveredVia.join(' & ').toLowerCase(),
+                        details: `Verification code sent via ${deliveredVia.join(' & ')}`
+                    };
+                } else {
+                    deliveryResult = {
+                        success: false,
+                        channel: 'whatsapp',
+                        details: 'Unable to deliver verification code right now. Please try Email OTP or retry shortly.'
                     };
                 }
             } 
@@ -400,22 +466,36 @@ serve(async (req) => {
                 );
 
                 if (emailRes && emailRes.success) {
-                    deliveryResult = { success: true, channel: 'email', details: `Sent via ${emailRes.method || 'Email'}` };
+                    deliveredVia.push('Email');
+                    deliveryResult = { success: true, channel: 'email', details: `Sent via Email` };
                 } else {
                     deliveryResult = { success: false, channel: 'email', details: emailRes?.error || 'Email delivery failed' };
                 }
             }
 
-            // 🛡️ SECURITY: NEVER leak the OTP code in the HTTP response body or URL!
+            // If delivery actually failed across all channels, purge the unsent OTP row
+            if (!deliveryResult.success) {
+                await supabaseAdmin
+                    .from('user_otps')
+                    .delete()
+                    .eq('identifier', cleanId)
+                    .eq('purpose', purpose)
+                    .eq('code', generatedOtp);
+            }
+
+            // 🛡️ SECURITY: NEVER leak the OTP code or a manual WhatsApp URL in the HTTP response!
             return new Response(JSON.stringify({
                 success: deliveryResult.success,
                 channel: targetChannel,
+                deliveredVia: deliveredVia,
                 identifier: cleanId,
-                message: deliveryResult.success ? `Verification code sent to ${cleanId}` : deliveryResult.details,
+                message: deliveryResult.success
+                    ? `Verification code sent via ${deliveredVia.length > 0 ? deliveredVia.join(' & ') : targetChannel}.`
+                    : deliveryResult.details,
                 expiresAt: expiresAt
             }), {
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-                status: 200
+                status: deliveryResult.success ? 200 : 503
             });
         }
 
@@ -506,10 +586,26 @@ serve(async (req) => {
             }
 
             // Immediately mark OTP as verified to prevent replay attacks
-            await supabaseAdmin
-                .from('user_otps')
-                .update({ verified: true })
-                .eq('id', matchedOtp.id);
+            // For password recovery, issue a single-use cryptographic resetToken stored server-side
+            let issuedResetToken: string | null = null;
+            if (purpose === 'recovery') {
+                const tokenBytes = new Uint8Array(24);
+                crypto.getRandomValues(tokenBytes);
+                issuedResetToken = Array.from(tokenBytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+                await supabaseAdmin
+                    .from('user_otps')
+                    .update({
+                        verified: true,
+                        code: `RESET:${issuedResetToken}`,
+                        expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString()
+                    })
+                    .eq('id', matchedOtp.id);
+            } else {
+                await supabaseAdmin
+                    .from('user_otps')
+                    .update({ verified: true })
+                    .eq('id', matchedOtp.id);
+            }
 
             const activeUserId = userId || matchedOtp.user_id;
 
@@ -548,7 +644,111 @@ serve(async (req) => {
                 success: true,
                 message: 'Verification successful!',
                 identifier: cleanId,
-                channel: matchedOtp.channel
+                channel: matchedOtp.channel,
+                ...(issuedResetToken ? { resetToken: issuedResetToken } : {})
+            }), {
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                status: 200
+            });
+        }
+
+        // ==========================================
+        // ACTION: COMPLETE PASSWORD RESET (STRICT SERVER-VERIFIED OTP TOKEN ONLY!)
+        // ==========================================
+        if (action === 'complete_password_reset') {
+            if (!identifier || !resetToken || !newPassword) {
+                return new Response(JSON.stringify({
+                    success: false,
+                    message: 'Email, OTP reset token, and new password are required.'
+                }), {
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                    status: 400
+                });
+            }
+
+            if (String(newPassword).length < 6) {
+                return new Response(JSON.stringify({
+                    success: false,
+                    message: 'New password must be at least 6 characters.'
+                }), {
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                    status: 400
+                });
+            }
+
+            const cleanId = String(identifier).trim().toLowerCase();
+            const expectedCode = `RESET:${String(resetToken).trim()}`;
+            const nowIso = new Date().toISOString();
+
+            const { data: verifiedResetRow } = await supabaseAdmin
+                .from('user_otps')
+                .select('id, user_id')
+                .eq('identifier', cleanId)
+                .eq('purpose', 'recovery')
+                .eq('verified', true)
+                .eq('code', expectedCode)
+                .gte('expires_at', nowIso)
+                .order('created_at', { ascending: false })
+                .limit(1)
+                .maybeSingle();
+
+            if (!verifiedResetRow) {
+                return new Response(JSON.stringify({
+                    success: false,
+                    message: 'Invalid or expired OTP verification session. Please request a fresh 6-digit code.'
+                }), {
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                    status: 403
+                });
+            }
+
+            // Immediately consume (delete) the reset token so it can NEVER be replayed!
+            await supabaseAdmin.from('user_otps').delete().eq('id', verifiedResetRow.id);
+
+            const { data: targetProfile } = await supabaseAdmin
+                .from('profiles')
+                .select('id, status, is_banned')
+                .ilike('email', cleanId)
+                .maybeSingle();
+
+            if (!targetProfile?.id) {
+                return new Response(JSON.stringify({
+                    success: false,
+                    message: 'Account not found.'
+                }), {
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                    status: 404
+                });
+            }
+
+            if (targetProfile.is_banned === true || String(targetProfile.status || 'active').toLowerCase() === 'suspended') {
+                return new Response(JSON.stringify({
+                    success: false,
+                    message: 'This account is suspended. Please contact support.'
+                }), {
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                    status: 403
+                });
+            }
+
+            const { error: passErr } = await supabaseAdmin.auth.admin.updateUserById(targetProfile.id, {
+                password: String(newPassword),
+                email_confirm: true
+            });
+
+            if (passErr) {
+                return new Response(JSON.stringify({
+                    success: false,
+                    message: passErr.message || 'Failed to update password.'
+                }), {
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                    status: 500
+                });
+            }
+
+            return new Response(JSON.stringify({
+                success: true,
+                message: 'Password updated securely via verified OTP.'
             }), {
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
                 status: 200

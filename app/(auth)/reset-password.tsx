@@ -22,7 +22,7 @@ import { useAppSettings } from '../../hooks/useAppSettings';
 export default function ResetPasswordScreen() {
     const { settings } = useAppSettings();
     const router = useRouter();
-    const params = useLocalSearchParams<{ email?: string }>();
+    const params = useLocalSearchParams<{ email?: string; resetToken?: string }>();
 
     const [email, setEmail] = useState<string>(params.email || '');
     const [newPassword, setNewPassword] = useState('');
@@ -96,26 +96,25 @@ export default function ResetPasswordScreen() {
                 }
             }
 
-            // Fallback via Edge Function authority if user session is absent
-            if (!updateSucceeded && email) {
-                try {
-                    const { data: edgeRes, error: edgeErr } = await supabase.functions.invoke('admin-reset-password', {
-                        body: {
-                            email: email.trim(),
-                            newPassword: newPassword,
-                            sendEmailNotification: false
-                        }
-                    });
-                    if (!edgeErr && edgeRes?.success !== false) {
-                        updateSucceeded = true;
+            // 🛡️ Complete Password Reset ONLY via authenticated session OR single-use server-verified OTP resetToken!
+            if (!updateSucceeded && email && params.resetToken) {
+                const { data: edgeRes, error: edgeErr } = await supabase.functions.invoke('send-otp', {
+                    body: {
+                        action: 'complete_password_reset',
+                        identifier: email.trim().toLowerCase(),
+                        resetToken: String(params.resetToken),
+                        newPassword: newPassword
                     }
-                } catch (edgeEx) {
-                    console.log('admin-reset-password invocation error:', edgeEx);
+                });
+                if (!edgeErr && edgeRes?.success === true) {
+                    updateSucceeded = true;
+                } else {
+                    throw new Error(edgeRes?.message || edgeErr?.message || 'OTP verification session expired. Please request a fresh 6-digit OTP.');
                 }
             }
 
-            if (!updateSucceeded && !session?.user) {
-                throw new Error('Unable to reset password. Please request a new 6-digit code or check your internet connection.');
+            if (!updateSucceeded) {
+                throw new Error('Mandatory 6-digit OTP verification is required to reset your password. Please request a fresh code.');
             }
 
             // Attempt seamless sign-in with the new password

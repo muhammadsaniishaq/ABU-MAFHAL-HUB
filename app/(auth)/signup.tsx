@@ -708,29 +708,25 @@ export default function SignupScreen() {
                 await AsyncStorage.setItem('pending_referral_code', referralCode.trim());
             }
 
-            // 2. Dispatch 6-digit OTP code directly to user's email via high-speed Resend / Multi-channel engine
-            let dispatchedWaUrl: string | null = null;
-            try {
-                const { data: otpRes, error: otpErr } = await supabase.functions.invoke('send-otp', {
-                    body: {
-                        action: 'send',
-                        identifier: cleanEmailLower,
-                        channel: 'email',
-                        purpose: 'signup',
-                        name: cleanFullName
-                    }
-                });
+            // 2. MANDATORY OTP DISPATCH: Account registration CANNOT proceed unless server actually delivers OTP!
+            const { data: otpRes, error: otpErr } = await supabase.functions.invoke('send-otp', {
+                body: {
+                    action: 'send',
+                    identifier: cleanEmailLower,
+                    channel: 'email',
+                    purpose: 'signup',
+                    name: cleanFullName
+                }
+            });
 
-                if (otpRes?.success) {
-                    await AsyncStorage.setItem(`otp_dispatched_at_${cleanEmailLower}`, String(Date.now()));
-                    await AsyncStorage.setItem(`recovery_otp_time_${cleanEmailLower}`, String(Date.now()));
-                }
-                if (otpRes?.whatsapp_url) {
-                    dispatchedWaUrl = otpRes.whatsapp_url;
-                }
-            } catch (err) {
-                console.log('send-otp dispatch notice in signup:', err);
+            if (otpErr || !otpRes?.success) {
+                const dispatchErr = otpRes?.message || otpErr?.message || 'Unable to send your 6-digit verification code right now. Please verify your email address and try again.';
+                notifyUser('OTP Delivery Required 🔒', dispatchErr);
+                setLoading(false);
+                return;
             }
+
+            await AsyncStorage.setItem(`otp_dispatched_at_${cleanEmailLower}`, String(Date.now()));
 
             // 3. Show success confirmation modal & navigate to OTP verification screen
             setShowSuccessModal(true);

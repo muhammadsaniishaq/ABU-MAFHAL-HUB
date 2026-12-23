@@ -82,12 +82,12 @@ export default function CompleteProfileScreen() {
     const [initialLoading, setInitialLoading] = useState<boolean>(true);
     const [submitting, setSubmitting] = useState<boolean>(false);
 
-    // WhatsApp OTP Modal State
+    // Server OTP Verification Modal State (ZERO manual WhatsApp URL bypass!)
     const [showOtpModal, setShowOtpModal] = useState<boolean>(false);
     const [otpCode, setOtpCode] = useState<string[]>(new Array(6).fill(''));
     const [otpLoading, setOtpLoading] = useState<boolean>(false);
     const [otpCountdown, setOtpCountdown] = useState<number>(60);
-    const [whatsappUrl, setWhatsappUrl] = useState<string | null>(null);
+    const [deliveredChannelLabel, setDeliveredChannelLabel] = useState<string>('SMS / Email');
     const [activeWaTarget, setActiveWaTarget] = useState<string>('');
     const otpInputRefs = useRef<Array<TextInput | null>>([]);
 
@@ -341,7 +341,7 @@ export default function CompleteProfileScreen() {
                 return;
             }
 
-            // 🚀 6. DISPATCH WHATSAPP OTP VIA SEND-OTP EDGE FUNCTION
+            // 🚀 6. MANDATORY SERVER OTP DISPATCH (Direct delivery via WhatsApp API / SMS / Email — NEVER opens WhatsApp manually!)
             const targetIdentifier = waVal.formatted;
             setActiveWaTarget(targetIdentifier);
 
@@ -353,16 +353,18 @@ export default function CompleteProfileScreen() {
                     purpose: 'profile_completion',
                     userId: currentUserId,
                     name: fullName.trim(),
+                    fallbackEmail: userEmail || undefined,
                 }
             });
 
-            if (sendErr || sendData?.success === false) {
-                throw new Error(sendData?.message || sendErr?.message || 'Failed to dispatch WhatsApp verification code.');
+            if (sendErr || !sendData?.success) {
+                throw new Error(sendData?.message || sendErr?.message || 'Unable to send your 6-digit verification code right now. Please try again.');
             }
 
-            if (sendData?.whatsapp_url) {
-                setWhatsappUrl(sendData.whatsapp_url);
-            }
+            const viaList = Array.isArray(sendData?.deliveredVia) && sendData.deliveredVia.length > 0
+                ? sendData.deliveredVia.join(' & ')
+                : 'SMS / Email';
+            setDeliveredChannelLabel(viaList);
 
             setOtpCode(new Array(6).fill(''));
             setOtpCountdown(60);
@@ -433,21 +435,23 @@ export default function CompleteProfileScreen() {
                     purpose: 'profile_completion',
                     userId: userId,
                     name: fullName.trim(),
+                    fallbackEmail: userEmail || undefined,
                 }
             });
 
-            if (error || data?.success === false) {
-                throw new Error(data?.message || 'Failed to resend WhatsApp code.');
+            if (error || !data?.success) {
+                throw new Error(data?.message || error?.message || 'Failed to resend verification code.');
             }
 
-            if (data?.whatsapp_url) {
-                setWhatsappUrl(data.whatsapp_url);
-            }
+            const viaList = Array.isArray(data?.deliveredVia) && data.deliveredVia.length > 0
+                ? data.deliveredVia.join(' & ')
+                : 'SMS / Email';
+            setDeliveredChannelLabel(viaList);
 
             setOtpCountdown(60);
-            const notice = `Fresh 6-digit WhatsApp code sent to ${activeWaTarget || phone}!`;
+            const notice = `A fresh 6-digit security code has been automatically sent via ${viaList}!`;
             if (Platform.OS === 'web') alert(notice);
-            else Alert.alert('Code Sent 🟢', notice);
+            else Alert.alert('Code Sent 🔐', notice);
         } catch (err: any) {
             Alert.alert('Resend Failed', err.message || 'Unable to resend OTP.');
         } finally {
@@ -866,29 +870,17 @@ export default function CompleteProfileScreen() {
             >
                 <View style={styles.modalOverlay}>
                     <View style={styles.otpModalCard}>
-                        {/* WhatsApp Emblem */}
+                        {/* Security Shield Emblem */}
                         <View style={styles.otpIconBadgeWa}>
-                            <Ionicons name="logo-whatsapp" size={28} color="#16A34A" />
+                            <Ionicons name="shield-checkmark" size={28} color="#16A34A" />
                         </View>
 
-                        <Text style={styles.otpTitle}>Verify WhatsApp</Text>
+                        <Text style={styles.otpTitle}>Mandatory OTP Verification</Text>
                         <Text style={styles.otpSubtitle}>
-                            We sent a 6-digit security code directly to your WhatsApp on{' '}
+                            Enter the 6-digit security code automatically sent via{' '}
+                            <Text style={styles.otpHighlight}>{deliveredChannelLabel}</Text> for{' '}
                             <Text style={styles.otpHighlight}>{activeWaTarget || phone}</Text>
                         </Text>
-
-                        {/* Open WhatsApp Direct Button */}
-                        {whatsappUrl && (
-                            <TouchableOpacity
-                                style={styles.openWhatsappPill}
-                                onPress={() => Linking.openURL(whatsappUrl).catch(() => {})}
-                                activeOpacity={0.8}
-                            >
-                                <Ionicons name="logo-whatsapp" size={16} color="#16A34A" />
-                                <Text style={styles.openWhatsappText}>Open WhatsApp to View Code</Text>
-                                <Ionicons name="open-outline" size={13} color="#16A34A" />
-                            </TouchableOpacity>
-                        )}
 
                         {/* 6 Digit Inputs */}
                         <View style={styles.otpRow}>

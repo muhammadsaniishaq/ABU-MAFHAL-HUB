@@ -28,8 +28,7 @@ Deno.serve(async (req) => {
             username,
             phone,
             referral_code,
-            country = 'Nigeria',
-            skipOtp = false
+            country = 'Nigeria'
         } = body;
 
         // 1. Validation
@@ -54,16 +53,53 @@ Deno.serve(async (req) => {
             authHeader === `Bearer ${supabaseServiceRoleKey}` ||
             req.headers.get('x-internal-service') === supabaseServiceRoleKey;
 
-        // 🛡️ SECURITY LOCK 1: Strictly block public registration using official corporate domains!
-        if (
-            !isInternalServiceCall &&
-            (cleanEmail.endsWith('@abumafhal.com') || cleanEmail.endsWith('@abumafhal.com.ng'))
-        ) {
+        const emailDomain = cleanEmail.split('@')[1] || '';
+        const DISPOSABLE_DOMAINS = new Set([
+            'tempmail.com', '10minutemail.com', 'mailinator.com', 'guerrillamail.com',
+            'sharklasers.com', 'throwawaymail.com', 'getairmail.com', 'yopmail.com',
+            'dispostable.com', 'trashmail.com', 'fakeinbox.com', 'burnermail.io',
+            'mytemp.email', 'crazymailing.com', 'armyspy.com', 'cuvox.de', 'dayrep.com',
+            'einrot.com', 'fleckens.hu', 'gustr.com', 'jourrapide.com', 'rhyta.com',
+            'superrito.com', 'teleworm.us', 'mohmal.com', 'generator.email', 'temp-mail.org',
+            'tempail.com', 'emailondeck.com', 'mailcatch.com', 'inboxkitten.com',
+            'maildrop.cc', 'tempmailo.com', 'internxt.com', 'fakemailgenerator.com',
+            'nada.ltd', 'mohmal.im', 'mohmal.in', 'emailfake.com', 'crazymail.com',
+            'zillamail.com', 'temp-mail.io', 'minuteinbox.com', 'disposablemail.com'
+        ]);
+
+        if (!emailDomain || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+            return new Response(JSON.stringify({
+                success: false,
+                error: "Please enter a valid email address."
+            }), {
+                status: 400,
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+            });
+        }
+
+        // 🛡️ SECURITY LOCK 1: Strictly block corporate domains (including subdomains) & disposable temp emails!
+        const isCorporateDomain =
+            emailDomain === 'abumafhal.com' ||
+            emailDomain.endsWith('.abumafhal.com') ||
+            emailDomain === 'abumafhal.com.ng' ||
+            emailDomain.endsWith('.abumafhal.com.ng');
+
+        if (!isInternalServiceCall && isCorporateDomain) {
             return new Response(JSON.stringify({
                 success: false,
                 error: "Public registration with official corporate email domains is strictly prohibited."
             }), {
                 status: 403,
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+            });
+        }
+
+        if (!isInternalServiceCall && DISPOSABLE_DOMAINS.has(emailDomain)) {
+            return new Response(JSON.stringify({
+                success: false,
+                error: "Disposable or temporary email addresses are not permitted. Please use your real email."
+            }), {
+                status: 400,
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' }
             });
         }
@@ -80,9 +116,10 @@ Deno.serve(async (req) => {
             });
         }
 
-        // 🛡️ SECURITY LOCK 3: Require server-verified signup OTP (email or WhatsApp phone) before creating an account!
+        // 🛡️ SECURITY LOCK 3: Require server-verified signup OTP (email or phone) within last 15 mins!
+        let verifiedOtpIdToConsume: string | null = null;
         if (!isInternalServiceCall) {
-            const thirtyMinsAgo = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+            const fifteenMinsAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString();
             const last10Phone = phoneDigits.slice(-10);
             const identifierFilter = last10Phone
                 ? `identifier.eq.${cleanEmail},identifier.ilike.%${last10Phone}`
@@ -94,7 +131,7 @@ Deno.serve(async (req) => {
                 .or(identifierFilter)
                 .eq('purpose', 'signup')
                 .eq('verified', true)
-                .gte('created_at', thirtyMinsAgo)
+                .gte('created_at', fifteenMinsAgo)
                 .order('created_at', { ascending: false })
                 .limit(1)
                 .maybeSingle();
@@ -102,12 +139,13 @@ Deno.serve(async (req) => {
             if (!verifiedOtpRow) {
                 return new Response(JSON.stringify({
                     success: false,
-                    error: "OTP verification is required before completing registration."
+                    error: "Mandatory 6-digit OTP verification is required before completing registration."
                 }), {
                     status: 403,
                     headers: { ...corsHeaders, 'Content-Type': 'application/json' }
                 });
             }
+            verifiedOtpIdToConsume = verifiedOtpRow.id;
         }
 
         if (password.length < 6) {
@@ -164,15 +202,13 @@ Deno.serve(async (req) => {
         const { data: createdAuth, error: createAuthError } = await supabaseAdmin.auth.admin.createUser({
             email: cleanEmail,
             password: password,
-            email_confirm: true, // Auto-confirm email in Supabase Auth to eliminate "Error sending confirmation email"
+            email_confirm: true, // Confirmed strictly because server-verified OTP already succeeded above!
             user_metadata: {
                 full_name: cleanFullName,
                 username: cleanUsername,
                 phone: cleanPhone,
                 referral_code: cleanReferral || null,
-                country: country,
-                account_password: password,
-                temp_password: password
+                country: country
             }
         });
 
@@ -239,22 +275,11 @@ Deno.serve(async (req) => {
             }
         }
 
-        // 6. Automatically dispatch 6-Digit Verification OTP via send-otp if not skipped
-        if (!skipOtp) {
+        // 6. Consume (delete) verified signup OTP immediately so it can NEVER be replayed!
+        if (verifiedOtpIdToConsume) {
             try {
-                await supabaseAdmin.functions.invoke('send-otp', {
-                    body: {
-                        action: 'send',
-                        identifier: cleanEmail,
-                        channel: 'email',
-                        purpose: 'signup',
-                        userId: newUser.id,
-                        name: cleanFullName
-                    }
-                });
-            } catch (otpErr) {
-                console.warn("[auth-signup] OTP dispatch notice:", otpErr);
-            }
+                await supabaseAdmin.from('user_otps').delete().eq('id', verifiedOtpIdToConsume);
+            } catch (_) {}
         }
 
         // 7. Background Auto Virtual Account Dispatch

@@ -13,6 +13,7 @@ import WebDesktopHeader from '../../components/WebDesktopHeader';
 import { useAppSettings, formatWhatsAppPhone } from '../../hooks/useAppSettings';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppRatingModal from '../../components/AppRatingModal';
+import { supabase } from '../../services/supabase';
 
 const LOCK_TIMEOUT = 10 * 60 * 1000; // 10 minutes in milliseconds
 
@@ -59,6 +60,36 @@ export default function AppLayout() {
 
         // Refresh timestamp to extend active session
         AsyncStorage.setItem('last_security_verification_time', String(Date.now())).catch(err => console.log(err));
+
+        // 🛡️ Live Session Security Enforcer: Evict suspended/banned accounts & enforce phone + OTP completion
+        (async () => {
+            try {
+                const { data: { user } } = await supabase.auth.getUser();
+                if (!user) return;
+                const { data: prof } = await supabase
+                    .from('profiles')
+                    .select('status, is_banned, phone, role')
+                    .eq('id', user.id)
+                    .maybeSingle();
+
+                if (!prof) return;
+                const statusLower = String(prof.status || 'active').toLowerCase();
+                if (prof.is_banned === true || statusLower === 'suspended' || statusLower === 'banned') {
+                    await supabase.auth.signOut().catch(() => {});
+                    await AsyncStorage.removeItem('has_active_session').catch(() => {});
+                    router.replace('/(auth)/login' as any);
+                    return;
+                }
+
+                const TRUSTED_ADMINS = ['sale.abumafhal@gmail.com', 'abumafhal@gmail.com', 'admin@abumafhal.com', 'muhammadsaniisyaku3@gmail.com'];
+                const userEmailLower = String(user.email || '').toLowerCase().trim();
+                const isPrivileged = TRUSTED_ADMINS.includes(userEmailLower) || ['admin', 'super_admin', 'owner'].includes(String(prof.role || '').toLowerCase());
+                const phoneDigits = String(prof.phone || '').replace(/\D/g, '');
+                if (!isPrivileged && phoneDigits.length < 10) {
+                    router.replace('/(auth)/complete-profile' as any);
+                }
+            } catch (_) {}
+        })();
 
         return () => {
             if (loop) loop.stop();

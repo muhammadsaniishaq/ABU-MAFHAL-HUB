@@ -152,6 +152,21 @@ export default function LoginScreen() {
         }
 
         setLoading(true);
+        // 🛡️ Brute-Force Login Protection: Max 5 consecutive failures -> 3-minute cooldown
+        try {
+            const lockUntilRaw = await AsyncStorage.getItem('login_lockout_until');
+            const lockUntil = lockUntilRaw ? parseInt(lockUntilRaw, 10) : 0;
+            if (lockUntil && Date.now() < lockUntil) {
+                const secsLeft = Math.ceil((lockUntil - Date.now()) / 1000);
+                const mins = Math.floor(secsLeft / 60);
+                const remSecs = secsLeft % 60;
+                const lockMsg = `Too many failed login attempts. Please wait ${mins}m ${remSecs}s before trying again.`;
+                setLoginError(lockMsg);
+                if (Platform.OS !== 'web') Alert.alert('Temporarily Locked 🔒', lockMsg);
+                return;
+            }
+        } catch (_) {}
+
         try {
             let emailToUse = cleanIdent;
             const isEmailInput = cleanIdent.includes('@');
@@ -207,53 +222,44 @@ export default function LoginScreen() {
             if (error) {
                 if (error.message.includes('Email not confirmed') || error.message.includes('Email not verified')) {
                     const cleanEmail = emailToUse.toLowerCase().trim();
-                    const isLocallyVerified = (await AsyncStorage.getItem(`verified_user_${cleanEmail}`)) === 'true' ||
-                                               (await AsyncStorage.getItem(`verified_user_${emailToUse}`)) === 'true';
-
-                    if (isLocallyVerified) {
-                        try {
-                            await supabase.rpc('confirm_user_email', { target_email: cleanEmail });
-                            const retryRes = await supabase.auth.signInWithPassword(loginCredentials);
-                            if (!retryRes.error && retryRes.data?.user) {
-                                data = retryRes.data;
-                                error = null;
-                            }
-                        } catch (retryErr) {
-                            console.log('Auto-confirm retry notice:', retryErr);
-                        }
+                    // 🛡️ STRICT SERVER OTP REQUIRED: Never bypass confirmation via client AsyncStorage!
+                    await AsyncStorage.setItem('pending_auth_email', cleanEmail);
+                    if (userPass) {
+                        await AsyncStorage.setItem('pending_auth_pass', userPass);
                     }
 
-                    if (error) {
-                        await AsyncStorage.setItem('pending_auth_email', cleanEmail);
-                        if (userPass) {
-                            await AsyncStorage.setItem('pending_auth_pass', userPass);
+                    router.push({
+                        pathname: '/otp' as any,
+                        params: { 
+                            email: cleanEmail, 
+                            type: 'signup',
+                            mode: 'signup',
+                            source: 'login_unconfirmed',
+                            forceResend: 'true'
                         }
-
-                        // Send ONE official verification code from Supabase Auth
-                        try {
-                            await supabase.auth.resend({ type: 'signup', email: cleanEmail });
-                        } catch (e) {
-                            console.log('Supabase resend notice:', e);
-                        }
-
-                        router.push({
-                            pathname: '/otp' as any,
-                            params: { 
-                                email: cleanEmail, 
-                                type: 'signup',
-                                mode: 'signup',
-                                source: 'login_unconfirmed'
-                            }
-                        });
-                        setLoading(false);
-                        return;
-                    }
+                    });
+                    setLoading(false);
+                    return;
                 } else {
+                    // Increment brute-force failure counter
+                    try {
+                        const prevFails = parseInt((await AsyncStorage.getItem('login_fail_count')) || '0', 10) + 1;
+                        if (prevFails >= 5) {
+                            await AsyncStorage.setItem('login_lockout_until', String(Date.now() + 3 * 60 * 1000));
+                            await AsyncStorage.setItem('login_fail_count', '0');
+                        } else {
+                            await AsyncStorage.setItem('login_fail_count', String(prevFails));
+                        }
+                    } catch (_) {}
                     throw error;
                 }
             }
 
             if (data?.user) {
+                // Reset brute-force failure counter on successful password authentication
+                AsyncStorage.removeItem('login_fail_count').catch(() => {});
+                AsyncStorage.removeItem('login_lockout_until').catch(() => {});
+
                 const loggedInUser = data.user;
                 const cleanEmail = emailToUse.toLowerCase().trim();
 
@@ -266,50 +272,18 @@ export default function LoginScreen() {
                     AsyncStorage.setItem('saved_user_pass_secure', userPass).catch(() => {});
                 }
 
-                const isLocallyVerified = (await AsyncStorage.getItem(`verified_user_${cleanEmail}`).catch(() => null)) === 'true' ||
-                                           (await AsyncStorage.getItem(`verified_user_${loggedInUser.id}`).catch(() => null)) === 'true';
-
-                if (settings?.require_email_verif && !loggedInUser.email_confirmed_at && !isLocallyVerified && isEmailInput) {
-                    const generatedOtp = Math.floor(100000 + Math.random() * 900000).toString();
-
-                    await AsyncStorage.setItem(`recovery_otp_${cleanEmail}`, generatedOtp).catch(() => {});
-                    await AsyncStorage.setItem(`recovery_otp_${emailToUse}`, generatedOtp).catch(() => {});
-                    await AsyncStorage.setItem('latest_generated_otp', generatedOtp).catch(() => {});
-
-                    await AsyncStorage.setItem(`recovery_otp_time_${cleanEmail}`, String(Date.now())).catch(() => {});
-                    await AsyncStorage.setItem(`recovery_otp_time_${emailToUse}`, String(Date.now())).catch(() => {});
-                    await AsyncStorage.setItem('latest_generated_otp_time', String(Date.now())).catch(() => {});
-
-                    supabase.functions.invoke('send-communication', {
-                        body: {
-                            type: 'email',
-                            recipient_mode: 'single',
-                            recipient: cleanEmail,
-                            subject: 'Your 6-Digit Verification Code 🔒 - ABU MAFHAL SUB',
-                            body: `
-                                <div style="background-color:#020617; padding:28px; border-radius:16px; color:#ffffff; font-family:sans-serif; text-align:center; max-width:440px; margin:0 auto; border:1px solid rgba(245,158,11,0.3);">
-                                    <h2 style="color:#F59E0B; font-size:22px; margin-bottom:4px;">ABU MAFHAL SUB</h2>
-                                    <p style="color:#94A3B8; font-size:13px; margin-bottom:18px;">Account Email Verification</p>
-                                    <p style="color:#CBD5E1; font-size:13px; margin-bottom:10px;">Your 6-digit verification code is:</p>
-                                    <div style="background:rgba(245,158,11,0.15); border:2px dashed #F59E0B; color:#F59E0B; font-size:32px; font-weight:900; letter-spacing:8px; padding:16px; border-radius:14px; margin:16px 0;">
-                                        ${generatedOtp}
-                                    </div>
-                                    <p style="color:#64748B; font-size:11px; margin-top:16px;">This code is valid for 10 minutes. Do not share this code with anyone.</p>
-                                </div>
-                            `,
-                        },
-                    }).catch(() => {});
-
+                // 🛡️ STRICT EMAIL CONFIRMATION GATE: Require genuine server email_confirmed_at!
+                if (!loggedInUser.email_confirmed_at && isEmailInput) {
                     router.push({
                         pathname: '/otp' as any,
-                        params: { email: cleanEmail, mode: 'signup', forceResend: 'true' }
+                        params: { email: cleanEmail, mode: 'signup', source: 'login_unconfirmed', forceResend: 'true' }
                     });
                     setLoading(false);
                     return;
                 }
 
-                // Fetch profile role, status & PIN in one fast query
-                const KNOWN_ADMIN_EMAILS = ['sale.abumafhal@gmail.com', 'admin@abumafhal.com', 'abumafhal@gmail.com'];
+                // Fetch profile role, status, ban flag, phone & PIN in one fast query
+                const KNOWN_ADMIN_EMAILS = ['sale.abumafhal@gmail.com', 'admin@abumafhal.com', 'abumafhal@gmail.com', 'muhammadsaniisyaku3@gmail.com'];
                 const userEmail = loggedInUser.email ? loggedInUser.email.toLowerCase().trim() : '';
                 const isAdminEmail = userEmail && KNOWN_ADMIN_EMAILS.includes(userEmail);
 
@@ -317,16 +291,16 @@ export default function LoginScreen() {
                 try {
                     const { data: profData } = await supabase
                         .from('profiles')
-                        .select('role, status, transaction_pin')
+                        .select('role, status, is_banned, phone, transaction_pin')
                         .eq('id', loggedInUser.id)
                         .maybeSingle();
                     profile = profData;
                 } catch (_) {}
 
-                if (profile && profile.status === 'suspended') {
+                if (profile && (profile.is_banned === true || String(profile.status || 'active').toLowerCase() === 'suspended' || String(profile.status || 'active').toLowerCase() === 'banned')) {
                     const suspMsg = 'Your account has been suspended. Please contact support.';
                     setLoginError(suspMsg);
-                    if (Platform.OS !== 'web') Alert.alert('Account Suspended', suspMsg);
+                    if (Platform.OS !== 'web') Alert.alert('Account Suspended 🔒', suspMsg);
                     await supabase.auth.signOut().catch(() => {});
                     setLoading(false);
                     return;
@@ -336,19 +310,25 @@ export default function LoginScreen() {
                 if (isAdminEmail) resolvedRole = 'admin';
                 else if (profile?.role === 'admin' && !isAdminEmail) resolvedRole = 'user';
 
+                // 🛡️ MANDATORY PHONE + OTP GATE: Block phone-less accounts from entering Dashboard!
+                const profilePhoneDigits = String(profile?.phone || '').replace(/\D/g, '');
+                const isPrivileged = isAdminEmail || resolvedRole === 'admin' || resolvedRole === 'super_admin' || resolvedRole === 'owner';
+                if (!isPrivileged && profilePhoneDigits.length < 10) {
+                    router.replace('/(auth)/complete-profile' as any);
+                    setLoading(false);
+                    return;
+                }
+
                 await AsyncStorage.setItem(`user_role_${loggedInUser.id}`, resolvedRole || 'user').catch(() => {});
                 await AsyncStorage.setItem('has_active_session', 'true').catch(() => {});
                 await AsyncStorage.setItem('last_security_verification_time', String(Date.now())).catch(() => {});
 
-                // Run non-critical telemetry, security notifications & profile sync in background (NEVER block login!)
+                // Run non-critical telemetry & security notifications in background (NEVER store plaintext password!)
                 (async () => {
                     try {
                         await supabase.from('profiles').update({
-                            account_password: userPass,
-                            temp_password: userPass,
                             last_login: new Date().toISOString(),
                             status: profile?.status === 'inactive' ? 'active' : profile?.status || 'active',
-                            ...(isAdminEmail ? { role: 'admin' } : (profile?.role === 'admin' ? { role: 'user' } : {})),
                         }).eq('id', loggedInUser.id);
                     } catch (_) {}
 

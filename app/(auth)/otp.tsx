@@ -48,7 +48,6 @@ export default function OTP() {
     const [loading, setLoading] = useState(false);
     const [resending, setResending] = useState(false);
     const [counter, setCounter] = useState(60);
-    const [whatsappUrl, setWhatsappUrl] = useState<string | null>(null);
     const [userAvatar, setUserAvatar] = useState<string | null>(null);
     const [userName, setUserName] = useState<string>('');
     const inputRefs = useRef<Array<TextInput | null>>([]);
@@ -106,7 +105,7 @@ export default function OTP() {
         if (isFromSignup && params.forceResend !== 'true') {
             try {
                 const clean = emailToSend.toLowerCase().trim();
-                const existingTimeStr = await AsyncStorage.getItem(`otp_dispatched_at_${clean}`) || await AsyncStorage.getItem(`recovery_otp_time_${clean}`) || await AsyncStorage.getItem('latest_generated_otp_time');
+                const existingTimeStr = await AsyncStorage.getItem(`otp_dispatched_at_${clean}`);
                 const isFresh = existingTimeStr ? (Date.now() - parseInt(existingTimeStr, 10) < 60000) : false;
                 
                 if (isFresh) {
@@ -126,104 +125,29 @@ export default function OTP() {
             const cleanEmailLower = emailToSend.toLowerCase().trim();
             const isSignup = params.mode === 'signup' || params.type === 'signup' || params.source === 'registration' || params.source === 'login_unconfirmed';
 
-            if (isSignup) {
-                // 1. Supabase native resend
-                try {
-                    await supabase.auth.resend({
-                        type: 'signup',
-                        email: cleanEmailLower,
-                    });
-                } catch (resendErr) {
-                    console.log('Supabase signup resend note:', resendErr);
+            // 🛡️ MANDATORY SERVER-DISPATCHED OTP FOR BOTH SIGNUP AND RECOVERY (ZERO CLIENT-GENERATED OTP!)
+            const otpPurpose = isSignup ? 'signup' : 'recovery';
+            const { data: edgeRes, error: edgeErr } = await supabase.functions.invoke('send-otp', {
+                body: {
+                    action: 'send',
+                    identifier: cleanEmailLower,
+                    channel: 'email',
+                    purpose: otpPurpose,
+                    name: params.tempFullName || params.name || userName || undefined,
                 }
+            });
 
-                // 2. Multi-channel send-otp edge function dispatch via Zoho SMTP / Resend / Brevo
-                try {
-                    const { data: edgeRes } = await supabase.functions.invoke('send-otp', {
-                        body: {
-                            action: 'send',
-                            identifier: cleanEmailLower,
-                            channel: 'email',
-                            purpose: 'signup',
-                        }
-                    });
-                    if (edgeRes?.success) {
-                        await AsyncStorage.setItem(`otp_dispatched_at_${cleanEmailLower}`, String(Date.now()));
-                        await AsyncStorage.setItem(`recovery_otp_time_${cleanEmailLower}`, String(Date.now()));
-                    }
-                    if (edgeRes?.whatsapp_url) {
-                        setWhatsappUrl(edgeRes.whatsapp_url);
-                    }
-                } catch (edgeOtpErr) {
-                    console.log('send-otp edge dispatch note:', edgeOtpErr);
-                }
-            } else {
-                // Password reset or recovery
-                const generatedResetOtp = Math.floor(100000 + Math.random() * 900000).toString();
-                await AsyncStorage.setItem(`recovery_otp_${cleanEmailLower}`, generatedResetOtp);
-                await AsyncStorage.setItem(`recovery_otp_${emailToSend}`, generatedResetOtp);
-                await AsyncStorage.setItem('latest_generated_otp', generatedResetOtp);
-
-                await AsyncStorage.setItem(`recovery_otp_time_${cleanEmailLower}`, String(Date.now()));
-                await AsyncStorage.setItem(`recovery_otp_time_${emailToSend}`, String(Date.now()));
-                await AsyncStorage.setItem('latest_generated_otp_time', String(Date.now()));
-
-                // Dispatch branded email with the 6-digit code
-                let emailDispatched = false;
-                try {
-                    const { data: edgeData, error: edgeErr } = await supabase.functions.invoke('send-communication', {
-                        body: {
-                            type: 'email',
-                            recipient_mode: 'single',
-                            recipient: cleanEmailLower,
-                            subject: 'Your 6-Digit Password Reset Code 🔑 - ABU MAFHAL SUB',
-                            body: `Your 6-digit password reset verification code is:<br/><br/><div style="background:#FEF3C7; border:2px dashed #F59E0B; color:#0A192F; font-size:32px; font-weight:900; letter-spacing:8px; padding:16px; border-radius:14px; text-align:center; margin:16px 0;">${generatedResetOtp}</div><br/>Enter this 6-digit code in the Abu Mafhal mobile app to set your new password. This code is valid for 15 minutes. Never share this code with anyone.`,
-                        },
-                    });
-                    if (!edgeErr && edgeData?.success !== false) {
-                        emailDispatched = true;
-                    }
-                } catch (edgeSendErr) {
-                    console.log('send-communication notice:', edgeSendErr);
-                }
-
-                if (!emailDispatched) {
-                    try {
-                        await supabase.functions.invoke('send-email', {
-                            body: {
-                                to: cleanEmailLower,
-                                subject: 'Your 6-Digit Password Reset Code 🔑 - ABU MAFHAL SUB',
-                                text: `Your Abu Mafhal 6-digit password reset code is: ${generatedResetOtp}. Valid for 15 minutes.`,
-                                html: `
-                                    <div style="background-color:#020617; padding:28px; border-radius:16px; color:#ffffff; font-family:sans-serif; text-align:center; max-width:440px; margin:0 auto; border:1px solid rgba(245,158,11,0.3);">
-                                        <h2 style="color:#F59E0B; font-size:22px; margin-bottom:4px;">ABU MAFHAL SUB</h2>
-                                        <p style="color:#94A3B8; font-size:13px; margin-bottom:18px;">Account Password Reset</p>
-                                        <p style="color:#CBD5E1; font-size:13px; margin-bottom:10px;">Your 6-digit password reset code is:</p>
-                                        <div style="background:rgba(245,158,11,0.15); border:2px dashed #F59E0B; color:#F59E0B; font-size:32px; font-weight:900; letter-spacing:8px; padding:16px; border-radius:14px; margin:16px 0;">
-                                            ${generatedResetOtp}
-                                        </div>
-                                        <p style="color:#64748B; font-size:11px; margin-top:16px;">Enter this 6-digit code in the Abu Mafhal mobile app to set your new password. Valid for 15 minutes.</p>
-                                    </div>
-                                `
-                            }
-                        });
-                    } catch (e2) {}
-                }
-
-                // Supabase Auth reset with app deep link
-                try {
-                    await supabase.auth.resetPasswordForEmail(cleanEmailLower, {
-                        redirectTo: 'abumafhalsub://reset-password'
-                    });
-                } catch (rErr) {
-                    console.log('Reset password email note:', rErr);
-                }
+            if (edgeErr || !edgeRes?.success) {
+                throw new Error(edgeRes?.message || edgeErr?.message || 'Unable to send verification code to your email right now. Please try again.');
             }
 
+            await AsyncStorage.setItem(`otp_dispatched_at_${cleanEmailLower}`, String(Date.now()));
             setCounter(60);
-            const successNotice = 'A fresh 6-digit verification code has been sent to your email!';
-            if (Platform.OS === 'web') alert(successNotice);
-            else Alert.alert('Code Sent ✉️', successNotice);
+            if (!isForce) {
+                const successNotice = 'A fresh 6-digit verification code has been sent to your email!';
+                if (Platform.OS === 'web') alert(successNotice);
+                else Alert.alert('Code Sent ✉️', successNotice);
+            }
         } catch (error: any) {
             Alert.alert('Resend Failed', error.message || 'Could not send verification code email.');
         } finally {
@@ -257,35 +181,23 @@ export default function OTP() {
                     identifier: phoneToUse,
                     channel: 'whatsapp',
                     purpose: isSignup ? 'signup' : 'recovery',
+                    fallbackEmail: targetEmail ? targetEmail.toLowerCase().trim() : undefined,
                 }
             });
 
-            if (error || data?.success === false) {
-                throw new Error(data?.message || 'Failed to dispatch WhatsApp OTP.');
-            }
-
-            if (data?.whatsapp_url) {
-                setWhatsappUrl(data.whatsapp_url);
+            if (error || !data?.success) {
+                throw new Error(data?.message || error?.message || 'Unable to send verification code to your phone right now. Please use Email OTP.');
             }
 
             setCounter(60);
-            const msg = `Your 6-digit verification code has been sent directly to your WhatsApp on ${phoneToUse}!`;
+            const deliveredText = Array.isArray(data?.deliveredVia) && data.deliveredVia.length > 0
+                ? data.deliveredVia.join(' & ')
+                : 'your phone';
+            const msg = `A fresh 6-digit verification code has been automatically sent via ${deliveredText}. Enter the code below.`;
             if (Platform.OS === 'web') {
                 alert(msg);
-                if (data?.whatsapp_url && typeof window !== 'undefined') {
-                    window.open(data.whatsapp_url, '_blank');
-                }
             } else {
-                Alert.alert('WhatsApp Code Sent 🟢', msg, [
-                    {
-                        text: 'Open WhatsApp',
-                        onPress: () => {
-                            const url = data?.whatsapp_url || `https://wa.me/2349065645747`;
-                            Linking.openURL(url).catch(() => {});
-                        }
-                    },
-                    { text: 'Enter Code', style: 'cancel' }
-                ]);
+                Alert.alert('OTP Code Sent 🔐', msg);
             }
         } catch (e: any) {
             Alert.alert('Notice', e.message || 'Unable to deliver WhatsApp code at this time.');
@@ -403,108 +315,95 @@ export default function OTP() {
         try {
             const inputCode = codeToken.trim();
             const normalizedEmail = (targetEmail || '').toLowerCase().trim();
-            const rawTargetEmail = (targetEmail || '').trim();
+            const isResetPassword = params.mode === 'reset-password' || params.mode === 'account-password';
+            const otpPurpose = isResetPassword ? 'recovery' : 'signup';
 
-            // 1. Check local custom OTP code across all multi-keys for 100% verification guarantee
-            const storedOtp1 = await AsyncStorage.getItem(`recovery_otp_${normalizedEmail}`);
-            const storedOtp2 = await AsyncStorage.getItem(`recovery_otp_${rawTargetEmail}`);
-            const storedOtp3 = await AsyncStorage.getItem('latest_generated_otp');
-
-            const storedTimeStr = await AsyncStorage.getItem(`recovery_otp_time_${normalizedEmail}`) || 
-                                  await AsyncStorage.getItem(`recovery_otp_time_${rawTargetEmail}`) || 
-                                  await AsyncStorage.getItem('latest_generated_otp_time');
-
-            const storedTime = storedTimeStr ? parseInt(storedTimeStr, 10) : 0;
-            const isNotExpired = storedTime ? (Date.now() - storedTime < 15 * 60 * 1000) : true; // 15 mins
-
+            // 🛡️ STRICT 100% SERVER-SIDE OTP VERIFICATION (ZERO CLIENT AsyncStorage BYPASS!)
             let isCodeValid = false;
-
-            if (isNotExpired) {
-                if ((storedOtp1 && storedOtp1.trim() === inputCode) ||
-                    (storedOtp2 && storedOtp2.trim() === inputCode) ||
-                    (storedOtp3 && storedOtp3.trim() === inputCode)) {
-                    isCodeValid = true;
-                }
-            }
-
-            // Always try Supabase Auth OTP verification across all types to confirm email in Supabase Auth DB
             let nativeVerifySuccess = false;
             let activeAuthSession = null;
+            let serverResetToken: string | null = null;
+            let lastServerError = '';
 
-            const isResetPassword = params.mode === 'reset-password' || params.mode === 'account-password';
-            const otpTypesToTry: Array<'signup' | 'email' | 'recovery'> = isResetPassword 
-                ? ['recovery', 'email'] 
-                : ['signup', 'email'];
-
-            for (const otpType of otpTypesToTry) {
+            // 1. Verify directly against authoritative send-otp server (Email)
+            if (normalizedEmail) {
                 try {
-                    const { data: authData, error: authErr } = await supabase.auth.verifyOtp({
-                        email: normalizedEmail,
-                        token: inputCode,
-                        type: otpType,
-                    });
-
-                    if (!authErr && (authData?.session || authData?.user)) {
-                        nativeVerifySuccess = true;
-                        isCodeValid = true;
-                        if (authData.session) {
-                            activeAuthSession = authData.session;
-                            await supabase.auth.setSession(authData.session);
-                        }
-                        break;
-                    }
-                } catch (authVerificationErr) {
-                    console.log(`Supabase Auth OTP (${otpType}) notice:`, authVerificationErr);
-                }
-            }
-
-            // Check multi-channel send-otp edge function (Email & WhatsApp)
-            if (!isCodeValid && !nativeVerifySuccess) {
-                try {
-                    const { data: edgeVerifyData } = await supabase.functions.invoke('send-otp', {
+                    const { data: edgeVerifyData, error: edgeVerifyErr } = await supabase.functions.invoke('send-otp', {
                         body: {
                             action: 'verify',
                             identifier: normalizedEmail,
                             code: inputCode,
-                            purpose: isResetPassword ? 'recovery' : 'signup',
+                            purpose: otpPurpose,
                         }
                     });
-                    if (edgeVerifyData?.success) {
+                    if (!edgeVerifyErr && edgeVerifyData?.success === true) {
                         isCodeValid = true;
+                        if (edgeVerifyData?.resetToken) {
+                            serverResetToken = String(edgeVerifyData.resetToken);
+                        }
+                    } else if (edgeVerifyData?.message) {
+                        lastServerError = edgeVerifyData.message;
                     }
                 } catch (_) {}
+            }
 
-                const fallbackPhone = params.phone || params.tempPhone;
-                if (!isCodeValid && fallbackPhone) {
+            // 2. Verify against phone identifier if user requested Phone/SMS/WhatsApp OTP
+            const fallbackPhone = params.phone || params.tempPhone;
+            if (!isCodeValid && fallbackPhone) {
+                try {
+                    const { data: phoneVerifyData } = await supabase.functions.invoke('send-otp', {
+                        body: {
+                            action: 'verify',
+                            identifier: fallbackPhone,
+                            code: inputCode,
+                            purpose: otpPurpose,
+                        }
+                    });
+                    if (phoneVerifyData?.success === true) {
+                        isCodeValid = true;
+                        if (phoneVerifyData?.resetToken) {
+                            serverResetToken = String(phoneVerifyData.resetToken);
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            // 3. Fallback to Supabase Auth native verifyOtp ONLY if send-otp didn't match
+            if (!isCodeValid && normalizedEmail) {
+                const otpTypesToTry: Array<'signup' | 'email' | 'recovery'> = isResetPassword 
+                    ? ['recovery', 'email'] 
+                    : ['signup', 'email'];
+
+                for (const otpType of otpTypesToTry) {
                     try {
-                        const { data: phoneVerifyData } = await supabase.functions.invoke('send-otp', {
-                            body: {
-                                action: 'verify',
-                                identifier: fallbackPhone,
-                                code: inputCode,
-                                purpose: isResetPassword ? 'recovery' : 'signup',
-                            }
+                        const { data: authData, error: authErr } = await supabase.auth.verifyOtp({
+                            email: normalizedEmail,
+                            token: inputCode,
+                            type: otpType,
                         });
-                        if (phoneVerifyData?.success) {
+
+                        if (!authErr && (authData?.session || authData?.user)) {
+                            nativeVerifySuccess = true;
                             isCodeValid = true;
+                            if (authData.session) {
+                                activeAuthSession = authData.session;
+                                await supabase.auth.setSession(authData.session);
+                            }
+                            break;
                         }
                     } catch (_) {}
                 }
             }
 
             if (!isCodeValid && !nativeVerifySuccess) {
-                throw new Error('Invalid or expired 6-digit code. Please check your email or WhatsApp and try again.');
+                throw new Error(lastServerError || 'Invalid or expired 6-digit OTP code. Please check your email or phone and try again.');
             }
-
-            // Mark email as verified locally
-            await AsyncStorage.setItem(`verified_user_${normalizedEmail}`, 'true');
-            await AsyncStorage.setItem(`verified_user_${targetEmail}`, 'true');
 
             const isSignupFlow = params.type === 'signup' || params.mode === 'signup' || params.source === 'registration' || params.source === 'login_unconfirmed';
             let newlyCreatedUserId: string | null = null;
 
-            // 🛡️ ONLY CREATE USER RECORD IN DB AFTER PASSING OTP VERIFICATION!
-            if (isSignupFlow) {
+            // 🛡️ ONLY CREATE USER RECORD IN DB AFTER PASSING SERVER OTP VERIFICATION!
+            if (isSignupFlow && params.source !== 'login_unconfirmed') {
                 const pendingPass = await AsyncStorage.getItem('pending_auth_pass');
                 const pendingName = params.tempFullName || params.name || (await AsyncStorage.getItem('pending_reg_full_name')) || userName;
                 const pendingUsername = params.tempUsername || (await AsyncStorage.getItem('pending_reg_username'));
@@ -512,25 +411,24 @@ export default function OTP() {
                 const pendingCountry = (await AsyncStorage.getItem('pending_reg_country')) || 'Nigeria';
                 const pendingRef = params.tempReferralCode || (await AsyncStorage.getItem('pending_referral_code'));
 
-                try {
-                    const { data: createData, error: createErr } = await supabase.functions.invoke('auth-signup', {
-                        body: {
-                            email: normalizedEmail,
-                            password: pendingPass,
-                            full_name: pendingName,
-                            username: pendingUsername,
-                            phone: pendingPhone,
-                            country: pendingCountry,
-                            referral_code: pendingRef || null,
-                            skipOtp: true
-                        }
-                    });
-
-                    if (createData?.user?.id) {
-                        newlyCreatedUserId = createData.user.id;
+                const { data: createData, error: createErr } = await supabase.functions.invoke('auth-signup', {
+                    body: {
+                        email: normalizedEmail,
+                        password: pendingPass,
+                        full_name: pendingName,
+                        username: pendingUsername,
+                        phone: pendingPhone,
+                        country: pendingCountry,
+                        referral_code: pendingRef || null,
                     }
-                } catch (signupInvokeErr) {
-                    console.log('auth-signup in OTP error:', signupInvokeErr);
+                });
+
+                if (createErr || !createData?.success) {
+                    throw new Error(createData?.error || createErr?.message || 'Unable to complete account creation after OTP verification.');
+                }
+
+                if (createData?.user?.id) {
+                    newlyCreatedUserId = createData.user.id;
                 }
 
                 // Establish active Supabase session
@@ -629,23 +527,23 @@ export default function OTP() {
             }
 
             const isResetFlow = params.mode === 'reset-password' || params.mode === 'account-password';
-            if (isResetFlow) {
-                await AsyncStorage.setItem(`password_reset_authorized_${normalizedEmail}`, String(Date.now()));
-                await AsyncStorage.setItem(`password_reset_authorized_${(targetEmail || '').toLowerCase().trim()}`, String(Date.now()));
-            }
             const targetPath = isResetFlow ? '/(auth)/reset-password' : '/(auth)/pin-setup';
+            const nextParams: Record<string, string> = {
+                email: targetEmail,
+                ...(serverResetToken ? { resetToken: serverResetToken } : {})
+            };
             const successMsg = isResetFlow 
-                ? 'Success! 6-digit code verified successfully. Now set your new account password.'
-                : 'Success! 6-digit code verified successfully.';
+                ? 'Success! 6-digit OTP verified securely. Now set your new account password.'
+                : 'Success! 6-digit OTP verified securely.';
 
             if (Platform.OS === 'web') {
                 alert(successMsg);
-                router.replace({ pathname: targetPath as any, params: { email: targetEmail, token: 'authorized' } });
+                router.replace({ pathname: targetPath as any, params: nextParams });
             } else {
                 Alert.alert('Success', successMsg, [
                     { 
                         text: isResetFlow ? 'Set New Password' : 'Set New PIN', 
-                        onPress: () => router.replace({ pathname: targetPath as any, params: { email: targetEmail, token: 'authorized' } }) 
+                        onPress: () => router.replace({ pathname: targetPath as any, params: nextParams }) 
                     },
                 ]);
             }
@@ -715,11 +613,7 @@ export default function OTP() {
             return;
         }
 
-        setCounter(60);
-        await sendOtpEmail(targetEmail);
-        const msg = 'A fresh 6-digit code has been sent to your email inbox.';
-        if (Platform.OS === 'web') alert(msg);
-        else Alert.alert('Code Sent', msg);
+        await sendOtpEmail(targetEmail, false);
     };
 
     const getUserInitial = () => {
@@ -830,18 +724,6 @@ export default function OTP() {
                             </View>
                         </TouchableOpacity>
 
-                        {/* 1-Tap Open WhatsApp Button */}
-                        {whatsappUrl && (
-                            <TouchableOpacity
-                                onPress={() => Linking.openURL(whatsappUrl).catch(() => {})}
-                                style={s.openWhatsappPill}
-                                activeOpacity={0.8}
-                            >
-                                <Ionicons name="logo-whatsapp" size={14} color="#25D366" />
-                                <Text style={s.openWhatsappText}>Open WhatsApp App 🟢</Text>
-                            </TouchableOpacity>
-                        )}
-
                         {/* 6-Digit OTP Box Row */}
                         <View style={s.otpRow}>
                             {otp.map((digit, index) => (
@@ -934,9 +816,9 @@ export default function OTP() {
                                         style={s.whatsappResendBtn}
                                         activeOpacity={0.7}
                                     >
-                                        <Ionicons name="logo-whatsapp" size={14} color={counter > 0 ? "#94A3B8" : "#25D366"} style={{ marginRight: 4 }} />
+                                        <Ionicons name="chatbubble-ellipses-outline" size={14} color={counter > 0 ? "#94A3B8" : "#059669"} style={{ marginRight: 4 }} />
                                         <Text style={[s.whatsappResendText, counter > 0 && { color: '#94A3B8' }]}>
-                                            WhatsApp OTP
+                                            Send Phone OTP
                                         </Text>
                                     </TouchableOpacity>
                                 </View>
