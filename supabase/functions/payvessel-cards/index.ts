@@ -257,8 +257,12 @@ serve(async (req) => {
                 amount: totalRequiredNGN
             });
 
-            if (deductErr || (deductRes && deductRes.success === false)) {
-                const errMsg = deductErr?.message || deductRes?.error || `Insufficient wallet balance. Required: ₦${Math.ceil(totalRequiredNGN).toLocaleString()}`;
+            const cardDeductOk = !deductErr && deductRes !== null && deductRes !== undefined && (
+                (typeof deductRes === 'object' && deductRes.success === true) ||
+                (typeof deductRes === 'number' && Number.isFinite(deductRes))
+            );
+            if (!cardDeductOk) {
+                const errMsg = deductErr?.message || (typeof deductRes === 'object' ? deductRes?.error : null) || `Insufficient wallet balance. Required: ₦${Math.ceil(totalRequiredNGN).toLocaleString()}`;
                 return new Response(JSON.stringify({
                     status: false,
                     error: errMsg
@@ -743,8 +747,12 @@ serve(async (req) => {
                 amount: requiredNGN
             });
 
-            if (deductErr || (deductRes && deductRes.success === false)) {
-                const errMsg = deductErr?.message || deductRes?.error || `Insufficient wallet balance. Required: ₦${Math.ceil(requiredNGN).toLocaleString()}`;
+            const fundDeductOk = !deductErr && deductRes !== null && deductRes !== undefined && (
+                (typeof deductRes === 'object' && deductRes.success === true) ||
+                (typeof deductRes === 'number' && Number.isFinite(deductRes))
+            );
+            if (!fundDeductOk) {
+                const errMsg = deductErr?.message || (typeof deductRes === 'object' ? deductRes?.error : null) || `Insufficient wallet balance. Required: ₦${Math.ceil(requiredNGN).toLocaleString()}`;
                 return new Response(JSON.stringify({ status: false, error: errMsg }), {
                     status: 200,
                     headers: { ...corsHeaders, 'Content-Type': 'application/json' }

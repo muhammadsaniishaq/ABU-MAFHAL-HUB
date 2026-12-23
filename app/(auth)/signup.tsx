@@ -721,9 +721,8 @@ export default function SignupScreen() {
                     }
                 });
 
-                if (otpRes?.code) {
-                    await AsyncStorage.setItem(`recovery_otp_${cleanEmailLower}`, otpRes.code);
-                    await AsyncStorage.setItem('latest_generated_otp', otpRes.code);
+                if (otpRes?.success) {
+                    await AsyncStorage.setItem(`otp_dispatched_at_${cleanEmailLower}`, String(Date.now()));
                     await AsyncStorage.setItem(`recovery_otp_time_${cleanEmailLower}`, String(Date.now()));
                 }
                 if (otpRes?.whatsapp_url) {

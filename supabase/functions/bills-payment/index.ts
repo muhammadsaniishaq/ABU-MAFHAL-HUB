@@ -437,11 +437,18 @@ Deno.serve(async (req: Request) => {
              providerParams = { examType: data.examType, phone: data.phone, profileId: data.profileId, quantity: data.quantity || 1 };
         } else if (type === 'recharge_pin_purchase') {
              const planPrices: Record<number, number> = { 1: 98.9, 2: 197.8, 3: 494.5, 4: 989 };
-             const pId = typeof data.planId === 'number' ? data.planId : parseInt(data.planId || 1, 10);
-             const unitCost = planPrices[pId] || 98.9;
-             const qty = Math.max(1, Number(data.quantity || 1));
-             amountToCharge = Math.round(unitCost * qty * 10) / 10;
-             providerParams = { planId: pId, quantity: qty, businessName: data.businessName || 'ABU MAFHAL VTU' };
+             const pId = Number(data.planId);
+             if (!Number.isInteger(pId) || !planPrices[pId]) {
+                 throw new Error("Invalid recharge PIN plan selected.");
+             }
+             const rawQty = Number(data.quantity ?? 1);
+             if (!Number.isInteger(rawQty) || rawQty < 1 || rawQty > 50) {
+                 throw new Error("Quantity must be a whole number between 1 and 50.");
+             }
+             const unitCost = planPrices[pId];
+             const qty = rawQty;
+             amountToCharge = Math.round(unitCost * qty * 100) / 100;
+             providerParams = { planId: pId, quantity: qty, businessName: String(data.businessName || 'ABU MAFHAL VTU').slice(0, 40) };
         } else if (type === 'electricity') {
              amountToCharge = Number(data.amount || 0);
              if (amountToCharge < 500) throw new Error("Minimum Electricity purchase is ₦500");
@@ -470,11 +477,42 @@ Deno.serve(async (req: Request) => {
 
         console.log(`[Bills] Required Charge: ₦${amountToCharge} for ${type} to ${data.phone || 'N/A'}`);
 
-        // 3. 🛡️ Atomic Balance Deduction (Banking-Grade Anti-Race-Condition Protection)
+        // 3. 🛡️ Atomic Balance Deduction (Banking-Grade Anti-Race-Condition & Zero-Free-Refund Protection)
         let hasDeducted = false;
+        let refundIssued = false;
         if (type !== 'get_plans' && type !== 'recharge_pin_plans' && !type.startsWith('cash_') && type !== 'verify_meter' && type !== 'verify_tv') {
-            if (!amountToCharge || isNaN(amountToCharge) || amountToCharge <= 0) {
+            if (!amountToCharge || !Number.isFinite(amountToCharge) || amountToCharge <= 0) {
                 return new Response(JSON.stringify({ success: false, error: "Invalid transaction amount" }), {
+                    headers: { ...corsHeaders, "Content-Type": "application/json" },
+                    status: 200
+                });
+            }
+
+            // Pre-flight server-side account status & balance verification
+            const { data: userProf, error: profErr } = await rpcClient
+                .from('profiles')
+                .select('balance, status, is_banned')
+                .eq('id', userId)
+                .single();
+
+            if (profErr || !userProf) {
+                return new Response(JSON.stringify({ success: false, error: "Account not found." }), {
+                    headers: { ...corsHeaders, "Content-Type": "application/json" },
+                    status: 200
+                });
+            }
+            if (userProf.is_banned === true || String(userProf.status || 'active').toLowerCase() !== 'active') {
+                return new Response(JSON.stringify({ success: false, error: "Account is suspended or restricted." }), {
+                    headers: { ...corsHeaders, "Content-Type": "application/json" },
+                    status: 200
+                });
+            }
+            const balanceBefore = Number(userProf.balance || 0);
+            if (!Number.isFinite(balanceBefore) || balanceBefore < amountToCharge) {
+                return new Response(JSON.stringify({
+                    success: false,
+                    error: `Insufficient wallet balance. Available: ₦${balanceBefore.toLocaleString()}, Required: ₦${amountToCharge.toLocaleString()}`
+                }), {
                     headers: { ...corsHeaders, "Content-Type": "application/json" },
                     status: 200
                 });
@@ -485,8 +523,14 @@ Deno.serve(async (req: Request) => {
                 amount: amountToCharge
             });
 
-            if (deductError || deductResult?.success === false) {
-                const errMsg = deductError?.message || deductResult?.error || 'Insufficient wallet balance.';
+            // STRICT POSITIVE CHECK: Only proceed if RPC explicitly confirms deduction succeeded!
+            const deductionConfirmed = !deductError && deductResult !== null && deductResult !== undefined && (
+                (typeof deductResult === 'object' && deductResult.success === true) ||
+                (typeof deductResult === 'number' && Number.isFinite(deductResult))
+            );
+
+            if (!deductionConfirmed) {
+                const errMsg = deductError?.message || (typeof deductResult === 'object' ? deductResult?.error : null) || 'Insufficient wallet balance.';
                 console.warn(`[Bills] Pre-deduction blocked for user ${userId}: ${errMsg}`);
                 return new Response(JSON.stringify({ 
                     success: false, 
@@ -498,7 +542,7 @@ Deno.serve(async (req: Request) => {
             }
 
             hasDeducted = true;
-            console.log(`[Bills] Balance Atomically Deducted for user ${userId}. Amount: ₦${amountToCharge}`);
+            console.log(`[Bills] Balance Atomically Deducted for user ${userId}. Amount: ₦${amountToCharge} (Prev: ₦${balanceBefore})`);
         }
 
         // 4. Call Provider (BigiSub, Bilalsadasub, or ClubKonnect)
@@ -942,8 +986,9 @@ Deno.serve(async (req: Request) => {
             let errorMessage = error instanceof Error ? error.message : "Provider transaction failed";
             console.error("[Bills] Execution Failed:", errorMessage);
 
-            // 🛡️ Fail-Safe Auto-Refund (ZERO USER LOSS): Retry up to 3 times + direct fallback so user NEVER loses money
-            if (hasDeducted && amountToCharge > 0) {
+            // 🛡️ Fail-Safe Auto-Refund (ONLY when atomic deduction was strictly confirmed & never twice!)
+            if (hasDeducted && !refundIssued && amountToCharge > 0) {
+                refundIssued = true;
                 let refundSucceeded = false;
                 for (let rAttempt = 1; rAttempt <= 3; rAttempt++) {
                     try {

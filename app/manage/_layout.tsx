@@ -50,10 +50,8 @@ export default function AdminLayout() {
                     'muhammadsaniisyaku3@gmail.com'
                 ];
                 const userEmail = user.email?.toLowerCase().trim() || '';
-                const isKnownAdminEmail = TRUSTED_ADMIN_EMAILS.includes(userEmail) || 
-                                          userEmail.endsWith('@abumafhal.com.ng') || 
-                                          userEmail.endsWith('@abumafhal.com') ||
-                                          userEmail.includes('abumafhal');
+                // STRICT ALLOWLIST ONLY: Never trust domain wildcards or substring matching!
+                const isKnownAdminEmail = TRUSTED_ADMIN_EMAILS.includes(userEmail);
 
                 // 2. Fetch verified role directly from profiles table (database source of truth)
                 const { data: profile } = await supabase

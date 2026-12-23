@@ -84,7 +84,7 @@ export default function RechargePinScreen() {
     const [nameOnCard, setNameOnCard] = useState('');
     const [userEmail, setUserEmail] = useState('');
 
-    const [userBalance, setUserBalance] = useState<number>(474.00);
+    const [userBalance, setUserBalance] = useState<number>(0);
     const [purchasing, setPurchasing] = useState(false);
 
     // History State

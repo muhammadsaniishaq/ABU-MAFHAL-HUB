@@ -181,17 +181,17 @@ export default function StaffManager() {
                 const email = (user.email || '').toLowerCase().trim();
                 const trustedEmails = ['sale.abumafhal@gmail.com', 'abumafhal@gmail.com', 'admin@abumafhal.com', 'muhammadsaniisyaku3@gmail.com'];
                 const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle();
-                const role = profile?.role || 'admin';
-                if (role === 'super_admin' || role === 'owner' || trustedEmails.includes(email) || email.includes('abumafhal')) {
+                const role = profile?.role || 'user';
+                if (role === 'super_admin' || role === 'owner' || trustedEmails.includes(email)) {
                     setCurrentUserRole('super_admin');
                 } else {
                     setCurrentUserRole(role);
                 }
             } else {
-                setCurrentUserRole('super_admin');
+                setCurrentUserRole('user');
             }
         } catch (e) {
-            setCurrentUserRole('super_admin');
+            setCurrentUserRole('user');
         }
     };
 

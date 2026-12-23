@@ -106,11 +106,10 @@ export default function OTP() {
         if (isFromSignup && params.forceResend !== 'true') {
             try {
                 const clean = emailToSend.toLowerCase().trim();
-                const existingCode = await AsyncStorage.getItem(`recovery_otp_${clean}`) || await AsyncStorage.getItem('latest_generated_otp');
-                const existingTimeStr = await AsyncStorage.getItem(`recovery_otp_time_${clean}`) || await AsyncStorage.getItem('latest_generated_otp_time');
+                const existingTimeStr = await AsyncStorage.getItem(`otp_dispatched_at_${clean}`) || await AsyncStorage.getItem(`recovery_otp_time_${clean}`) || await AsyncStorage.getItem('latest_generated_otp_time');
                 const isFresh = existingTimeStr ? (Date.now() - parseInt(existingTimeStr, 10) < 60000) : false;
                 
-                if (existingCode && isFresh) {
+                if (isFresh) {
                     setCounter(60);
                     return;
                 }
@@ -148,13 +147,9 @@ export default function OTP() {
                             purpose: 'signup',
                         }
                     });
-                    if (edgeRes?.code) {
-                        await AsyncStorage.setItem(`recovery_otp_${cleanEmailLower}`, edgeRes.code);
-                        await AsyncStorage.setItem(`recovery_otp_${emailToSend}`, edgeRes.code);
-                        await AsyncStorage.setItem('latest_generated_otp', edgeRes.code);
+                    if (edgeRes?.success) {
+                        await AsyncStorage.setItem(`otp_dispatched_at_${cleanEmailLower}`, String(Date.now()));
                         await AsyncStorage.setItem(`recovery_otp_time_${cleanEmailLower}`, String(Date.now()));
-                        await AsyncStorage.setItem(`recovery_otp_time_${emailToSend}`, String(Date.now()));
-                        await AsyncStorage.setItem('latest_generated_otp_time', String(Date.now()));
                     }
                     if (edgeRes?.whatsapp_url) {
                         setWhatsappUrl(edgeRes.whatsapp_url);

@@ -65,11 +65,9 @@ serve(async (req: Request) => {
             amount: costNgn
         });
 
-        const deductSuccess = !deductErr && (
-            typeof deductData === 'number' ||
-            !isNaN(Number(deductData)) ||
-            (typeof deductData === 'object' && deductData !== null && deductData.success === true) ||
-            deductData === true
+        const deductSuccess = !deductErr && deductData !== null && deductData !== undefined && (
+            (typeof deductData === 'number' && Number.isFinite(deductData)) ||
+            (typeof deductData === 'object' && deductData.success === true)
         );
         if (deductErr || !deductSuccess) {
             console.error('[Crypto Buy] Naira deduction failed:', deductErr || deductData);

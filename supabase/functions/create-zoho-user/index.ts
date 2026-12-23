@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.31.0";
+import { verifyAdminCaller } from "../_shared/admin-auth.ts";
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -19,6 +20,18 @@ Deno.serve(async (req) => {
         }
 
         const supabaseAdmin = createClient(supabaseUrl, supabaseServiceRoleKey);
+
+        // 🛡️ CRITICAL SECURITY SHIELD: Only verified Admins may provision @abumafhal.com.ng corporate mailboxes!
+        const adminCheck = await verifyAdminCaller(req, supabaseAdmin);
+        if (!adminCheck.isAdmin) {
+            return new Response(JSON.stringify({
+                success: false,
+                error: adminCheck.error || "Forbidden: Administrator privileges required."
+            }), {
+                status: 403,
+                headers: { ...corsHeaders, "Content-Type": "application/json" }
+            });
+        }
 
         const body = await req.json();
         const { username, fullName, password } = body;

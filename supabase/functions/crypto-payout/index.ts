@@ -116,11 +116,9 @@ serve(async (req) => {
                 user_id: user.id,
                 amount: amountPayment
             });
-            const isSuccess = !deductErr && (
-                typeof deductResult === 'number' ||
-                !isNaN(Number(deductResult)) ||
-                (typeof deductResult === 'object' && deductResult !== null && deductResult.success === true) ||
-                deductResult === true
+            const isSuccess = !deductErr && deductResult !== null && deductResult !== undefined && (
+                (typeof deductResult === 'number' && Number.isFinite(deductResult)) ||
+                (typeof deductResult === 'object' && deductResult.success === true)
             );
             if (!isSuccess) {
                 throw new Error("Failed to deduct Naira balance. Gas order aborted.");

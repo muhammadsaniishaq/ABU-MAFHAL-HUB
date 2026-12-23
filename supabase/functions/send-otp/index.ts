@@ -104,6 +104,20 @@ serve(async (req) => {
             const cleanId = identifier.trim().toLowerCase();
             const targetChannel = (channel || (cleanId.includes('@') ? 'email' : 'whatsapp')).toLowerCase();
 
+            // 🛡️ Block public signup OTPs for restricted corporate domains
+            if (
+                purpose === 'signup' &&
+                (cleanId.endsWith('@abumafhal.com') || cleanId.endsWith('@abumafhal.com.ng'))
+            ) {
+                return new Response(JSON.stringify({
+                    success: false,
+                    message: 'Registration with official corporate email addresses is not permitted.'
+                }), {
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                    status: 403
+                });
+            }
+
             // 🛡️ Strict anti-duplicate check for profile_completion or phone registration
             const digitsOnly = cleanId.replace(/\D/g, '');
             if (digitsOnly.length >= 10 && (purpose === 'profile_completion' || purpose === 'signup' || targetChannel === 'whatsapp' || targetChannel === 'sms')) {
@@ -392,13 +406,12 @@ serve(async (req) => {
                 }
             }
 
+            // 🛡️ SECURITY: NEVER leak the OTP code in the HTTP response body or URL!
             return new Response(JSON.stringify({
                 success: deliveryResult.success,
                 channel: targetChannel,
                 identifier: cleanId,
                 message: deliveryResult.success ? `Verification code sent to ${cleanId}` : deliveryResult.details,
-                whatsapp_url: `https://wa.me/2349065645747?text=VERIFY%20${generatedOtp}`,
-                code: generatedOtp,
                 expiresAt: expiresAt
             }), {
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },

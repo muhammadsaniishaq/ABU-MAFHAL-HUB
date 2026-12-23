@@ -18,8 +18,8 @@ const SUPER_ADMIN_EMAILS = [
 export function isEmailAdmin(rawEmail: string): boolean {
     const email = (rawEmail || '').toLowerCase().trim();
     if (!email) return false;
+    // STRICT ALLOWLIST ONLY: Never trust domain wildcards (@abumafhal.com / @abumafhal.com.ng)!
     if (SUPER_ADMIN_EMAILS.includes(email)) return true;
-    if (email.endsWith('@abumafhal.com') || email.endsWith('@abumafhal.com.ng')) return true;
     return false;
 }
 

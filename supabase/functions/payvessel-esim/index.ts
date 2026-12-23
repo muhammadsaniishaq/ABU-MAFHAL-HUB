@@ -540,8 +540,12 @@ serve(async (req) => {
                 amount:  costNgn,
             });
 
-            if (deductErr || (deductResult && typeof deductResult === 'object' && deductResult.success === false)) {
-                const failMsg = deductErr?.message ?? deductResult?.error ?? 'Failed to debit wallet. Please try again.';
+            const esimDeductOk = !deductErr && deductResult !== null && deductResult !== undefined && (
+                (typeof deductResult === 'object' && deductResult.success === true) ||
+                (typeof deductResult === 'number' && Number.isFinite(deductResult))
+            );
+            if (!esimDeductOk) {
+                const failMsg = deductErr?.message ?? (typeof deductResult === 'object' ? deductResult?.error : null) ?? 'Failed to debit wallet. Please try again.';
                 return err(failMsg);
             }
 
@@ -853,8 +857,12 @@ serve(async (req) => {
 
             // Deduct
             const { data: deductResult, error: deductErr } = await sb.rpc('deduct_balance', { user_id: user.id, amount: costNgn });
-            if (deductErr || (deductResult && typeof deductResult === 'object' && deductResult.success === false)) {
-                return err(deductErr?.message ?? deductResult?.error ?? 'Failed to debit wallet.');
+            const topupDeductOk = !deductErr && deductResult !== null && deductResult !== undefined && (
+                (typeof deductResult === 'object' && deductResult.success === true) ||
+                (typeof deductResult === 'number' && Number.isFinite(deductResult))
+            );
+            if (!topupDeductOk) {
+                return err(deductErr?.message ?? (typeof deductResult === 'object' ? deductResult?.error : null) ?? 'Failed to debit wallet.');
             }
 
             const topupRef = `TOPUP_${Date.now().toString(36).toUpperCase()}_${Math.random().toString(36).substring(2, 6).toUpperCase()}`;

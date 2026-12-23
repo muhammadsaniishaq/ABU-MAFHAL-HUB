@@ -125,14 +125,19 @@ Deno.serve(async (req) => {
             // 🛡️ Security Guard: Authoritative server price calculation. Never trust client-submitted expectedPrice.
             const finalPrice = Math.max(0.01, Math.round(calculatedUserPrice * 100) / 100);
 
-            // 2. Atomic Wallet Balance Deduction (Prevents Concurrency Double-Spending)
+            // 2. Atomic Wallet Balance Deduction (Strict Positive Verification)
             const { data: deductResult, error: deductError } = await supabaseAdmin.rpc('deduct_balance', {
                 user_id: user.id,
                 amount: finalPrice
             });
 
-            if (deductError || (deductResult && deductResult.success === false)) {
-                const errMsg = deductError?.message || deductResult?.error || 'Insufficient wallet balance.';
+            const smmDeducted = !deductError && deductResult !== null && deductResult !== undefined && (
+                (typeof deductResult === 'object' && deductResult.success === true) ||
+                (typeof deductResult === 'number' && Number.isFinite(deductResult))
+            );
+
+            if (!smmDeducted) {
+                const errMsg = deductError?.message || (typeof deductResult === 'object' ? deductResult?.error : null) || 'Insufficient wallet balance.';
                 return new Response(JSON.stringify({ error: errMsg }), { 
                     status: 200, 
                     headers: { ...corsHeaders, "Content-Type": "application/json" } 

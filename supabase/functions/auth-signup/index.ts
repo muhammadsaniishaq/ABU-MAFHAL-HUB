@@ -49,6 +49,67 @@ Deno.serve(async (req) => {
         const cleanPhone = (phone || '').replace(/[^0-9+]/g, '').trim();
         const cleanReferral = (referral_code || '').trim();
 
+        const authHeader = req.headers.get('Authorization') || '';
+        const isInternalServiceCall =
+            authHeader === `Bearer ${supabaseServiceRoleKey}` ||
+            req.headers.get('x-internal-service') === supabaseServiceRoleKey;
+
+        // 🛡️ SECURITY LOCK 1: Strictly block public registration using official corporate domains!
+        if (
+            !isInternalServiceCall &&
+            (cleanEmail.endsWith('@abumafhal.com') || cleanEmail.endsWith('@abumafhal.com.ng'))
+        ) {
+            return new Response(JSON.stringify({
+                success: false,
+                error: "Public registration with official corporate email domains is strictly prohibited."
+            }), {
+                status: 403,
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+            });
+        }
+
+        // 🛡️ SECURITY LOCK 2: Require valid phone number on public signups (blocks empty-phone bot accounts)
+        const phoneDigits = cleanPhone.replace(/\D/g, '');
+        if (!isInternalServiceCall && phoneDigits.length < 10) {
+            return new Response(JSON.stringify({
+                success: false,
+                error: "A valid phone number (at least 10 digits) is required to register."
+            }), {
+                status: 400,
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+            });
+        }
+
+        // 🛡️ SECURITY LOCK 3: Require server-verified signup OTP (email or WhatsApp phone) before creating an account!
+        if (!isInternalServiceCall) {
+            const thirtyMinsAgo = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+            const last10Phone = phoneDigits.slice(-10);
+            const identifierFilter = last10Phone
+                ? `identifier.eq.${cleanEmail},identifier.ilike.%${last10Phone}`
+                : `identifier.eq.${cleanEmail}`;
+
+            const { data: verifiedOtpRow } = await supabaseAdmin
+                .from('user_otps')
+                .select('id')
+                .or(identifierFilter)
+                .eq('purpose', 'signup')
+                .eq('verified', true)
+                .gte('created_at', thirtyMinsAgo)
+                .order('created_at', { ascending: false })
+                .limit(1)
+                .maybeSingle();
+
+            if (!verifiedOtpRow) {
+                return new Response(JSON.stringify({
+                    success: false,
+                    error: "OTP verification is required before completing registration."
+                }), {
+                    status: 403,
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+                });
+            }
+        }
+
         if (password.length < 6) {
             return new Response(JSON.stringify({
                 success: false,
@@ -116,58 +177,25 @@ Deno.serve(async (req) => {
         });
 
         if (createAuthError) {
-            console.warn("[auth-signup] Admin createUser notice:", createAuthError);
+            console.warn("[auth-signup] Admin createUser blocked:", createAuthError.message);
             const errMsg = createAuthError.message || '';
+            // 🛡️ SECURITY LOCK 4: NEVER overwrite an existing user's password on signup collision!
             if (errMsg.toLowerCase().includes('already registered') || errMsg.toLowerCase().includes('already exists')) {
-                // User may have been created in a previous attempt where email delivery failed.
-                // Recover and update the existing account safely.
-                const { data: listData } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-                const matchedUser = listData?.users?.find(u => u.email?.toLowerCase() === cleanEmail);
-
-                if (matchedUser) {
-                    const { data: updatedAuth, error: updateErr } = await supabaseAdmin.auth.admin.updateUserById(matchedUser.id, {
-                        password: password,
-                        email_confirm: true,
-                        user_metadata: {
-                            full_name: cleanFullName,
-                            username: cleanUsername,
-                            phone: cleanPhone,
-                            referral_code: cleanReferral || null,
-                            country: country,
-                            account_password: password,
-                            temp_password: password
-                        }
-                    });
-
-                    if (!updateErr && updatedAuth?.user) {
-                        newUser = updatedAuth.user;
-                    } else {
-                        return new Response(JSON.stringify({
-                            success: false,
-                            error: "An account with this Email is already registered. Please log in."
-                        }), {
-                            status: 400,
-                            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-                        });
-                    }
-                } else {
-                    return new Response(JSON.stringify({
-                        success: false,
-                        error: "An account with this Email is already registered. Please log in."
-                    }), {
-                        status: 400,
-                        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-                    });
-                }
-            } else {
                 return new Response(JSON.stringify({
                     success: false,
-                    error: errMsg || "Failed to create user account."
+                    error: "An account with this Email is already registered. Please log in."
                 }), {
-                    status: 500,
+                    status: 400,
                     headers: { ...corsHeaders, 'Content-Type': 'application/json' }
                 });
             }
+            return new Response(JSON.stringify({
+                success: false,
+                error: errMsg || "Failed to create user account."
+            }), {
+                status: 500,
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+            });
         } else {
             newUser = createdAuth.user;
         }

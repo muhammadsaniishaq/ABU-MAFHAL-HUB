@@ -391,7 +391,7 @@ export default function RealtimeEnterpriseTeamSuite() {
           const em = (u.email || '').toLowerCase();
           return r === 'admin' || r === 'super_admin' || r === 'superadmin' || r === 'owner' ||
             em === 'sale.abumafhal@gmail.com' || em === 'abumafhal@gmail.com' ||
-            em.endsWith('@abumafhal.com') || em.endsWith('@abumafhal.com.ng');
+            em === 'admin@abumafhal.com' || em === 'muhammadsaniisyaku3@gmail.com';
         });
 
         const mappedAdmins = adminProfiles.map((u: any) => ({

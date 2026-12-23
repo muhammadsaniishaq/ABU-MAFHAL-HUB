@@ -1277,7 +1277,7 @@ export default function UserManagement() {
                     .eq('id', user.id)
                     .maybeSingle();
 
-                const role = profile?.role || 'super_admin';
+                const role = profile?.role || 'user';
                 setCurrentUserRole(role);
                 const trustedEmails = [
                     'sale.abumafhal@gmail.com',
@@ -1288,16 +1288,14 @@ export default function UserManagement() {
                 const isSuper = role === 'super_admin' || 
                                 role === 'admin' || 
                                 role === 'owner' || 
-                                trustedEmails.includes(email) || 
-                                email.includes('abumafhal') ||
-                                email.endsWith('@abumafhal.com.ng');
+                                trustedEmails.includes(email);
                 setIsSuperAdmin(isSuper);
             } else {
-                setIsSuperAdmin(true);
+                setIsSuperAdmin(false);
             }
         } catch (err) {
             console.warn("Admin privilege verification notice:", err);
-            setIsSuperAdmin(true);
+            setIsSuperAdmin(false);
         }
     };
 

@@ -90,9 +90,13 @@ Deno.serve(async (req) => {
                 throw new Error('Please select a valid recharge pin plan');
             }
 
-            const qty = Math.max(1, parseInt(quantity || 1, 10));
+            const rawQty = Number(quantity ?? 1);
+            if (!Number.isInteger(rawQty) || rawQty < 1 || rawQty > 50) {
+                throw new Error('Quantity must be a whole number between 1 and 50.');
+            }
+            const qty = rawQty;
 
-            // Fetch Plans to determine exact price and network details
+            // Fetch Plans to determine exact price and network details (NO arbitrary fallback!)
             const plansRes = await fetch('https://api.bigisub.ng/api/v2/vtu/recharge-pin/plans/', {
                 headers: {
                     'Authorization': `Token ${bigiToken.trim()}`,
@@ -100,26 +104,57 @@ Deno.serve(async (req) => {
                 }
             });
             const plansJson = await plansRes.json();
-            const targetPlan = plansJson?.data?.find((p: any) => p.id == planId) || {
-                id: planId,
-                network_name: 'MTN',
-                size: '100',
-                regular_price: 98.9
-            };
+            const targetPlan = Array.isArray(plansJson?.data)
+                ? plansJson.data.find((p: any) => String(p.id) === String(planId))
+                : null;
 
-            const unitPrice = parseFloat(targetPlan.regular_price || targetPlan.corporate_price || targetPlan.size || '98.9');
-            const totalCost = unitPrice * qty;
+            if (!targetPlan) {
+                throw new Error('Selected recharge pin plan is invalid or currently unavailable.');
+            }
 
-            // 🛡️ Atomic Balance Deduction (Banking-grade protection against concurrency double-spending)
+            const unitPrice = parseFloat(targetPlan.regular_price || targetPlan.corporate_price || targetPlan.size || '0');
+            if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+                throw new Error('Invalid plan pricing received from provider.');
+            }
+            const totalCost = Math.round(unitPrice * qty * 100) / 100;
+
+            // Pre-flight account status & balance verification
+            const { data: userProf, error: profErr } = await supabaseAdmin
+                .from('profiles')
+                .select('balance, status, is_banned')
+                .eq('id', user.id)
+                .single();
+
+            if (profErr || !userProf) {
+                throw new Error('Account not found.');
+            }
+            if (userProf.is_banned === true || String(userProf.status || 'active').toLowerCase() !== 'active') {
+                throw new Error('Account is suspended or restricted.');
+            }
+            const balanceBefore = Number(userProf.balance || 0);
+            if (!Number.isFinite(balanceBefore) || balanceBefore < totalCost) {
+                throw new Error(`Insufficient wallet balance. Available: ₦${balanceBefore.toLocaleString()}, Required: ₦${totalCost.toLocaleString()}`);
+            }
+
+            // 🛡️ Atomic Balance Deduction (Strict Positive Verification — ZERO Free-Money Refund Exploit!)
             const { data: deductResult, error: deductError } = await supabaseAdmin.rpc('deduct_balance', {
                 user_id: user.id,
                 amount: totalCost
             });
 
-            if (deductError || (deductResult && deductResult.success === false)) {
-                const errMsg = deductError?.message || deductResult?.error || 'Insufficient wallet balance.';
+            const deductionConfirmed = !deductError && deductResult !== null && deductResult !== undefined && (
+                (typeof deductResult === 'object' && deductResult.success === true) ||
+                (typeof deductResult === 'number' && Number.isFinite(deductResult))
+            );
+
+            if (!deductionConfirmed) {
+                const errMsg = deductError?.message || (typeof deductResult === 'object' ? deductResult?.error : null) || 'Insufficient wallet balance.';
                 throw new Error(errMsg);
             }
+
+            const newBalance = typeof deductResult === 'object' && deductResult.new_balance !== undefined
+                ? Number(deductResult.new_balance)
+                : (typeof deductResult === 'number' ? deductResult : Math.max(0, balanceBefore - totalCost));
 
             // Execute Live Purchase via Bigi API
             let purchaseJson: any = null;
@@ -177,7 +212,6 @@ Deno.serve(async (req) => {
             const pData = purchaseJson.data || purchaseJson;
             const pinsList = pData.pins || (pData.pin ? [{ pin: pData.pin, serial: pData.serial || '1' }] : []);
 
-            const txId = 'RCP' + Date.now().toString(36).toUpperCase();
             try {
                 await supabaseAdmin.from('recharge_pins').insert({
                     user_id: user.id,

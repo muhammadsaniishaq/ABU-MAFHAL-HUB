@@ -736,12 +736,17 @@ serve(async (req: Request) => {
     if (skbData.request_status === 'pending' || skbData.request_status === 'processing') {
       // 🛡️ Deduct balance ONLY now that provider confirmed acceptance of request
       if (FEE_AMOUNT > 0 && !hasDeducted) {
-        const { error: deductError } = await supabaseAdmin.rpc('deduct_balance', {
+        const { data: deductResult, error: deductError } = await supabaseAdmin.rpc('deduct_balance', {
           user_id: user.id,
           amount: FEE_AMOUNT
         });
-        if (deductError) {
-          return jsonOk({ error: 'Failed to process service fee: ' + (deductError.message || 'Payment error') });
+        const ninDeducted = !deductError && deductResult !== null && deductResult !== undefined && (
+          (typeof deductResult === 'object' && deductResult.success === true) ||
+          (typeof deductResult === 'number' && Number.isFinite(deductResult))
+        );
+        if (!ninDeducted) {
+          const errMsg = deductError?.message || (typeof deductResult === 'object' ? deductResult?.error : null) || 'Insufficient wallet balance';
+          return jsonOk({ error: 'Failed to process service fee: ' + errMsg });
         }
         hasDeducted = true;
 
@@ -1005,14 +1010,20 @@ serve(async (req: Request) => {
     // 🛡️ SECURITY POLICY ("Aiki sai ya yi kafin a cire wa user kudi"):
     // Deduct balance ONLY now that provider successfully returned citizen data and slip
     if (FEE_AMOUNT > 0 && !hasDeducted) {
-      const { error: deductError } = await supabaseAdmin.rpc('deduct_balance', {
+      const { data: deductResult, error: deductError } = await supabaseAdmin.rpc('deduct_balance', {
         user_id: user.id,
         amount: FEE_AMOUNT
       });
 
-      if (deductError) {
+      const ninDeducted = !deductError && deductResult !== null && deductResult !== undefined && (
+        (typeof deductResult === 'object' && deductResult.success === true) ||
+        (typeof deductResult === 'number' && Number.isFinite(deductResult))
+      );
+
+      if (!ninDeducted) {
+        const errMsg = deductError?.message || (typeof deductResult === 'object' ? deductResult?.error : null) || 'Insufficient wallet balance to complete request.';
         return jsonOk({
-          error: 'Wallet payment deduction error: ' + (deductError.message || 'Insufficient wallet balance to complete request.')
+          error: 'Wallet payment deduction error: ' + errMsg
         });
       }
       hasDeducted = true;
