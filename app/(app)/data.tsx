@@ -1498,6 +1498,46 @@ export default function DataScreen() {
                 </View>
             </Modal>
 
+            {/* ── Flagship 3D Data Hero Card ── */}
+            <LinearGradient
+                colors={['#0D1B3E', '#162D6B']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={{
+                    marginHorizontal: 14,
+                    marginTop: 10,
+                    marginBottom: 6,
+                    borderRadius: 20,
+                    padding: 16,
+                    borderWidth: 1,
+                    borderColor: 'rgba(245, 166, 35, 0.35)',
+                    shadowColor: '#0D1B3E',
+                    shadowOffset: { width: 0, height: 6 },
+                    shadowOpacity: 0.18,
+                    shadowRadius: 12,
+                    elevation: 6,
+                    overflow: 'hidden',
+                }}
+            >
+                <View pointerEvents="none" style={{ position: 'absolute', right: -25, top: -25, width: 100, height: 100, borderRadius: 50, borderWidth: 10, borderColor: 'rgba(245, 166, 35, 0.12)' }} />
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <View>
+                        <Text style={{ color: '#F5A623', fontSize: 10, fontWeight: '800', letterSpacing: 1 }}>INSTANT 3D DATA HUB</Text>
+                        <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '900', marginTop: 2 }}>Buy Cheap Data</Text>
+                    </View>
+                    <TouchableOpacity
+                        onPress={() => {
+                            setTourStep(0);
+                            setShowTour(true);
+                        }}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: 'rgba(245, 166, 35, 0.2)', paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.45)' }}
+                    >
+                        <Ionicons name="sparkles" size={13} color="#FDE68A" />
+                        <Text style={{ color: '#FDE68A', fontSize: 11, fontWeight: '800' }}>Guide</Text>
+                    </TouchableOpacity>
+                </View>
+            </LinearGradient>
+
             {/* ── Clean 3-Step Visual Progress Bar & Replay Guide Pill ── */}
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 4 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -1865,6 +1905,46 @@ export default function DataScreen() {
                             </Pressable>
                         </Pressable>
                     </Modal>
+
+            {/* ── Flagship 3D Data Hero Card ── */}
+            <LinearGradient
+                colors={['#0D1B3E', '#162D6B']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={{
+                    marginHorizontal: 14,
+                    marginTop: 10,
+                    marginBottom: 6,
+                    borderRadius: 20,
+                    padding: 16,
+                    borderWidth: 1,
+                    borderColor: 'rgba(245, 166, 35, 0.35)',
+                    shadowColor: '#0D1B3E',
+                    shadowOffset: { width: 0, height: 6 },
+                    shadowOpacity: 0.18,
+                    shadowRadius: 12,
+                    elevation: 6,
+                    overflow: 'hidden',
+                }}
+            >
+                <View pointerEvents="none" style={{ position: 'absolute', right: -25, top: -25, width: 100, height: 100, borderRadius: 50, borderWidth: 10, borderColor: 'rgba(245, 166, 35, 0.12)' }} />
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <View>
+                        <Text style={{ color: '#F5A623', fontSize: 10, fontWeight: '800', letterSpacing: 1 }}>INSTANT 3D DATA HUB</Text>
+                        <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '900', marginTop: 2 }}>Buy Cheap Data</Text>
+                    </View>
+                    <TouchableOpacity
+                        onPress={() => {
+                            setTourStep(0);
+                            setShowTour(true);
+                        }}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: 'rgba(245, 166, 35, 0.2)', paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.45)' }}
+                    >
+                        <Ionicons name="sparkles" size={13} color="#FDE68A" />
+                        <Text style={{ color: '#FDE68A', fontSize: 11, fontWeight: '800' }}>Guide</Text>
+                    </TouchableOpacity>
+                </View>
+            </LinearGradient>
 
             {/* ── Clean 3-Step Visual Progress Bar & Replay Guide Pill ── */}
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 4 }}>
