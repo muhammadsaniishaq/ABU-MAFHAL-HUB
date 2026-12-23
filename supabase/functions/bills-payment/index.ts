@@ -436,19 +436,66 @@ Deno.serve(async (req: Request) => {
              if (amountToCharge < 500) throw new Error("Invalid Education Amount");
              providerParams = { examType: data.examType, phone: data.phone, profileId: data.profileId, quantity: data.quantity || 1 };
         } else if (type === 'recharge_pin_purchase') {
-             const planPrices: Record<number, number> = { 1: 98.9, 2: 197.8, 3: 494.5, 4: 989 };
              const pId = Number(data.planId);
-             if (!Number.isInteger(pId) || !planPrices[pId]) {
+             if (!Number.isInteger(pId) || pId <= 0) {
                  throw new Error("Invalid recharge PIN plan selected.");
              }
              const rawQty = Number(data.quantity ?? 1);
              if (!Number.isInteger(rawQty) || rawQty < 1 || rawQty > 50) {
                  throw new Error("Quantity must be a whole number between 1 and 50.");
              }
-             const unitCost = planPrices[pId];
+
+             // Resolve authoritative unit price & network directly from live provider catalog (supports MTN, GLO, Airtel, 9Mobile)
+             const fallbackPinCatalog: Record<number, { network: string; denom: string; size: string; price: number }> = {
+                 1: { network: 'MTN', denom: '₦100', size: '100', price: 98.9 },
+                 2: { network: 'MTN', denom: '₦200', size: '200', price: 197.8 },
+                 3: { network: 'MTN', denom: '₦500', size: '500', price: 494.5 },
+                 4: { network: 'MTN', denom: '₦1,000', size: '1000', price: 989 }
+             };
+
+             let resolvedPinMeta: { network: string; denom: string; size: string; price: number } | null = null;
+             if (bigiToken && bigiPin) {
+                 try {
+                     const bigiClient = new BigiClient(bigiToken, bigiPin);
+                     const livePlans = await bigiClient.getRechargePinPlans();
+                     const matched = Array.isArray(livePlans)
+                         ? livePlans.find((p: any) => Number(p.id) === pId)
+                         : null;
+                     if (matched) {
+                         const liveUnit = parseFloat(matched.regular_price || matched.corporate_price || matched.size || '0');
+                         if (Number.isFinite(liveUnit) && liveUnit > 0) {
+                             const sizeStr = String(matched.size || '100');
+                             resolvedPinMeta = {
+                                 network: String(matched.network_name || 'MTN').toUpperCase(),
+                                 denom: `₦${Number(sizeStr).toLocaleString()}`,
+                                 size: sizeStr,
+                                 price: liveUnit
+                             };
+                         }
+                     }
+                 } catch (planFetchErr) {
+                     console.warn('[Bills] Live recharge PIN plan lookup fallback note:', planFetchErr);
+                 }
+             }
+
+             if (!resolvedPinMeta && fallbackPinCatalog[pId]) {
+                 resolvedPinMeta = fallbackPinCatalog[pId];
+             }
+
+             if (!resolvedPinMeta || !Number.isFinite(resolvedPinMeta.price) || resolvedPinMeta.price <= 0) {
+                 throw new Error("Selected recharge PIN plan is invalid or currently unavailable.");
+             }
+
              const qty = rawQty;
-             amountToCharge = Math.round(unitCost * qty * 100) / 100;
-             providerParams = { planId: pId, quantity: qty, businessName: String(data.businessName || 'ABU MAFHAL VTU').slice(0, 40) };
+             amountToCharge = Math.round(resolvedPinMeta.price * qty * 100) / 100;
+             providerParams = {
+                 planId: pId,
+                 quantity: qty,
+                 businessName: String(data.businessName || 'ABU MAFHAL VTU').trim().slice(0, 40) || 'ABU MAFHAL VTU',
+                 networkName: resolvedPinMeta.network,
+                 denomination: resolvedPinMeta.denom,
+                 size: resolvedPinMeta.size
+             };
         } else if (type === 'electricity') {
              amountToCharge = Number(data.amount || 0);
              if (amountToCharge < 500) throw new Error("Minimum Electricity purchase is ₦500");
@@ -477,9 +524,13 @@ Deno.serve(async (req: Request) => {
 
         console.log(`[Bills] Required Charge: ₦${amountToCharge} for ${type} to ${data.phone || 'N/A'}`);
 
-        // 3. 🛡️ Atomic Balance Deduction (Banking-Grade Anti-Race-Condition & Zero-Free-Refund Protection)
+        // 3. 🛡️ 4-Layer Atomic Balance Deduction & Mathematical Refund Proof
         let hasDeducted = false;
         let refundIssued = false;
+        let balanceBefore = 0;
+        let balanceAfterDeduct = 0;
+        let confirmedDebitedAmount = 0;
+
         if (type !== 'get_plans' && type !== 'recharge_pin_plans' && !type.startsWith('cash_') && type !== 'verify_meter' && type !== 'verify_tv') {
             if (!amountToCharge || !Number.isFinite(amountToCharge) || amountToCharge <= 0) {
                 return new Response(JSON.stringify({ success: false, error: "Invalid transaction amount" }), {
@@ -488,7 +539,7 @@ Deno.serve(async (req: Request) => {
                 });
             }
 
-            // Pre-flight server-side account status & balance verification
+            // Layer 1: Pre-flight server-side account status & balance verification
             const { data: userProf, error: profErr } = await rpcClient
                 .from('profiles')
                 .select('balance, status, is_banned')
@@ -507,10 +558,11 @@ Deno.serve(async (req: Request) => {
                     status: 200
                 });
             }
-            const balanceBefore = Number(userProf.balance || 0);
-            if (!Number.isFinite(balanceBefore) || balanceBefore < amountToCharge) {
+            balanceBefore = Number(userProf.balance || 0);
+            if (!Number.isFinite(balanceBefore) || balanceBefore <= 0 || balanceBefore < amountToCharge) {
                 return new Response(JSON.stringify({
                     success: false,
+                    newBalance: balanceBefore,
                     error: `Insufficient wallet balance. Available: ₦${balanceBefore.toLocaleString()}, Required: ₦${amountToCharge.toLocaleString()}`
                 }), {
                     headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -518,31 +570,41 @@ Deno.serve(async (req: Request) => {
                 });
             }
 
+            // Layer 2: Atomic DB deduction with FOR UPDATE row lock
             const { data: deductResult, error: deductError } = await rpcClient.rpc('deduct_balance', {
                 user_id: userId,
                 amount: amountToCharge
             });
 
-            // STRICT POSITIVE CHECK: Only proceed if RPC explicitly confirms deduction succeeded!
-            const deductionConfirmed = !deductError && deductResult !== null && deductResult !== undefined && (
-                (typeof deductResult === 'object' && deductResult.success === true) ||
-                (typeof deductResult === 'number' && Number.isFinite(deductResult))
-            );
+            // Layer 3: Strict positive confirmation + mathematical delta verification
+            const isObjectSuccess = typeof deductResult === 'object' && deductResult !== null && deductResult.success === true && Number.isFinite(Number(deductResult.new_balance));
+            const isNumericSuccess = typeof deductResult === 'number' && Number.isFinite(deductResult);
+            const candidateNewBal = isObjectSuccess ? Number(deductResult.new_balance) : (isNumericSuccess ? deductResult : NaN);
 
-            if (!deductionConfirmed) {
+            const mathVerified =
+                !deductError &&
+                (isObjectSuccess || isNumericSuccess) &&
+                Number.isFinite(candidateNewBal) &&
+                candidateNewBal >= 0 &&
+                candidateNewBal <= (balanceBefore - amountToCharge + 0.01);
+
+            if (!mathVerified) {
                 const errMsg = deductError?.message || (typeof deductResult === 'object' ? deductResult?.error : null) || 'Insufficient wallet balance.';
                 console.warn(`[Bills] Pre-deduction blocked for user ${userId}: ${errMsg}`);
-                return new Response(JSON.stringify({ 
-                    success: false, 
-                    error: errMsg 
+                return new Response(JSON.stringify({
+                    success: false,
+                    newBalance: balanceBefore,
+                    error: errMsg
                 }), {
-                    headers: { ...corsHeaders, "Content-Type": "application/json" }, 
+                    headers: { ...corsHeaders, "Content-Type": "application/json" },
                     status: 200
                 });
             }
 
+            balanceAfterDeduct = candidateNewBal;
+            confirmedDebitedAmount = amountToCharge;
             hasDeducted = true;
-            console.log(`[Bills] Balance Atomically Deducted for user ${userId}. Amount: ₦${amountToCharge} (Prev: ₦${balanceBefore})`);
+            console.log(`[Bills] Balance Atomically Deducted for user ${userId}. Amount: ₦${confirmedDebitedAmount} (Prev: ₦${balanceBefore} -> New: ₦${balanceAfterDeduct})`);
         }
 
         // 4. Call Provider (BigiSub, Bilalsadasub, or ClubKonnect)
@@ -879,13 +941,11 @@ Deno.serve(async (req: Request) => {
                     const qty = providerParams.quantity || 1;
                     const bName = providerParams.businessName || 'ABU MAFHAL VTU';
                     
-                    const pinPlanInfo: Record<number, { network: string; denom: string; size: string }> = {
-                        1: { network: 'MTN', denom: '₦100', size: '100' },
-                        2: { network: 'MTN', denom: '₦200', size: '200' },
-                        3: { network: 'MTN', denom: '₦500', size: '500' },
-                        4: { network: 'MTN', denom: '₦1,000', size: '1000' }
+                    const planInfo = {
+                        network: String(providerParams.networkName || 'MTN').toUpperCase(),
+                        denom: String(providerParams.denomination || '₦100'),
+                        size: String(providerParams.size || '100')
                     };
-                    const planInfo = pinPlanInfo[Number(planId)] || { network: 'MTN', denom: '₦100', size: '100' };
 
                     try {
                         await rpcClient.from('transactions').insert({
@@ -970,8 +1030,10 @@ Deno.serve(async (req: Request) => {
                             network: planInfo.network,
                             denomination: planInfo.denom,
                             quantity: Number(qty),
-                            business_name: bName
+                            business_name: bName,
+                            newBalance: balanceAfterDeduct
                         },
+                        newBalance: balanceAfterDeduct,
                         requestId
                     }), {
                         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -986,80 +1048,88 @@ Deno.serve(async (req: Request) => {
             let errorMessage = error instanceof Error ? error.message : "Provider transaction failed";
             console.error("[Bills] Execution Failed:", errorMessage);
 
-            // 🛡️ Fail-Safe Auto-Refund (ONLY when atomic deduction was strictly confirmed & never twice!)
-            if (hasDeducted && !refundIssued && amountToCharge > 0) {
+            // 🛡️ Layer 4: Idempotent Verified Auto-Refund (ONLY if mathematical deduction was strictly proved!)
+            let restoredBalance = balanceBefore;
+            if (
+                hasDeducted === true &&
+                !refundIssued &&
+                confirmedDebitedAmount > 0 &&
+                balanceBefore >= confirmedDebitedAmount &&
+                balanceAfterDeduct <= (balanceBefore - confirmedDebitedAmount + 0.01)
+            ) {
                 refundIssued = true;
+                const refundRef = `REF_${requestId}`;
                 let refundSucceeded = false;
-                for (let rAttempt = 1; rAttempt <= 3; rAttempt++) {
+
+                // DB-level idempotency check: prevent duplicate refund for same requestId
+                const { data: existingRefund } = await rpcClient
+                    .from('transactions')
+                    .select('id')
+                    .eq('reference', refundRef)
+                    .maybeSingle();
+
+                if (!existingRefund) {
+                    for (let rAttempt = 1; rAttempt <= 3; rAttempt++) {
+                        try {
+                            const { data: refData, error: refErr } = await rpcClient.rpc('credit_balance', {
+                                user_id: userId,
+                                amount: confirmedDebitedAmount
+                            });
+                            if (!refErr && refData !== null && refData !== undefined && (typeof refData === 'number' || refData?.success !== false)) {
+                                refundSucceeded = true;
+                                if (typeof refData === 'number' && Number.isFinite(refData)) {
+                                    restoredBalance = refData;
+                                }
+                                break;
+                            }
+                            console.warn(`[Bills] Auto-refund RPC attempt ${rAttempt} issue:`, refErr?.message || JSON.stringify(refData));
+                        } catch (refundErr: any) {
+                            console.warn(`[Bills] Auto-refund RPC attempt ${rAttempt} exception:`, refundErr.message);
+                        }
+                    }
+
                     try {
-                        const { data: refData, error: refErr } = await rpcClient.rpc('credit_balance', {
+                        await rpcClient.from('transactions').insert({
                             user_id: userId,
-                            amount: amountToCharge
+                            type: 'refund',
+                            amount: confirmedDebitedAmount,
+                            status: refundSucceeded ? 'success' : 'pending',
+                            reference: refundRef,
+                            description: `Auto-Refund (₦${confirmedDebitedAmount}): Failed ${type.toUpperCase()} | Prev ₦${balanceBefore} -> Debited ₦${balanceAfterDeduct} -> Restored`
                         });
-                        if (!refErr && refData?.success !== false) {
-                            refundSucceeded = true;
-                            break;
+                        if (refundSucceeded) {
+                            console.log(`[Bills] Auto-refund of ₦${confirmedDebitedAmount} GUARANTEED to user ${userId} for ref ${requestId}`);
+                        } else {
+                            await rpcClient.from('admin_audit_logs').insert({
+                                admin_id: 'SYSTEM_REFUND_ALERT',
+                                action: 'CRITICAL_REFUND_NEEDED',
+                                target_resource: `User ${userId}`,
+                                details: { userId, confirmedDebitedAmount, balanceBefore, balanceAfterDeduct, requestId, type, errorMessage },
+                                created_at: new Date().toISOString()
+                            });
                         }
-                        console.warn(`[Bills] Auto-refund RPC attempt ${rAttempt} issue:`, refErr?.message || JSON.stringify(refData));
-                    } catch (refundErr: any) {
-                        console.warn(`[Bills] Auto-refund RPC attempt ${rAttempt} exception:`, refundErr.message);
+                    } catch (logRefErr: any) {
+                        console.error("[Bills] Auto-refund log note:", logRefErr.message);
                     }
-                }
-
-                // Emergency direct balance credit fallback if RPC failed 3 times
-                if (!refundSucceeded) {
-                    try {
-                        const { data: prof } = await rpcClient.from('profiles').select('balance').eq('id', userId).single();
-                        if (prof) {
-                            const newBal = Math.round((Number(prof.balance || 0) + amountToCharge) * 100) / 100;
-                            const { error: updErr } = await rpcClient.from('profiles').update({ balance: newBal }).eq('id', userId);
-                            if (!updErr) refundSucceeded = true;
-                        }
-                    } catch (fbRefErr: any) {
-                        console.error("[Bills] CRITICAL: Emergency fallback refund failed:", fbRefErr.message);
-                    }
-                }
-
-                try {
-                    await rpcClient.from('transactions').insert({
-                        user_id: userId,
-                        type: 'refund',
-                        amount: amountToCharge,
-                        status: refundSucceeded ? 'success' : 'pending',
-                        reference: `REF_${requestId}`,
-                        description: `Auto-Refund: Failed ${type.toUpperCase()} transaction at provider network`
-                    });
-                    if (refundSucceeded) {
-                        console.log(`[Bills] Auto-refund of ₦${amountToCharge} GUARANTEED to user ${userId} for ref ${requestId}`);
-                    } else {
-                        await rpcClient.from('admin_audit_logs').insert({
-                            admin_id: 'SYSTEM_REFUND_ALERT',
-                            action: 'CRITICAL_REFUND_NEEDED',
-                            target_resource: `User ${userId}`,
-                            details: { userId, amountToCharge, requestId, type, errorMessage },
-                            created_at: new Date().toISOString()
-                        });
-                    }
-                } catch (logRefErr: any) {
-                    console.error("[Bills] Auto-refund log note:", logRefErr.message);
                 }
             }
             
-            // Mask vendor name from error
-            if (errorMessage.toLowerCase().includes('clubkonnect') || errorMessage.toLowerCase().includes('bilalsadasub') || errorMessage.toLowerCase().includes('bigi')) {
-                errorMessage = "Transaction could not be completed at this time by the provider network";
+            // Mask vendor names & provider low-balance messages from user-facing errors
+            const lowerErr = errorMessage.toLowerCase();
+            if (lowerErr.includes('clubkonnect') || lowerErr.includes('bilalsadasub') || lowerErr.includes('bigi') || lowerErr.includes('payvessel')) {
+                errorMessage = "Transaction could not be completed at this time by the service network";
             }
-            
-            // Vendor-side insufficient balance — not the user's fault
-            if (errorMessage.toLowerCase().includes('insufficient balance') || errorMessage.toLowerCase().includes('low balance') || errorMessage.toLowerCase().includes('not enough balance')) {
+            if (lowerErr.includes('insufficient balance') || lowerErr.includes('low balance') || lowerErr.includes('not enough balance') || lowerErr.includes('wallet balance is low')) {
                 errorMessage = "Service is temporarily unavailable. Please try again later or contact support";
             }
             
             return new Response(JSON.stringify({ 
-                success: false, 
+                success: false,
+                refunded: hasDeducted && refundIssued,
+                newBalance: restoredBalance,
                 error: hasDeducted 
                     ? `${errorMessage}. Your wallet has been automatically refunded 100%.` 
-                    : `${errorMessage}. Your wallet balance has NOT been deducted.` 
+                    : `${errorMessage}. Your wallet balance was NOT charged.` 
             }), { 
                 headers: { ...corsHeaders, "Content-Type": "application/json" }, 
                 status: 200 

@@ -34,7 +34,7 @@ export default function AppLayout() {
     const fabBottom = tabBarBottom + 60 + 12;
 
     const isDesktopWeb = Platform.OS === 'web' && width >= 768;
-    const hideFab = isDesktopWeb || pathname?.includes('data') || pathname?.includes('transfer') || pathname?.includes('crypto') || pathname?.includes('tickets/') || pathname?.includes('esim') || pathname?.includes('tin-services') || pathname?.includes('voice-call');
+    const hideFab = isDesktopWeb || pathname?.includes('data') || pathname?.includes('recharge-pin') || pathname?.includes('transfer') || pathname?.includes('crypto') || pathname?.includes('tickets/') || pathname?.includes('esim') || pathname?.includes('tin-services') || pathname?.includes('voice-call');
 
     useEffect(() => {
         // AI Button Pulse Animation (native GPU only — keep web silky fast with zero 60fps JS ticks)
