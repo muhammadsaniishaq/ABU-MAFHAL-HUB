@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 interface Props {
   children: React.ReactNode;
@@ -11,6 +12,15 @@ interface State {
   hasError: boolean;
   errorMessage: string;
 }
+
+const UI_CACHE_KEYS = [
+  '@dashboard_data_v2',
+  '@app_service_customs_cache',
+  '@app_hidden_features_cache',
+  '@user_custom_quick_actions_v2',
+  '@cached_app_settings_v2',
+  'data_favorites',
+];
 
 export default class ScreenErrorBoundary extends React.Component<Props, State> {
   constructor(props: Props) {
@@ -29,13 +39,31 @@ export default class ScreenErrorBoundary extends React.Component<Props, State> {
     console.error(`[ScreenErrorBoundary:${this.props.screenName || 'Screen'}]`, error, info?.componentStack);
   }
 
-  handleReload = () => {
-    this.setState({ hasError: false, errorMessage: '' });
+  handleReload = async () => {
+    // Clear potentially corrupted UI caches only (never clear Supabase auth session!)
+    try {
+      await Promise.all(UI_CACHE_KEYS.map((k) => AsyncStorage.removeItem(k).catch(() => {})));
+    } catch (_) {}
+
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      try {
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.unregister().catch(() => {})));
+        }
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k).catch(() => {})));
+        }
+      } catch (_) {}
+      this.setState({ hasError: false, errorMessage: '' });
       try {
         window.location.reload();
       } catch (_) {}
+      return;
     }
+
+    this.setState({ hasError: false, errorMessage: '' });
   };
 
   render() {
@@ -79,7 +107,7 @@ export default class ScreenErrorBoundary extends React.Component<Props, State> {
               {this.props.screenName || 'Page'} Needs Refresh
             </Text>
             <Text style={{ fontSize: 12.5, color: '#CBD5E1', textAlign: 'center', lineHeight: 18, marginBottom: 12 }}>
-              Something interrupted loading this screen. Tap below to reload cleanly.
+              Something interrupted loading this screen. Tap below to clear cache and reload cleanly.
             </Text>
             {this.state.errorMessage ? (
               <Text
@@ -93,7 +121,7 @@ export default class ScreenErrorBoundary extends React.Component<Props, State> {
                   marginBottom: 16,
                   textAlign: 'center',
                 }}
-                numberOfLines={3}
+                numberOfLines={4}
               >
                 {this.state.errorMessage}
               </Text>
@@ -109,7 +137,7 @@ export default class ScreenErrorBoundary extends React.Component<Props, State> {
                 alignItems: 'center',
               }}
             >
-              <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#060D21' }}>Reload Now</Text>
+              <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#060D21' }}>Clear Cache & Reload</Text>
             </TouchableOpacity>
           </View>
         </View>

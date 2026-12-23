@@ -60,24 +60,27 @@ export default function OfferAlertBanner() {
     }
   }, [offer?.updated_at]);
 
-  // Pulse animation for badge / icon
+  // Pulse animation for badge / icon (native GPU only — avoid JS loop lag on web)
   useEffect(() => {
-    Animated.loop(
+    if (Platform.OS === 'web') return;
+    const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, {
           toValue: 1.12,
           duration: 900,
-          useNativeDriver: Platform.OS !== 'web',
+          useNativeDriver: true,
           easing: Easing.inOut(Easing.ease),
         }),
         Animated.timing(pulseAnim, {
           toValue: 1,
           duration: 900,
-          useNativeDriver: Platform.OS !== 'web',
+          useNativeDriver: true,
           easing: Easing.inOut(Easing.ease),
         }),
       ])
-    ).start();
+    );
+    loop.start();
+    return () => loop.stop();
   }, [pulseAnim]);
 
   if (!offer || !offer.is_active || dismissed) {

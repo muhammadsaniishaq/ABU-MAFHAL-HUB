@@ -116,10 +116,17 @@ export default function HTML({ children }: PropsWithChildren) {
             document.addEventListener('touchmove', function(e) {
               if (e.touches.length > 1) { e.preventDefault(); }
             }, { passive: false });
-            // Register Service Worker for PWA
+            // Unregister legacy service workers & clear stale PWA caches so fresh builds always load cleanly
             if ('serviceWorker' in navigator) {
               window.addEventListener('load', function() {
-                navigator.serviceWorker.register('/sw.js').catch(function() {});
+                navigator.serviceWorker.getRegistrations().then(function(regs) {
+                  regs.forEach(function(reg) { reg.unregister().catch(function() {}); });
+                }).catch(function() {});
+                if ('caches' in window) {
+                  caches.keys().then(function(keys) {
+                    keys.forEach(function(k) { caches.delete(k).catch(function() {}); });
+                  }).catch(function() {});
+                }
               });
             }
           })();

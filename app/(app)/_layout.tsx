@@ -37,24 +37,32 @@ export default function AppLayout() {
     const hideFab = isDesktopWeb || pathname?.includes('transfer') || pathname?.includes('crypto') || pathname?.includes('tickets/') || pathname?.includes('esim') || pathname?.includes('tin-services') || pathname?.includes('voice-call');
 
     useEffect(() => {
-        // AI Button Pulse Animation
-        Animated.loop(
-            Animated.sequence([
-                Animated.timing(pulseAnim, {
-                    toValue: 1.05,
-                    duration: 1000,
-                    useNativeDriver: true,
-                }),
-                Animated.timing(pulseAnim, {
-                    toValue: 1,
-                    duration: 1000,
-                    useNativeDriver: true,
-                })
-            ])
-        ).start();
+        // AI Button Pulse Animation (native GPU only — keep web silky fast with zero 60fps JS ticks)
+        let loop: Animated.CompositeAnimation | null = null;
+        if (Platform.OS !== 'web') {
+            loop = Animated.loop(
+                Animated.sequence([
+                    Animated.timing(pulseAnim, {
+                        toValue: 1.05,
+                        duration: 1000,
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(pulseAnim, {
+                        toValue: 1,
+                        duration: 1000,
+                        useNativeDriver: true,
+                    })
+                ])
+            );
+            loop.start();
+        }
 
         // Refresh timestamp to extend active session
         AsyncStorage.setItem('last_security_verification_time', String(Date.now())).catch(err => console.log(err));
+
+        return () => {
+            if (loop) loop.stop();
+        };
     }, []);
 
     const handleOpenExternal = async (url?: string, label?: string) => {

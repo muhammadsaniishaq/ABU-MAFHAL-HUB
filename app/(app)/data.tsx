@@ -300,11 +300,13 @@ function DataScreenContent() {
     ];
 
     useEffect(() => {
+        // Avoid continuous 60fps JS shimmer loop on mobile web for zero lag
+        if (Platform.OS === 'web') return;
         const shimmer = Animated.loop(
             Animated.sequence([
-                Animated.timing(headerShimmer, { toValue: 1.5, duration: 2800, useNativeDriver: Platform.OS !== 'web' }),
+                Animated.timing(headerShimmer, { toValue: 1.5, duration: 2800, useNativeDriver: true }),
                 Animated.delay(2400),
-                Animated.timing(headerShimmer, { toValue: -1, duration: 0, useNativeDriver: Platform.OS !== 'web' }),
+                Animated.timing(headerShimmer, { toValue: -1, duration: 0, useNativeDriver: true }),
             ])
         );
         shimmer.start();
@@ -709,7 +711,8 @@ function DataScreenContent() {
         try {
             const saved = await AsyncStorage.getItem('data_favorites');
             if (saved) {
-                setFavorites(JSON.parse(saved));
+                const parsed = JSON.parse(saved);
+                if (Array.isArray(parsed)) setFavorites(parsed);
             }
         } catch (e) {
             console.error("Failed to load favorites", e);

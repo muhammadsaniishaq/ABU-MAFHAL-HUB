@@ -110,11 +110,13 @@ function DashboardContent() {
   };
 
   useEffect(() => {
+    // Run continuous GPU shimmer only on native; avoid 60fps JS loop lag on mobile web
+    if (Platform.OS === 'web') return;
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(cardShimmer, { toValue: 1.5, duration: 2600, useNativeDriver: Platform.OS !== 'web' }),
+        Animated.timing(cardShimmer, { toValue: 1.5, duration: 2600, useNativeDriver: true }),
         Animated.delay(2200),
-        Animated.timing(cardShimmer, { toValue: -1, duration: 0, useNativeDriver: Platform.OS !== 'web' }),
+        Animated.timing(cardShimmer, { toValue: -1, duration: 0, useNativeDriver: true }),
       ])
     );
     loop.start();
@@ -143,35 +145,41 @@ function DashboardContent() {
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    Animated.loop(
+    if (Platform.OS === 'web') return;
+    const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, {
           toValue: 1.08,
           duration: 1000,
-          useNativeDriver: Platform.OS !== 'web',
+          useNativeDriver: true,
           easing: Easing.inOut(Easing.ease),
         }),
         Animated.timing(pulseAnim, {
           toValue: 1,
           duration: 1000,
-          useNativeDriver: Platform.OS !== 'web',
+          useNativeDriver: true,
           easing: Easing.inOut(Easing.ease),
         }),
       ])
-    ).start();
+    );
+    loop.start();
+    return () => loop.stop();
   }, []);
 
   useEffect(() => {
+    if (Platform.OS === 'web') return;
     if (activePartners.length > 0) {
       const totalWidth = activePartners.length * 100;
-      Animated.loop(
+      const loop = Animated.loop(
         Animated.timing(partnerAnim, {
           toValue: -totalWidth,
           duration: Math.max(10000, activePartners.length * 5000),
-          useNativeDriver: Platform.OS !== 'web',
+          useNativeDriver: true,
           easing: Easing.linear,
         })
-      ).start();
+      );
+      loop.start();
+      return () => loop.stop();
     }
   }, [activePartners.length]);
   
@@ -274,23 +282,30 @@ function DashboardContent() {
 
       if (cachedStr) {
         const cached = JSON.parse(cachedStr);
-        if (cached.userData) setUserData(cached.userData);
-        if (cached.transactions) setTransactions(cached.transactions);
-        if (cached.featureFlags) setFeatureFlags(cached.featureFlags);
-        if (cached.serviceCustoms && Object.keys(inMemoryServiceCustoms).length === 0) {
-          setServiceCustoms(cached.serviceCustoms);
+        if (cached && typeof cached === 'object') {
+          if (cached.userData && typeof cached.userData === 'object') setUserData(cached.userData);
+          if (Array.isArray(cached.transactions)) setTransactions(cached.transactions);
+          if (cached.featureFlags && typeof cached.featureFlags === 'object') setFeatureFlags(cached.featureFlags);
+          if (cached.serviceCustoms && typeof cached.serviceCustoms === 'object' && !Array.isArray(cached.serviceCustoms) && Object.keys(inMemoryServiceCustoms).length === 0) {
+            setServiceCustoms(cached.serviceCustoms);
+          }
+          if (Array.isArray(cached.hiddenFeatures) && inMemoryHiddenFeatures.length === 0) {
+            setHiddenFeatures(cached.hiddenFeatures);
+          }
+          if (typeof cached.logoUrl === 'string') setLogoUrl(cached.logoUrl);
+          if (typeof cached.unreadCount === 'number') setUnreadCount(cached.unreadCount);
+          if (Array.isArray(cached.activePartners)) setActivePartners(cached.activePartners);
+          if (cached.celebrationSettings && typeof cached.celebrationSettings === 'object') setCelebrationSettings(cached.celebrationSettings);
+          if (cached.telecomBannerConfig && typeof cached.telecomBannerConfig === 'object') setTelecomBannerConfig(cached.telecomBannerConfig);
+          if (cached.primaryAccount && typeof cached.primaryAccount === 'object' && cached.primaryAccount.account_number) {
+            setPrimaryAccount({
+              account_number: String(cached.primaryAccount.account_number),
+              bank_name: String(cached.primaryAccount.bank_name || 'Bank'),
+            });
+          }
+          if (Number.isFinite(Number(cached.cardUsdBalance))) setCardUsdBalance(Number(cached.cardUsdBalance));
+          if (Number.isFinite(Number(cached.cryptoUsdBalance))) setCryptoUsdBalance(Number(cached.cryptoUsdBalance));
         }
-        if (cached.hiddenFeatures && inMemoryHiddenFeatures.length === 0) {
-          setHiddenFeatures(cached.hiddenFeatures);
-        }
-        if (cached.logoUrl) setLogoUrl(cached.logoUrl);
-        if (cached.unreadCount !== undefined) setUnreadCount(cached.unreadCount);
-        if (cached.activePartners) setActivePartners(cached.activePartners);
-        if (cached.celebrationSettings) setCelebrationSettings(cached.celebrationSettings);
-        if (cached.telecomBannerConfig) setTelecomBannerConfig(cached.telecomBannerConfig);
-        if (cached.primaryAccount) setPrimaryAccount(cached.primaryAccount);
-        if (typeof cached.cardUsdBalance === 'number') setCardUsdBalance(cached.cardUsdBalance);
-        if (typeof cached.cryptoUsdBalance === 'number') setCryptoUsdBalance(cached.cryptoUsdBalance);
       }
     } catch (e) {
       console.warn("Cache read error:", e);
@@ -657,17 +672,20 @@ function DashboardContent() {
     { id: 'bvn',          icon: 'finger-print-outline',   label: 'BVN',             color: '#0056D2', route: '/bvn-services',   badge: null },
   ];
 
+  const safeHiddenFeatures = Array.isArray(hiddenFeatures) ? hiddenFeatures : [];
+  const safeServiceCustoms = serviceCustoms && typeof serviceCustoms === 'object' ? serviceCustoms : {};
+
   const isActionHidden = useCallback((action: { id: string; route?: string }) => {
     // 1. Service-specific visibility in dashboard_service_customizations (Hide / Show)
-    const cust = serviceCustoms[action.id];
+    const cust = safeServiceCustoms[action.id];
     if (cust && cust.is_visible === false) return true;
 
     // 2. Global hidden features list (Admin Settings)
     const featKey = (action.route && featureMap[action.route]) || actionIdFeatureMap[action.id];
-    if (featKey && hiddenFeatures.includes(featKey)) return true;
+    if (featKey && safeHiddenFeatures.includes(featKey)) return true;
 
     return false;
-  }, [serviceCustoms, hiddenFeatures]);
+  }, [safeServiceCustoms, safeHiddenFeatures]);
 
   // Apply admin customizations on top of base catalog, filtering out any hidden services
   const ALL_ACTIONS_CATALOG = useMemo(() => {
@@ -963,7 +981,7 @@ function DashboardContent() {
                 >
                   <Ionicons name="card-outline" size={10} color="#34D399" />
                   <Text style={{ color: '#A7F3D0', fontSize: 10, fontWeight: '800' }}>
-                    Card: {showBalance ? `$${cardUsdBalance.toFixed(2)}` : '••••'}
+                    Card: {showBalance ? `$${Number(cardUsdBalance || 0).toFixed(2)}` : '••••'}
                   </Text>
                 </TouchableOpacity>
 
@@ -982,7 +1000,7 @@ function DashboardContent() {
                 >
                   <Ionicons name="logo-bitcoin" size={10} color="#FBBF24" />
                   <Text style={{ color: '#FDE68A', fontSize: 10, fontWeight: '800' }}>
-                    Crypto: {showBalance ? `$${cryptoUsdBalance.toFixed(2)}` : '••••'}
+                    Crypto: {showBalance ? `$${Number(cryptoUsdBalance || 0).toFixed(2)}` : '••••'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -1094,12 +1112,12 @@ function DashboardContent() {
 
           // ── Telecom & SIM Hub Dynamic Banner Slider ──
           const telecomConfig = telecomBannerConfig || { is_visible: true, banners: [] };
-          const isTelecomHidden = hiddenFeatures.includes('feature_telecom_sim') || 
-            hiddenFeatures.includes('feature_sim') || 
-            serviceCustoms['telecom_hub']?.is_visible === false ||
+          const isTelecomHidden = safeHiddenFeatures.includes('feature_telecom_sim') || 
+            safeHiddenFeatures.includes('feature_sim') || 
+            safeServiceCustoms['telecom_hub']?.is_visible === false ||
             telecomConfig.is_visible === false;
 
-          const customSlides = (telecomConfig.banners || []).filter((b: any) => b.is_active !== false);
+          const customSlides = (Array.isArray(telecomConfig.banners) ? telecomConfig.banners : []).filter((b: any) => b && b.is_active !== false);
           const activeTelecomSlides = customSlides.length > 0 ? customSlides : [
             {
               id: 'default-telecom-slide',
@@ -1215,7 +1233,7 @@ function DashboardContent() {
             </View>
           ) : null;
 
-          const payBillsEl = !hiddenFeatures.includes('feature_bills') ? (
+          const payBillsEl = !safeHiddenFeatures.includes('feature_bills') ? (
             <View style={[s.section, isDesktop && { marginHorizontal: 0 }]}>
               <View style={s.sectionHeader}>
                 <Text style={s.sectionTitle}>Pay Bills</Text>
@@ -1244,7 +1262,7 @@ function DashboardContent() {
             </View>
           ) : null;
 
-          const referEarnEl = !hiddenFeatures.includes('feature_rewards') ? (
+          const referEarnEl = !safeHiddenFeatures.includes('feature_rewards') ? (
             <View style={[s.promoContainer, isDesktop && { marginHorizontal: 0 }]}>
               <LinearGradient 
                 colors={['#071633', '#0e2652']} 
@@ -1305,7 +1323,8 @@ function DashboardContent() {
               </View>
 
               {(() => {
-                if (transactions.length === 0) {
+                const safeTxs = Array.isArray(transactions) ? transactions : [];
+                if (safeTxs.length === 0) {
                   return (
                     <View style={s.txEmpty}>
                       <Ionicons name="receipt-outline" size={18} color={T.textSub} style={{ marginBottom: 5 }} />
@@ -1313,7 +1332,7 @@ function DashboardContent() {
                     </View>
                   );
                 }
-                return transactions.slice(0, 3).map((tx, i) => {
+                return safeTxs.slice(0, 3).map((tx, i) => {
                   const isDeposit = tx.type === 'deposit' || tx.type === 'referral_withdrawal';
                   let iconName: any = 'arrow-up';
                   let iconBg = '#107c10';
@@ -1362,14 +1381,15 @@ function DashboardContent() {
             </View>
           );
 
-          const partnersEl = activePartners.length > 0 ? (
+          const safePartners = Array.isArray(activePartners) ? activePartners : [];
+          const partnersEl = safePartners.length > 0 ? (
             <View style={[s.section, isDesktop && { marginHorizontal: 0 }]}>
               <View style={s.sectionHeader}>
                 <Text style={s.sectionTitle}>Our Partners</Text>
               </View>
               <View style={{ overflow: 'hidden', height: 52, width: '100%' }}>
                 <Animated.View style={{ flexDirection: 'row', transform: [{ translateX: partnerAnim }] }}>
-                  {[...activePartners, ...activePartners, ...activePartners, ...activePartners].map((partner, i) => (
+                  {(Platform.OS === 'web' ? safePartners : [...safePartners, ...safePartners, ...safePartners, ...safePartners]).map((partner, i) => (
                     <View key={i} style={{ flexDirection: 'row', alignItems: 'center', marginRight: 12, backgroundColor: '#f8fafc', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1, borderColor: '#e2e8f0' }}>
                       {partner.logo_url ? (
                         <Image source={{ uri: partner.logo_url }} style={{ width: 24, height: 24, borderRadius: 5, marginRight: 6 }} resizeMode="contain" />

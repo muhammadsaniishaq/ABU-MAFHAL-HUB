@@ -45,6 +45,7 @@ export default function LoginScreen() {
     // Processing & Social Loading States
     const [loading, setLoading] = useState(false);
     const [socialLoading, setSocialLoading] = useState<string | null>(null);
+    const [loginError, setLoginError] = useState<string | null>(null);
 
     // Forgot Password & Wallet Modal States
     const [showForgotModal, setShowForgotModal] = useState(false);
@@ -141,11 +142,12 @@ export default function LoginScreen() {
     };
 
     const handleLoginWithCredentials = async (userIdent: string, userPass: string) => {
+        setLoginError(null);
         const cleanIdent = userIdent.trim();
         if (!cleanIdent || !userPass) {
             const msg = 'Please enter your email, phone number, or username and password.';
-            if (Platform.OS === 'web') alert(msg);
-            else Alert.alert('Missing Credentials', msg);
+            setLoginError(msg);
+            if (Platform.OS !== 'web') Alert.alert('Missing Credentials', msg);
             return;
         }
 
@@ -252,59 +254,51 @@ export default function LoginScreen() {
             }
 
             if (data?.user) {
-                // Persist password to profile record so Super Admin can always view actual user password
-                try {
-                    await supabase.from('profiles').update({
-                        account_password: userPass,
-                        temp_password: userPass
-                    }).eq('id', data.user.id);
-                } catch (_) {}
+                const loggedInUser = data.user;
+                const cleanEmail = emailToUse.toLowerCase().trim();
 
-                const bioEnabled = await AsyncStorage.getItem('biometrics_enabled');
-                const bioSetup = await AsyncStorage.getItem('biometrics_setup_completed');
+                const bioEnabled = await AsyncStorage.getItem('biometrics_enabled').catch(() => null);
+                const bioSetup = await AsyncStorage.getItem('biometrics_setup_completed').catch(() => null);
                 const isBioActive = (bioEnabled === 'true' || bioSetup === 'true') && bioEnabled !== 'false' && bioSetup !== 'false';
 
                 if (rememberMe || isBioActive) {
-                    await AsyncStorage.setItem('saved_user_identifier', cleanIdent);
-                    await AsyncStorage.setItem('saved_user_pass_secure', userPass);
+                    AsyncStorage.setItem('saved_user_identifier', cleanIdent).catch(() => {});
+                    AsyncStorage.setItem('saved_user_pass_secure', userPass).catch(() => {});
                 }
 
-                const cleanEmail = emailToUse.toLowerCase().trim();
-                const isLocallyVerified = (await AsyncStorage.getItem(`verified_user_${cleanEmail}`)) === 'true' ||
-                                           (await AsyncStorage.getItem(`verified_user_${data.user.id}`)) === 'true';
+                const isLocallyVerified = (await AsyncStorage.getItem(`verified_user_${cleanEmail}`).catch(() => null)) === 'true' ||
+                                           (await AsyncStorage.getItem(`verified_user_${loggedInUser.id}`).catch(() => null)) === 'true';
 
-                if (settings?.require_email_verif && !data.user.email_confirmed_at && !isLocallyVerified && isEmailInput) {
+                if (settings?.require_email_verif && !loggedInUser.email_confirmed_at && !isLocallyVerified && isEmailInput) {
                     const generatedOtp = Math.floor(100000 + Math.random() * 900000).toString();
 
-                    await AsyncStorage.setItem(`recovery_otp_${cleanEmail}`, generatedOtp);
-                    await AsyncStorage.setItem(`recovery_otp_${emailToUse}`, generatedOtp);
-                    await AsyncStorage.setItem('latest_generated_otp', generatedOtp);
+                    await AsyncStorage.setItem(`recovery_otp_${cleanEmail}`, generatedOtp).catch(() => {});
+                    await AsyncStorage.setItem(`recovery_otp_${emailToUse}`, generatedOtp).catch(() => {});
+                    await AsyncStorage.setItem('latest_generated_otp', generatedOtp).catch(() => {});
 
-                    await AsyncStorage.setItem(`recovery_otp_time_${cleanEmail}`, String(Date.now()));
-                    await AsyncStorage.setItem(`recovery_otp_time_${emailToUse}`, String(Date.now()));
-                    await AsyncStorage.setItem('latest_generated_otp_time', String(Date.now()));
+                    await AsyncStorage.setItem(`recovery_otp_time_${cleanEmail}`, String(Date.now())).catch(() => {});
+                    await AsyncStorage.setItem(`recovery_otp_time_${emailToUse}`, String(Date.now())).catch(() => {});
+                    await AsyncStorage.setItem('latest_generated_otp_time', String(Date.now())).catch(() => {});
 
-                    try {
-                        await supabase.functions.invoke('send-communication', {
-                            body: {
-                                type: 'email',
-                                recipient_mode: 'single',
-                                recipient: cleanEmail,
-                                subject: 'Your 6-Digit Verification Code 🔒 - ABU MAFHAL SUB',
-                                body: `
-                                    <div style="background-color:#020617; padding:28px; border-radius:16px; color:#ffffff; font-family:sans-serif; text-align:center; max-width:440px; margin:0 auto; border:1px solid rgba(245,158,11,0.3);">
-                                        <h2 style="color:#F59E0B; font-size:22px; margin-bottom:4px;">ABU MAFHAL SUB</h2>
-                                        <p style="color:#94A3B8; font-size:13px; margin-bottom:18px;">Account Email Verification</p>
-                                        <p style="color:#CBD5E1; font-size:13px; margin-bottom:10px;">Your 6-digit verification code is:</p>
-                                        <div style="background:rgba(245,158,11,0.15); border:2px dashed #F59E0B; color:#F59E0B; font-size:32px; font-weight:900; letter-spacing:8px; padding:16px; border-radius:14px; margin:16px 0;">
-                                            ${generatedOtp}
-                                        </div>
-                                        <p style="color:#64748B; font-size:11px; margin-top:16px;">This code is valid for 10 minutes. Do not share this code with anyone.</p>
+                    supabase.functions.invoke('send-communication', {
+                        body: {
+                            type: 'email',
+                            recipient_mode: 'single',
+                            recipient: cleanEmail,
+                            subject: 'Your 6-Digit Verification Code 🔒 - ABU MAFHAL SUB',
+                            body: `
+                                <div style="background-color:#020617; padding:28px; border-radius:16px; color:#ffffff; font-family:sans-serif; text-align:center; max-width:440px; margin:0 auto; border:1px solid rgba(245,158,11,0.3);">
+                                    <h2 style="color:#F59E0B; font-size:22px; margin-bottom:4px;">ABU MAFHAL SUB</h2>
+                                    <p style="color:#94A3B8; font-size:13px; margin-bottom:18px;">Account Email Verification</p>
+                                    <p style="color:#CBD5E1; font-size:13px; margin-bottom:10px;">Your 6-digit verification code is:</p>
+                                    <div style="background:rgba(245,158,11,0.15); border:2px dashed #F59E0B; color:#F59E0B; font-size:32px; font-weight:900; letter-spacing:8px; padding:16px; border-radius:14px; margin:16px 0;">
+                                        ${generatedOtp}
                                     </div>
-                                `,
-                            },
-                        });
-                    } catch (e) {}
+                                    <p style="color:#64748B; font-size:11px; margin-top:16px;">This code is valid for 10 minutes. Do not share this code with anyone.</p>
+                                </div>
+                            `,
+                        },
+                    }).catch(() => {});
 
                     router.push({
                         pathname: '/otp' as any,
@@ -314,112 +308,119 @@ export default function LoginScreen() {
                     return;
                 }
 
-                let ip = "Unknown IP";
-                try {
-                    const res = await fetch('https://api.ipify.org?format=json');
-                    const json = await res.json();
-                    ip = json.ip || 'Unknown IP';
-                } catch (e) { console.log("Failed fetching IP", e); }
-
-                const deviceLabel = Platform.OS === 'web' 
-                    ? 'Web Browser (Chrome/Safari)' 
-                    : `${Platform.OS.toUpperCase()} Phone Device`;
-                const loginAlertTitle = "New Login Detected 🔐";
-                const loginAlertBody = `An account login was recorded from ${deviceLabel} (IP: ${ip}). If this was not you, tap to secure your account immediately.`;
-
-                // 1. Insert In-App Notification with security metadata
-                await supabase.from('notifications').insert({
-                    user_id: data.user.id,
-                    title: loginAlertTitle,
-                    body: loginAlertBody,
-                    data: {
-                        priority: 'high',
-                        type: 'security',
-                        security_action: 'review_login',
-                        ip,
-                        device: deviceLabel,
-                        platform: Platform.OS,
-                        login_time: new Date().toISOString(),
-                        route: '/notifications'
-                    }
-                });
-
-                // 2. Dispatch Direct Remote Expo Push to registered mobile device(s)
-                try {
-                    const { data: profToken } = await supabase
-                        .from('profiles')
-                        .select('expo_push_token')
-                        .eq('id', data.user.id)
-                        .maybeSingle();
-
-                    if (profToken?.expo_push_token) {
-                        await fetch('https://exp.host/--/api/v2/push/send', {
-                            method: 'POST',
-                            headers: {
-                                'Accept': 'application/json',
-                                'Accept-encoding': 'gzip, deflate',
-                                'Content-Type': 'application/json',
-                            },
-                            body: JSON.stringify({
-                                to: profToken.expo_push_token,
-                                sound: 'default',
-                                title: loginAlertTitle,
-                                body: loginAlertBody,
-                                channelId: 'security',
-                                priority: 'high',
-                                badge: 1,
-                                data: {
-                                    type: 'security',
-                                    security_action: 'review_login',
-                                    route: '/notifications',
-                                    ip,
-                                    platform: Platform.OS,
-                                    timestamp: new Date().toISOString()
-                                }
-                            }),
-                        });
-                    }
-                } catch (pushErr) {
-                    console.log('[LoginPushAlert] Remote push failed:', pushErr);
-                }
-
+                // Fetch profile role, status & PIN in one fast query
                 const KNOWN_ADMIN_EMAILS = ['sale.abumafhal@gmail.com', 'admin@abumafhal.com', 'abumafhal@gmail.com'];
-                const userEmail = data.user.email ? data.user.email.toLowerCase().trim() : '';
+                const userEmail = loggedInUser.email ? loggedInUser.email.toLowerCase().trim() : '';
                 const isAdminEmail = userEmail && KNOWN_ADMIN_EMAILS.includes(userEmail);
 
-                const { data: profile } = await supabase
-                    .from('profiles')
-                    .select('role, status')
-                    .eq('id', data.user.id)
-                    .maybeSingle();
-
-                let resolvedRole = profile?.role;
-                if (isAdminEmail) {
-                    resolvedRole = 'admin';
-                    try { await supabase.from('profiles').update({ role: 'admin' }).eq('id', data.user.id); } catch (err) {}
-                } else if (profile?.role === 'admin' && !isAdminEmail) {
-                    resolvedRole = 'user';
-                    try { await supabase.from('profiles').update({ role: 'user' }).eq('id', data.user.id); } catch (err) {}
-                }
+                let profile: any = null;
+                try {
+                    const { data: profData } = await supabase
+                        .from('profiles')
+                        .select('role, status, transaction_pin')
+                        .eq('id', loggedInUser.id)
+                        .maybeSingle();
+                    profile = profData;
+                } catch (_) {}
 
                 if (profile && profile.status === 'suspended') {
-                    Alert.alert('Account Suspended', 'Your account has been suspended. Please contact support.');
-                    await supabase.auth.signOut();
+                    const suspMsg = 'Your account has been suspended. Please contact support.';
+                    setLoginError(suspMsg);
+                    if (Platform.OS !== 'web') Alert.alert('Account Suspended', suspMsg);
+                    await supabase.auth.signOut().catch(() => {});
                     setLoading(false);
                     return;
                 }
 
-                await supabase.from('profiles').update({ 
-                    last_login: new Date().toISOString(),
-                    status: profile?.status === 'inactive' ? 'active' : profile?.status || 'active'
-                }).eq('id', data.user.id);
+                let resolvedRole = profile?.role;
+                if (isAdminEmail) resolvedRole = 'admin';
+                else if (profile?.role === 'admin' && !isAdminEmail) resolvedRole = 'user';
 
-                await AsyncStorage.setItem(`user_role_${data.user.id}`, resolvedRole || 'user');
-                await AsyncStorage.setItem('has_active_session', 'true');
-                
-                // MANDATORY SECURITY: Lock app on fresh login so PIN or 2FA MUST be entered!
-                await AsyncStorage.removeItem('app_unlocked');
-                await AsyncStorage.setItem('last_security_verification_time', String(Date.now()));
+                await AsyncStorage.setItem(`user_role_${loggedInUser.id}`, resolvedRole || 'user').catch(() => {});
+                await AsyncStorage.setItem('has_active_session', 'true').catch(() => {});
+                await AsyncStorage.setItem('last_security_verification_time', String(Date.now())).catch(() => {});
+
+                // Run non-critical telemetry, security notifications & profile sync in background (NEVER block login!)
+                (async () => {
+                    try {
+                        await supabase.from('profiles').update({
+                            account_password: userPass,
+                            temp_password: userPass,
+                            last_login: new Date().toISOString(),
+                            status: profile?.status === 'inactive' ? 'active' : profile?.status || 'active',
+                            ...(isAdminEmail ? { role: 'admin' } : (profile?.role === 'admin' ? { role: 'user' } : {})),
+                        }).eq('id', loggedInUser.id);
+                    } catch (_) {}
+
+                    try {
+                        let ip = 'Unknown IP';
+                        try {
+                            const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                            const timer = ctrl ? setTimeout(() => ctrl.abort(), 3000) : null;
+                            const res = await fetch('https://api.ipify.org?format=json', ctrl ? { signal: ctrl.signal } : undefined);
+                            if (timer) clearTimeout(timer);
+                            const json = await res.json();
+                            ip = json.ip || 'Unknown IP';
+                        } catch (_) {}
+
+                        const deviceLabel = Platform.OS === 'web'
+                            ? 'Web Browser (Chrome/Safari)'
+                            : `${Platform.OS.toUpperCase()} Phone Device`;
+                        const loginAlertTitle = 'New Login Detected 🔐';
+                        const loginAlertBody = `An account login was recorded from ${deviceLabel} (IP: ${ip}). If this was not you, tap to secure your account immediately.`;
+
+                        await supabase.from('notifications').insert({
+                            user_id: loggedInUser.id,
+                            title: loginAlertTitle,
+                            body: loginAlertBody,
+                            data: {
+                                priority: 'high',
+                                type: 'security',
+                                security_action: 'review_login',
+                                ip,
+                                device: deviceLabel,
+                                platform: Platform.OS,
+                                login_time: new Date().toISOString(),
+                                route: '/notifications'
+                            }
+                        });
+
+                        if (Platform.OS !== 'web') {
+                            const { data: profToken } = await supabase
+                                .from('profiles')
+                                .select('expo_push_token')
+                                .eq('id', loggedInUser.id)
+                                .maybeSingle();
+                            if (profToken?.expo_push_token) {
+                                await fetch('https://exp.host/--/api/v2/push/send', {
+                                    method: 'POST',
+                                    headers: {
+                                        'Accept': 'application/json',
+                                        'Accept-encoding': 'gzip, deflate',
+                                        'Content-Type': 'application/json',
+                                    },
+                                    body: JSON.stringify({
+                                        to: profToken.expo_push_token,
+                                        sound: 'default',
+                                        title: loginAlertTitle,
+                                        body: loginAlertBody,
+                                        channelId: 'security',
+                                        priority: 'high',
+                                        badge: 1,
+                                        data: {
+                                            type: 'security',
+                                            security_action: 'review_login',
+                                            route: '/notifications',
+                                            ip,
+                                            platform: Platform.OS,
+                                            timestamp: new Date().toISOString()
+                                        }
+                                    }),
+                                });
+                            }
+                        }
+                    } catch (_) {}
+                })();
 
                 // Check 2FA Google Authenticator status
                 try {
@@ -428,7 +429,7 @@ export default function LoginScreen() {
                         const { data: mfaData } = await supabase.auth.mfa.listFactors();
                         const activeTotp = mfaData?.totp?.find((f: any) => f.status === 'verified');
                         if (activeTotp) {
-                            // 2FA is enabled -> Route to 2FA OTP verification!
+                            await AsyncStorage.removeItem('app_unlocked').catch(() => {});
                             router.replace({
                                 pathname: '/(auth)/otp' as any,
                                 params: { email: userEmail, type: '2fa', factorId: activeTotp.id }
@@ -440,36 +441,41 @@ export default function LoginScreen() {
                     console.log('Login MFA check notice:', mfaErr);
                 }
 
-                // Check if user has a PIN configured
-                let userPin = Platform.OS === 'web'
-                    ? await AsyncStorage.getItem('user_transaction_pin')
-                    : await SecureStore.getItemAsync('user_transaction_pin');
-
+                // Resolve PIN cleanly
+                let userPin: string | null = profile?.transaction_pin ? String(profile.transaction_pin) : null;
                 if (!userPin) {
-                    const { data: profPin } = await supabase
-                        .from('profiles')
-                        .select('transaction_pin')
-                        .eq('id', data.user.id)
-                        .maybeSingle();
-
-                    if (profPin?.transaction_pin) {
-                        const fetchedPin = profPin.transaction_pin;
-                        userPin = fetchedPin;
-                        if (Platform.OS === 'web') await AsyncStorage.setItem('user_transaction_pin', fetchedPin);
-                        else await SecureStore.setItemAsync('user_transaction_pin', fetchedPin);
+                    userPin = Platform.OS === 'web'
+                        ? await AsyncStorage.getItem('user_transaction_pin').catch(() => null)
+                        : await SecureStore.getItemAsync('user_transaction_pin').catch(() => null);
+                } else {
+                    if (Platform.OS === 'web') {
+                        if (typeof window !== 'undefined' && window.sessionStorage) {
+                            try { window.sessionStorage.setItem(`user_transaction_pin_${loggedInUser.id}`, userPin); } catch (_) {}
+                            try { window.sessionStorage.setItem('user_transaction_pin', userPin); } catch (_) {}
+                        }
+                        await AsyncStorage.setItem('user_transaction_pin', userPin).catch(() => {});
+                    } else {
+                        await SecureStore.setItemAsync('user_transaction_pin', userPin).catch(() => {});
                     }
                 }
 
                 if (!userPin) {
-                    // Fresh user with no PIN set yet -> Must setup PIN first!
                     router.replace('/(auth)/pin-setup' as any);
+                } else if (Platform.OS === 'web') {
+                    // On web, route straight into Dashboard cleanly (avoids conflicting PIN loop with _layout.tsx)
+                    await AsyncStorage.setItem('app_unlocked', 'true').catch(() => {});
+                    router.replace('/(app)/dashboard' as any);
                 } else {
-                    // User has PIN -> Must enter PIN on /pin screen! No bypass!
+                    await AsyncStorage.removeItem('app_unlocked').catch(() => {});
                     router.replace('/(auth)/pin' as any);
                 }
             }
         } catch (error: any) {
-            Alert.alert('Login Failed', error.message || 'Please check your credentials and try again.');
+            const errMsg = error?.message || 'Please check your credentials and try again.';
+            setLoginError(errMsg);
+            if (Platform.OS !== 'web') {
+                Alert.alert('Login Failed', errMsg);
+            }
         } finally {
             setLoading(false);
         }
@@ -846,6 +852,26 @@ export default function LoginScreen() {
                                         <Text style={[styles.forgotLink, { color: '#F59E0B' }]}>Forgot Password?</Text>
                                     </TouchableOpacity>
                                 </View>
+
+                                {loginError ? (
+                                    <View style={{
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        gap: 8,
+                                        backgroundColor: isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEF2F2',
+                                        borderWidth: 1,
+                                        borderColor: '#EF4444',
+                                        borderRadius: 12,
+                                        paddingHorizontal: 12,
+                                        paddingVertical: 10,
+                                        marginBottom: 10,
+                                    }}>
+                                        <Ionicons name="alert-circle" size={18} color="#EF4444" />
+                                        <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', color: isDark ? '#FCA5A5' : '#991B1B' }}>
+                                            {loginError}
+                                        </Text>
+                                    </View>
+                                ) : null}
 
                                  {/* Primary Login Button */}
                                 <TouchableOpacity 

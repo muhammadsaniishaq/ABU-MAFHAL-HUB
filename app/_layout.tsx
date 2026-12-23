@@ -177,7 +177,6 @@ export default function RootLayout() {
                 } else {
                     await AsyncStorage.removeItem('has_active_session');
                     await AsyncStorage.removeItem('app_unlocked');
-                    await AsyncStorage.removeItem('saved_user_identifier');
                     setSession(null);
                 }
             } catch (err) {
