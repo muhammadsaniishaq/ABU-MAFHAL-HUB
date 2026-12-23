@@ -7,11 +7,13 @@ import { useRouter } from 'expo-router';
 import { supabase } from '../../services/supabase';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Clipboard from 'expo-clipboard';
 import { useAppSettings, formatWhatsAppPhone } from '../../hooks/useAppSettings';
 import GlobalAnnouncementModal from '../../components/GlobalAnnouncementModal';
 import CelebrationConfetti, { CelebrationSettings, triggerGlobalConfetti } from '../../components/CelebrationConfetti';
 import DynamicBanners from '../../components/DynamicBanners';
 import OfferAlertBanner from '../../components/OfferAlertBanner';
+import ScreenErrorBoundary from '../../components/ScreenErrorBoundary';
 
 const { width: W } = Dimensions.get('window');
 
@@ -41,7 +43,7 @@ AsyncStorage.getItem('@app_hidden_features_cache').then(s => {
   if (s) try { inMemoryHiddenFeatures = JSON.parse(s); } catch (_) {}
 }).catch(() => {});
 
-export default function Dashboard() {
+function DashboardContent() {
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 1024;
   const isTablet = Platform.OS === 'web' && width >= 768 && width < 1024;
@@ -76,12 +78,43 @@ export default function Dashboard() {
   const [copiedAcct, setCopiedAcct] = useState(false);
   const cardShimmer = useRef(new Animated.Value(-1)).current;
 
+  const copyToClipboard = async (value: string) => {
+    const text = String(value || '').trim();
+    if (!text) return false;
+    try {
+      await Clipboard.setStringAsync(text);
+      return true;
+    } catch (_) {}
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {}
+    }
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      try {
+        const el = document.createElement('textarea');
+        el.value = text;
+        el.setAttribute('readonly', '');
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.focus();
+        el.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(el);
+        return ok;
+      } catch (_) {}
+    }
+    return false;
+  };
+
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(cardShimmer, { toValue: 1.5, duration: 2600, useNativeDriver: true }),
+        Animated.timing(cardShimmer, { toValue: 1.5, duration: 2600, useNativeDriver: Platform.OS !== 'web' }),
         Animated.delay(2200),
-        Animated.timing(cardShimmer, { toValue: -1, duration: 0, useNativeDriver: true }),
+        Animated.timing(cardShimmer, { toValue: -1, duration: 0, useNativeDriver: Platform.OS !== 'web' }),
       ])
     );
     loop.start();
@@ -255,6 +288,9 @@ export default function Dashboard() {
         if (cached.activePartners) setActivePartners(cached.activePartners);
         if (cached.celebrationSettings) setCelebrationSettings(cached.celebrationSettings);
         if (cached.telecomBannerConfig) setTelecomBannerConfig(cached.telecomBannerConfig);
+        if (cached.primaryAccount) setPrimaryAccount(cached.primaryAccount);
+        if (typeof cached.cardUsdBalance === 'number') setCardUsdBalance(cached.cardUsdBalance);
+        if (typeof cached.cryptoUsdBalance === 'number') setCryptoUsdBalance(cached.cryptoUsdBalance);
       }
     } catch (e) {
       console.warn("Cache read error:", e);
@@ -401,14 +437,20 @@ export default function Dashboard() {
         .select('full_name, balance, role, avatar_url, kyc_tier, bvn').eq('id', user.id).single();
       if (data) {
         setUserData(data); saveCache({ userData: data }); setDbError(false);
-        setTimeout(async () => {
+        (async () => {
           try {
-            const { data: vaList } = await supabase.from('virtual_accounts').select('id, account_number, bank_name').eq('user_id', user.id);
+            const { data: vaList } = await supabase
+              .from('virtual_accounts')
+              .select('id, account_number, bank_name')
+              .eq('user_id', user.id)
+              .order('created_at', { ascending: false });
             if (vaList && vaList.length > 0 && vaList[0].account_number) {
-              setPrimaryAccount({
-                account_number: vaList[0].account_number,
+              const acct = {
+                account_number: String(vaList[0].account_number),
                 bank_name: vaList[0].bank_name || 'Bank',
-              });
+              };
+              setPrimaryAccount(acct);
+              saveCache({ primaryAccount: acct });
             }
             Promise.all([
               supabase.from('user_virtual_cards').select('balance, status').eq('user_id', user.id),
@@ -420,23 +462,29 @@ export default function Dashboard() {
                     .filter((c: any) => c.status !== 'terminated')
                     .reduce((acc: number, c: any) => acc + (Number(c.balance) || 0), 0);
                   setCardUsdBalance(totalCard);
+                  saveCache({ cardUsdBalance: totalCard });
                 }
                 if (crRes.data) {
                   const totalCrypto = crRes.data.reduce((acc: number, c: any) => acc + (Number(c.balance) || 0), 0);
                   setCryptoUsdBalance(totalCrypto);
+                  saveCache({ cryptoUsdBalance: totalCrypto });
                 }
               })
               .catch(() => {});
             const count = vaList?.length || 0;
             if (count === 0) {
-              supabase.functions.invoke('create-virtual-account', { body: { userId: user.id } }).catch(console.error);
+              setTimeout(() => {
+                supabase.functions.invoke('create-virtual-account', { body: { userId: user.id } }).catch(console.error);
+              }, 2000);
             } else if (count === 1 && data.bvn) {
-              supabase.functions.invoke('create-virtual-account', { body: { userId: user.id, bvn: data.bvn, forceSecondAccount: true } }).catch(console.error);
+              setTimeout(() => {
+                supabase.functions.invoke('create-virtual-account', { body: { userId: user.id, bvn: data.bvn, forceSecondAccount: true } }).catch(console.error);
+              }, 2000);
             }
           } catch (vaErr) {
             console.log('Dashboard VA check notice:', vaErr);
           }
-        }, 2000);
+        })();
 
       } else if (error) {
         if (error.message?.includes('recursion') || error.code === '42P17') { setDbError(true); }
@@ -671,7 +719,7 @@ export default function Dashboard() {
   }, [showAllActions, pinnedActions, unpinnedActions]);
 
   const isVerified = userData?.kyc_tier && userData.kyc_tier > 1;
-  const companyName = settings?.company_name || 'MAFHAL SUB';
+  const companyName = String(settings?.company_name || 'MAFHAL SUB');
   const words = companyName.split(' ');
   const firstPart = words[0];
   const rest = words.slice(1).join(' ');
@@ -869,28 +917,33 @@ export default function Dashboard() {
               {primaryAccount?.account_number ? (
                 <TouchableOpacity
                   onPress={async () => {
-                    await Clipboard.setStringAsync(primaryAccount.account_number);
-                    setCopiedAcct(true);
-                    setTimeout(() => setCopiedAcct(false), 1800);
+                    const ok = await copyToClipboard(primaryAccount.account_number);
+                    if (ok) {
+                      setCopiedAcct(true);
+                      setTimeout(() => setCopiedAcct(false), 2000);
+                    }
                   }}
-                  activeOpacity={0.8}
+                  activeOpacity={0.75}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: 5,
                     marginTop: 6,
-                    backgroundColor: 'rgba(255,255,255,0.10)',
-                    paddingHorizontal: 8,
-                    paddingVertical: 4,
-                    borderRadius: 8,
+                    backgroundColor: copiedAcct ? 'rgba(34, 197, 94, 0.22)' : 'rgba(255,255,255,0.12)',
+                    borderWidth: 1,
+                    borderColor: copiedAcct ? 'rgba(74, 222, 128, 0.5)' : 'rgba(255,255,255,0.16)',
+                    paddingHorizontal: 9,
+                    paddingVertical: 4.5,
+                    borderRadius: 9,
                     alignSelf: 'flex-start',
                   }}
                 >
-                  <Ionicons name="business-outline" size={11} color="#F5A623" />
+                  <Ionicons name={copiedAcct ? 'checkmark-circle' : 'business-outline'} size={12} color={copiedAcct ? '#4ADE80' : '#F5A623'} />
                   <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '700' }}>
-                    {primaryAccount.account_number} • {primaryAccount.bank_name}
+                    {copiedAcct ? `Copied ${primaryAccount.account_number}!` : `${primaryAccount.account_number} • ${primaryAccount.bank_name}`}
                   </Text>
-                  <Ionicons name={copiedAcct ? 'checkmark' : 'copy-outline'} size={11} color={copiedAcct ? '#4ADE80' : '#CBD5E1'} />
+                  <Ionicons name={copiedAcct ? 'checkmark' : 'copy-outline'} size={12} color={copiedAcct ? '#4ADE80' : '#FDE68A'} />
                 </TouchableOpacity>
               ) : null}
 
@@ -1270,8 +1323,10 @@ export default function Dashboard() {
 
                   let metaText = '';
                   if (tx.metadata) {
-                    const meta = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata) : tx.metadata;
-                    metaText = meta.recipient || meta.biller || meta.bank_name || meta.method || '';
+                    try {
+                      const meta = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata) : tx.metadata;
+                      metaText = meta?.recipient || meta?.biller || meta?.bank_name || meta?.method || '';
+                    } catch (_) {}
                   }
                   if (!metaText) {
                     if (tx.type === 'deposit') metaText = 'Bank Transfer';
@@ -1576,6 +1631,14 @@ export default function Dashboard() {
 
       <GlobalAnnouncementModal />
     </View>
+  );
+}
+
+export default function Dashboard() {
+  return (
+    <ScreenErrorBoundary screenName="Dashboard">
+      <DashboardContent />
+    </ScreenErrorBoundary>
   );
 }
 

@@ -16,6 +16,7 @@ import SecurityModal from '../../components/SecurityModal';
 import TransactionConfirmationModal from '../../components/TransactionConfirmationModal';
 import DynamicBanners from '../../components/DynamicBanners';
 import BrandAlertModal, { AlertType, BrandAlertState } from '../../components/BrandAlertModal';
+import ScreenErrorBoundary from '../../components/ScreenErrorBoundary';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { validateNigerianPhone } from '../../utils/securityUtils';
 import { KetawancyService } from '../../services/ketawancy';
@@ -239,7 +240,7 @@ const cleanNigerianPhone = (raw: string): string => {
     }
     return p;
 };
-export default function DataScreen() {
+function DataScreenContent() {
     const insets = useSafeAreaInsets();
     const [network, setNetwork] = useState('');
     const [networksData, setNetworksData] = useState(NETWORKS_DATA);
@@ -259,12 +260,12 @@ export default function DataScreen() {
 
     const triggerNetBounce = () => {
         netBounce.setValue(0.92);
-        Animated.spring(netBounce, { toValue: 1, friction: 5, tension: 110, useNativeDriver: true }).start();
+        Animated.spring(netBounce, { toValue: 1, friction: 5, tension: 110, useNativeDriver: Platform.OS !== 'web' }).start();
     };
 
     const triggerPlanBounce = () => {
         planBounce.setValue(0.93);
-        Animated.spring(planBounce, { toValue: 1, friction: 5, tension: 110, useNativeDriver: true }).start();
+        Animated.spring(planBounce, { toValue: 1, friction: 5, tension: 110, useNativeDriver: Platform.OS !== 'web' }).start();
     };
 
     const TOUR_STEPS = [
@@ -301,9 +302,9 @@ export default function DataScreen() {
     useEffect(() => {
         const shimmer = Animated.loop(
             Animated.sequence([
-                Animated.timing(headerShimmer, { toValue: 1.5, duration: 2800, useNativeDriver: true }),
+                Animated.timing(headerShimmer, { toValue: 1.5, duration: 2800, useNativeDriver: Platform.OS !== 'web' }),
                 Animated.delay(2400),
-                Animated.timing(headerShimmer, { toValue: -1, duration: 0, useNativeDriver: true }),
+                Animated.timing(headerShimmer, { toValue: -1, duration: 0, useNativeDriver: Platform.OS !== 'web' }),
             ])
         );
         shimmer.start();
@@ -327,8 +328,8 @@ export default function DataScreen() {
         spotlightScale.setValue(0.96);
         tooltipSlide.setValue(18);
         Animated.parallel([
-            Animated.spring(spotlightScale, { toValue: 1.03, friction: 6, tension: 65, useNativeDriver: true }),
-            Animated.spring(tooltipSlide, { toValue: 0, friction: 7, tension: 70, useNativeDriver: true }),
+            Animated.spring(spotlightScale, { toValue: 1.03, friction: 6, tension: 65, useNativeDriver: Platform.OS !== 'web' }),
+            Animated.spring(tooltipSlide, { toValue: 0, friction: 7, tension: 70, useNativeDriver: Platform.OS !== 'web' }),
         ]).start();
     }, [showTour, tourStep, spotlightScale, tooltipSlide]);
 
@@ -517,8 +518,8 @@ export default function DataScreen() {
         plansFade.setValue(0.35);
         plansSlide.setValue(10);
         Animated.parallel([
-            Animated.timing(plansFade, { toValue: 1, duration: 220, useNativeDriver: true }),
-            Animated.spring(plansSlide, { toValue: 0, friction: 8, tension: 90, useNativeDriver: true }),
+            Animated.timing(plansFade, { toValue: 1, duration: 220, useNativeDriver: Platform.OS !== 'web' }),
+            Animated.spring(plansSlide, { toValue: 0, friction: 8, tension: 90, useNativeDriver: Platform.OS !== 'web' }),
         ]).start();
     }, [network, planTypeFilter, planFilter, plansFade, plansSlide]);
 
@@ -733,20 +734,25 @@ export default function DataScreen() {
     };
 
     const fetchUserData = async () => {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-            const { data } = await supabase.from('profiles').select('balance, phone').eq('id', user.id).single();
-            if (data) {
-                setBalance(data.balance);
-                if (data.phone) {
-                    setUserPhone(data.phone);
-                    // Pre-fill phone number if currently in 'self' mode
-                    if (purchaseMode === 'self' && !phoneNumber) {
-                        setPhoneNumber(data.phone);
-                        detectNetwork(data.phone);
+        try {
+            const { data: { user } } = await supabase.auth.getUser();
+            if (user) {
+                const { data } = await supabase.from('profiles').select('balance, phone').eq('id', user.id).single();
+                if (data) {
+                    setBalance(Number(data.balance) || 0);
+                    const safePhone = data.phone ? String(data.phone) : '';
+                    if (safePhone) {
+                        setUserPhone(safePhone);
+                        // Pre-fill phone number if currently in 'self' mode
+                        if (purchaseMode === 'self' && !phoneNumber) {
+                            setPhoneNumber(safePhone);
+                            detectNetwork(safePhone);
+                        }
                     }
                 }
             }
+        } catch (err) {
+            console.warn('fetchUserData notice:', err);
         }
     };
 
@@ -958,7 +964,7 @@ export default function DataScreen() {
 
     // Auto-detect Network by prefix (respects user manual selection if non-empty or user picks a specialized vendor)
     const detectNetwork = useCallback((phone: string, force = false) => {
-        const cleanPhone = phone.replace(/\D/g, '');
+        const cleanPhone = String(phone || '').replace(/\D/g, '');
         if (cleanPhone.length >= 4) {
             const prefix = cleanPhone.substring(0, 4);
             const found = NETWORKS_DATA.find(n => n.prefixes.includes(prefix));
@@ -1094,7 +1100,7 @@ export default function DataScreen() {
     // Derived State: Filtered Plans
     const filteredPlans = plans.filter(p => {
         // Search Filter
-        if (searchQuery && !p.name.toLowerCase().includes(searchQuery.toLowerCase())) {
+        if (searchQuery && !String(p.name || '').toLowerCase().includes(searchQuery.toLowerCase())) {
             return false;
         }
 
@@ -1665,7 +1671,7 @@ export default function DataScreen() {
                                 >
                                     <Ionicons name="wallet" size={11} color="#F5A623" style={{ marginRight: 4 }} />
                                     <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FDE68A' }}>
-                                        ₦{balance.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                                        ₦{Number(balance || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                                     </Text>
                                 </View>
                             )}
@@ -2355,7 +2361,7 @@ export default function DataScreen() {
                                                     {/* Bottom: Crisp Price + Check */}
                                                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                                                         <Text style={{ fontSize: 12.5, fontWeight: '900', color: isSelected ? '#FDE047' : '#0D1B3E' }}>
-                                                            ₦{plan.price.toLocaleString()}
+                                                            ₦{Number(plan.price || 0).toLocaleString()}
                                                         </Text>
                                                         {isSelected && <Ionicons name="checkmark-circle" size={14} color="#4ADE80" />}
                                                     </View>
@@ -2488,7 +2494,7 @@ export default function DataScreen() {
                                 </TouchableOpacity>
                             ) : (
                                 <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#0D1B3E' }}>
-                                    ₦{selectedPlan.price.toLocaleString()}
+                                    ₦{Number(selectedPlan.price || 0).toLocaleString()}
                                 </Text>
                             )}
                         </View>
@@ -2516,7 +2522,7 @@ export default function DataScreen() {
                                 end={{ x: 1, y: 0 }}
                             >
                                 <Text style={s.purchaseBtnText}>
-                                    {selectedPlan ? `Confirm & Pay ₦${selectedPlan.price.toLocaleString()}` : 'Select a Data Plan'}
+                                    {selectedPlan ? `Confirm & Pay ₦${Number(selectedPlan.price || 0).toLocaleString()}` : 'Select a Data Plan'}
                                 </Text>
                                 <Ionicons name="arrow-forward" size={16} color="#FDE047" style={{ marginLeft: 6 }} />
                             </LinearGradient>
@@ -3445,6 +3451,14 @@ export default function DataScreen() {
     
 
     
+}
+
+export default function DataScreen() {
+    return (
+        <ScreenErrorBoundary screenName="Buy Data">
+            <DataScreenContent />
+        </ScreenErrorBoundary>
+    );
 }
 
 const s = StyleSheet.create({

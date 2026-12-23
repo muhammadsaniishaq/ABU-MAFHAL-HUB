@@ -1,9 +1,9 @@
 // ABU MAFHAL HUB - Progressive Web App Service Worker v2
 // Full offline-first caching for native app feel in mobile browsers
 
-const CACHE_NAME = 'abumafhal-v2';
-const STATIC_CACHE = 'abumafhal-static-v2';
-const DYNAMIC_CACHE = 'abumafhal-dynamic-v2';
+const CACHE_NAME = 'abumafhal-v3';
+const STATIC_CACHE = 'abumafhal-static-v3';
+const DYNAMIC_CACHE = 'abumafhal-dynamic-v3';
 
 // Core shell files to cache on install
 const SHELL_FILES = [
