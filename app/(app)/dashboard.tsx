@@ -44,7 +44,8 @@ AsyncStorage.getItem('@app_hidden_features_cache').then(s => {
 }).catch(() => {});
 
 function DashboardContent() {
-  const { width } = useWindowDimensions();
+  const { width, height: winHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const isDesktop = Platform.OS === 'web' && width >= 1024;
   const isTablet = Platform.OS === 'web' && width >= 768 && width < 1024;
   const isWebDesktop = Platform.OS === 'web' && width >= 768;
@@ -78,11 +79,14 @@ function DashboardContent() {
   const [copiedAcct, setCopiedAcct] = useState(false);
   const cardShimmer = useRef(new Animated.Value(-1)).current;
 
-  // ── Interactive 3D Frosted-Glass Dashboard Spotlight Guide (10 Complete Steps) ──
+  // ── Interactive 3D Frosted-Glass Pixel-Exact Spotlight Coachmark Engine (10 Complete Steps) ──
   type TourKey = 'call' | 'bell' | 'wallet' | 'funding' | 'actions' | 'telecom' | 'rewards' | 'transactions' | 'bills' | 'bottomBar';
+  type SpotRect = { x: number; y: number; width: number; height: number };
   const [showTour, setShowTour] = useState(false);
   const [tourStep, setTourStep] = useState(0);
+  const [spotRect, setSpotRect] = useState<SpotRect | null>(null);
   const scrollViewRef = useRef<ScrollView | null>(null);
+  const targetRefs = useRef<Partial<Record<TourKey, any>>>({});
   const sectionYRef = useRef<Record<string, number>>({
     call: 0,
     bell: 0,
@@ -95,11 +99,22 @@ function DashboardContent() {
     bills: 1180,
     bottomBar: 0,
   });
+
+  // Smooth spring animations: target zoom, gliding spotlight frame, radar pulse burst, specular glass glint & card entrance
   const spotlightScale = useRef(new Animated.Value(1)).current;
-  const tooltipSlide = useRef(new Animated.Value(24)).current;
+  const spotX = useRef(new Animated.Value(16)).current;
+  const spotY = useRef(new Animated.Value(60)).current;
+  const spotW = useRef(new Animated.Value(120)).current;
+  const spotH = useRef(new Animated.Value(60)).current;
+  const radarScale = useRef(new Animated.Value(1)).current;
+  const radarOpacity = useRef(new Animated.Value(0)).current;
+  const tooltipSlide = useRef(new Animated.Value(22)).current;
   const tooltipScale = useRef(new Animated.Value(0.92)).current;
   const tooltipFade = useRef(new Animated.Value(0)).current;
+  const glintAnim = useRef(new Animated.Value(-140)).current;
+  const arrowBounce = useRef(new Animated.Value(0)).current;
   const staticOne = useRef(new Animated.Value(1)).current;
+  const hasMeasuredOnceRef = useRef(false);
 
   const DASHBOARD_TOUR_STEPS = useMemo(() => {
     const allSteps: Array<{
@@ -110,8 +125,7 @@ function DashboardContent() {
       tag: string;
       title: string;
       desc: string;
-      pointer: 'up' | 'down' | 'none';
-      placeTop?: boolean;
+      isCircular?: boolean;
     }> = [
       ...(!isWebDesktop
         ? [
@@ -123,7 +137,7 @@ function DashboardContent() {
               tag: 'LIVE SUPPORT',
               title: '24/7 Direct Voice Call',
               desc: 'Tap this green Call button anytime to speak directly with our live support team for fast help on any order.',
-              pointer: 'up' as const,
+              isCircular: true,
             },
             {
               key: 'bell' as TourKey,
@@ -133,7 +147,7 @@ function DashboardContent() {
               tag: 'ALERTS HUB',
               title: 'Live Notification Bell',
               desc: 'Get real-time deposit alerts, login security notices, special promos, and instant order receipts here.',
-              pointer: 'up' as const,
+              isCircular: true,
             },
           ]
         : []),
@@ -143,19 +157,17 @@ function DashboardContent() {
         accent: ['#F5A623', '#D4890E'],
         accentColor: '#D97706',
         tag: 'MULTI-WALLET',
-        title: '3D Wallet & Privacy Eye',
-        desc: 'Track your Naira balance, USD Virtual Card, and Crypto portfolio in one glance. Tap the eye icon to hide or show balances privately.',
-        pointer: 'up',
+        title: '3D Wallet & Account Copy',
+        desc: 'Check your Naira, USD Virtual Card & Crypto balances here. Tap your Account Number to copy in 1 click, or tap the eye icon for privacy.',
       },
       {
         key: 'funding',
-        icon: 'copy',
+        icon: 'flash',
         accent: ['#0EA5E9', '#0369A1'],
         accentColor: '#0284C7',
         tag: 'INSTANT FUNDING',
-        title: '1-Tap Account Copy & Fund',
-        desc: 'Tap your virtual bank account to copy in 1 click for automatic wallet credit, tap Fund Wallet, or launch our automated WhatsApp Bot.',
-        pointer: 'up',
+        title: 'Fund Wallet & WA Bot',
+        desc: 'Tap Fund Wallet to top up instantly via Bank Transfer or Card, or launch our 24/7 automated WhatsApp Bot with one tap.',
       },
       {
         key: 'actions',
@@ -165,7 +177,6 @@ function DashboardContent() {
         tag: 'SERVICES HUB',
         title: 'Quick Services & Shortcuts',
         desc: 'Buy Data, Airtime, Recharge PINs, Transfer, Pay Bills, NIN/BVN & more in 1 tap. Tap "Edit Actions" anytime to pin your favorites.',
-        pointer: 'up',
       },
       {
         key: 'telecom',
@@ -175,7 +186,6 @@ function DashboardContent() {
         tag: 'TELECOM DECK',
         title: 'Telecom & SIM Hub',
         desc: 'Order Kirani SIM cards, high-speed 4G/5G Data bundles, and instant Airtime recharge from one dedicated hub.',
-        pointer: 'up',
       },
       {
         key: 'rewards',
@@ -185,8 +195,6 @@ function DashboardContent() {
         tag: 'CASH BONUSES',
         title: 'Refer Friends & Earn Cash',
         desc: 'Share your referral link and earn instant cash bonuses automatically every time your invited friends transact.',
-        pointer: 'down',
-        placeTop: true,
       },
       {
         key: 'transactions',
@@ -196,36 +204,97 @@ function DashboardContent() {
         tag: 'LIVE LEDGER',
         title: 'Recent Transactions',
         desc: 'Monitor every deposit, purchase, and auto-refund live. Tap "See All" anytime to download or share official receipts.',
-        pointer: 'down',
-        placeTop: true,
       },
       {
         key: 'bills',
-        icon: 'flash',
+        icon: 'bulb',
         accent: ['#EA580C', '#C2410C'],
         accentColor: '#EA580C',
         tag: 'UTILITY BILLS',
         title: 'Electricity & Cable TV',
         desc: 'Pay PHCN prepaid/postpaid meters and renew DStv, GOtv, StarTimes & Spectranet subscriptions in seconds.',
-        pointer: 'down',
-        placeTop: true,
       },
       {
         key: 'bottomBar',
         icon: 'compass',
         accent: ['#0D1B3E', '#2563EB'],
-        accentColor: '#1D4ED8',
+        accentColor: '#2563EB',
         tag: isWebDesktop ? 'NAVIGATION MENU' : 'BOTTOM BAR',
         title: isWebDesktop ? 'Quick Navigation Sidebar' : 'Bottom Navigation Bar',
         desc: 'Switch effortlessly between Home, Wallet funding, instant QR Pay scanner, full History, and your Profile & Security Hub.',
-        pointer: isWebDesktop ? 'none' : 'down',
       },
     ];
     return allSteps;
   }, [isWebDesktop]);
 
+  const measureTarget = useCallback(
+    (key: TourKey, isCircular?: boolean): Promise<SpotRect | null> => {
+      return new Promise((resolve) => {
+        if (key === 'bottomBar') {
+          if (isWebDesktop) {
+            resolve({ x: 14, y: 84, width: 220, height: Math.min(440, Math.max(240, winHeight - 140)) });
+          } else {
+            const barH = 64;
+            const barBottomOffset = insets.bottom > 0 ? insets.bottom + (Platform.OS === 'android' ? 10 : 6) : (Platform.OS === 'ios' ? 20 : 14);
+            resolve({
+              x: 12,
+              y: Math.max(80, winHeight - barBottomOffset - barH - 2),
+              width: Math.max(200, width - 24),
+              height: barH + 4,
+            });
+          }
+          return;
+        }
+
+        const node = targetRefs.current[key];
+        if (!node) {
+          resolve(null);
+          return;
+        }
+
+        const pad = isCircular ? 7 : 6;
+        const clampRect = (rx: number, ry: number, rw: number, rh: number): SpotRect | null => {
+          if (!Number.isFinite(rw) || !Number.isFinite(rh) || rw <= 4 || rh <= 4) return null;
+          const x = Math.max(4, Math.min(width - 24, rx - pad));
+          const y = Math.max(4, Math.min(winHeight - 24, ry - pad));
+          const w = Math.min(width - x - 4, rw + pad * 2);
+          const h = Math.min(winHeight - y - 4, rh + pad * 2);
+          return { x, y, width: Math.max(24, w), height: Math.max(24, h) };
+        };
+
+        // 1. Fast pixel-exact DOM measurement on Web
+        if (Platform.OS === 'web') {
+          try {
+            const domNode = node.getBoundingClientRect ? node : (node._nativeTag || node.getNode?.());
+            if (domNode && typeof domNode.getBoundingClientRect === 'function') {
+              const r = domNode.getBoundingClientRect();
+              const clamped = clampRect(r.left, r.top, r.width, r.height);
+              if (clamped) {
+                resolve(clamped);
+                return;
+              }
+            }
+          } catch (_) {}
+        }
+
+        // 2. Native & RN Web measureInWindow
+        if (typeof node.measureInWindow === 'function') {
+          try {
+            node.measureInWindow((x: number, y: number, w: number, h: number) => {
+              resolve(clampRect(x, y, w, h));
+            });
+            return;
+          } catch (_) {}
+        }
+
+        resolve(null);
+      });
+    },
+    [isWebDesktop, winHeight, width, insets.bottom]
+  );
+
   useEffect(() => {
-    AsyncStorage.getItem('@dashboard_spotlight_tour_v2')
+    AsyncStorage.getItem('@dashboard_spotlight_tour_v3')
       .then((val) => {
         if (!val) {
           setTimeout(() => setShowTour(true), 900);
@@ -237,55 +306,144 @@ function DashboardContent() {
   useEffect(() => {
     if (!showTour) {
       spotlightScale.setValue(1);
+      hasMeasuredOnceRef.current = false;
+      setSpotRect(null);
       return;
     }
+
+    let cancelled = false;
     const safeIdx = Math.min(tourStep, Math.max(0, DASHBOARD_TOUR_STEPS.length - 1));
-    const activeKey = DASHBOARD_TOUR_STEPS[safeIdx]?.key;
-    if (activeKey === 'call' || activeKey === 'bell' || activeKey === 'wallet' || activeKey === 'funding') {
-      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
-    } else if (activeKey === 'bottomBar') {
+    const activeStep = DASHBOARD_TOUR_STEPS[safeIdx];
+    const activeKey = activeStep?.key;
+    const isIconSpot = Boolean(activeStep?.isCircular);
+
+    // 1. Scroll smoothly so the target lands cleanly inside the viewport with space for the glass card
+    const isTopItem = activeKey === 'call' || activeKey === 'bell' || activeKey === 'wallet' || activeKey === 'funding' || activeKey === 'bottomBar';
+    if (isTopItem) {
       scrollViewRef.current?.scrollTo({ y: 0, animated: true });
     } else if (activeKey && sectionYRef.current[activeKey] !== undefined) {
-      scrollViewRef.current?.scrollTo({ y: Math.max(0, sectionYRef.current[activeKey] - 40), animated: true });
+      const targetScrollY = Math.max(0, sectionYRef.current[activeKey] - Math.round(winHeight * 0.16));
+      scrollViewRef.current?.scrollTo({ y: targetScrollY, animated: true });
     }
 
-    const isIconSpot = activeKey === 'call' || activeKey === 'bell';
-    spotlightScale.setValue(0.95);
-    tooltipSlide.setValue(22);
-    tooltipScale.setValue(0.93);
-    tooltipFade.setValue(0);
+    const runStepLockAndAnimate = async () => {
+      if (cancelled || !activeKey) return;
+      const measured = await measureTarget(activeKey, isIconSpot);
+      if (cancelled) return;
 
-    Animated.parallel([
-      Animated.spring(spotlightScale, {
-        toValue: isIconSpot ? 1.16 : 1.02,
-        friction: 6,
-        tension: 75,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-      Animated.spring(tooltipSlide, {
-        toValue: 0,
-        friction: 7,
-        tension: 78,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-      Animated.spring(tooltipScale, {
-        toValue: 1,
-        friction: 7,
-        tension: 78,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-      Animated.timing(tooltipFade, {
-        toValue: 1,
-        duration: 240,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-    ]).start();
-  }, [showTour, tourStep, DASHBOARD_TOUR_STEPS, spotlightScale, tooltipSlide, tooltipScale, tooltipFade]);
+      if (measured) {
+        setSpotRect(measured);
+        if (!hasMeasuredOnceRef.current) {
+          hasMeasuredOnceRef.current = true;
+          spotX.setValue(measured.x);
+          spotY.setValue(measured.y);
+          spotW.setValue(measured.width);
+          spotH.setValue(measured.height);
+        } else {
+          // Smooth gliding spotlight frame directly from previous element to new element!
+          Animated.parallel([
+            Animated.spring(spotX, { toValue: measured.x, friction: 8, tension: 72, useNativeDriver: false }),
+            Animated.spring(spotY, { toValue: measured.y, friction: 8, tension: 72, useNativeDriver: false }),
+            Animated.spring(spotW, { toValue: measured.width, friction: 8, tension: 72, useNativeDriver: false }),
+            Animated.spring(spotH, { toValue: measured.height, friction: 8, tension: 72, useNativeDriver: false }),
+          ]).start();
+        }
+      }
+
+      // Pop-out target zoom + 3D Glass card spring entrance + Specular Glint Sweep + 3-Wave Radar Pulse Burst
+      spotlightScale.setValue(0.95);
+      tooltipSlide.setValue(18);
+      tooltipScale.setValue(0.92);
+      tooltipFade.setValue(0);
+      glintAnim.setValue(-140);
+      arrowBounce.setValue(0);
+
+      Animated.parallel([
+        Animated.spring(spotlightScale, {
+          toValue: isIconSpot ? 1.15 : 1.025,
+          friction: 5.5,
+          tension: 82,
+          useNativeDriver: Platform.OS !== 'web',
+        }),
+        Animated.spring(tooltipSlide, {
+          toValue: 0,
+          friction: 7,
+          tension: 80,
+          useNativeDriver: Platform.OS !== 'web',
+        }),
+        Animated.spring(tooltipScale, {
+          toValue: 1,
+          friction: 6.5,
+          tension: 80,
+          useNativeDriver: Platform.OS !== 'web',
+        }),
+        Animated.timing(tooltipFade, {
+          toValue: 1,
+          duration: 240,
+          useNativeDriver: Platform.OS !== 'web',
+        }),
+        Animated.timing(glintAnim, {
+          toValue: 480,
+          duration: 780,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: Platform.OS !== 'web',
+        }),
+        // 3 gentle animated radar pulse ripples radiating around the exact target!
+        Animated.sequence([
+          ...[0, 1, 2].map(() =>
+            Animated.sequence([
+              Animated.parallel([
+                Animated.timing(radarScale, { toValue: 1.01, duration: 10, useNativeDriver: Platform.OS !== 'web' }),
+                Animated.timing(radarOpacity, { toValue: 0.75, duration: 10, useNativeDriver: Platform.OS !== 'web' }),
+              ]),
+              Animated.parallel([
+                Animated.timing(radarScale, { toValue: isIconSpot ? 1.55 : 1.08, duration: 680, easing: Easing.out(Easing.quad), useNativeDriver: Platform.OS !== 'web' }),
+                Animated.timing(radarOpacity, { toValue: 0, duration: 680, easing: Easing.out(Easing.quad), useNativeDriver: Platform.OS !== 'web' }),
+              ]),
+            ])
+          ),
+        ]),
+        // 3 crisp pointer arrow nudges directly toward the highlighted element!
+        Animated.sequence([
+          ...[0, 1, 2].map(() =>
+            Animated.sequence([
+              Animated.timing(arrowBounce, { toValue: -5, duration: 240, easing: Easing.out(Easing.quad), useNativeDriver: Platform.OS !== 'web' }),
+              Animated.timing(arrowBounce, { toValue: 0, duration: 240, easing: Easing.in(Easing.quad), useNativeDriver: Platform.OS !== 'web' }),
+            ])
+          ),
+        ]),
+      ]).start();
+    };
+
+    const delayMs = isTopItem ? 90 : 320;
+    const t1 = setTimeout(runStepLockAndAnimate, delayMs);
+    // Re-verify exact rect after smooth scroll fully finishes on slower devices
+    const t2 = !isTopItem ? setTimeout(async () => {
+      if (cancelled || !activeKey) return;
+      const recheck = await measureTarget(activeKey, isIconSpot);
+      if (cancelled || !recheck) return;
+      setSpotRect(recheck);
+      Animated.parallel([
+        Animated.spring(spotX, { toValue: recheck.x, friction: 9, tension: 80, useNativeDriver: false }),
+        Animated.spring(spotY, { toValue: recheck.y, friction: 9, tension: 80, useNativeDriver: false }),
+        Animated.spring(spotW, { toValue: recheck.width, friction: 9, tension: 80, useNativeDriver: false }),
+        Animated.spring(spotH, { toValue: recheck.height, friction: 9, tension: 80, useNativeDriver: false }),
+      ]).start();
+    }, 620) : null;
+
+    return () => {
+      cancelled = true;
+      clearTimeout(t1);
+      if (t2) clearTimeout(t2);
+    };
+  }, [showTour, tourStep, DASHBOARD_TOUR_STEPS, measureTarget, winHeight, spotlightScale, spotX, spotY, spotW, spotH, radarScale, radarOpacity, tooltipSlide, tooltipScale, tooltipFade, glintAnim, arrowBounce]);
 
   const closeTour = () => {
     setShowTour(false);
+    setSpotRect(null);
+    hasMeasuredOnceRef.current = false;
     spotlightScale.setValue(1);
-    AsyncStorage.setItem('@dashboard_spotlight_tour_v2', '1').catch(() => {});
+    AsyncStorage.setItem('@dashboard_spotlight_tour_v3', '1').catch(() => {});
   };
 
   const getSpotlightStyle = (key: TourKey, isCircular = false) => {
@@ -294,26 +452,14 @@ function DashboardContent() {
     const activeKey = currentStepObj?.key;
     const isCurrent = activeKey === key;
 
-    // Keep the outer ATM wallet container visible when highlighting 'funding' inside it
-    if (key === 'wallet' && activeKey === 'funding') {
-      return { opacity: 1, zIndex: 25, transform: [{ scale: staticOne }] } as any;
-    }
-
     if (isCurrent) {
       return {
         transform: [{ scale: spotlightScale }],
-        borderRadius: isCircular ? 999 : 22,
-        borderWidth: 2.5,
-        borderColor: currentStepObj?.accentColor || '#F5A623',
-        shadowColor: currentStepObj?.accentColor || '#F5A623',
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.42,
-        shadowRadius: 18,
-        elevation: 16,
-        zIndex: 40,
+        borderRadius: isCircular ? 999 : 20,
+        zIndex: 45,
       } as any;
     }
-    return { opacity: 0.34, transform: [{ scale: staticOne }] } as any;
+    return { transform: [{ scale: staticOne }] } as any;
   };
 
   const copyToClipboard = async (value: string) => {
@@ -423,7 +569,6 @@ function DashboardContent() {
   
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const router = useRouter();
-  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     loadCachedData().then(() => { loadAllData(); });
@@ -1044,39 +1189,43 @@ function DashboardContent() {
                   </LinearGradient>
                 </TouchableOpacity>
               )}
-              <Animated.View style={getSpotlightStyle('call', true)}>
-                <TouchableOpacity onPress={() => router.push('/(app)/voice-call' as any)} style={[s.bellBtn, {
-                  backgroundColor: '#FFFFFF',
-                  borderWidth: 1,
-                  borderColor: '#E2E8F0',
-                  shadowColor: '#0D1B3E',
-                  shadowOffset: { width: 0, height: 3 },
-                  shadowOpacity: 0.12,
-                  shadowRadius: 6,
-                  elevation: 4,
-                }]} activeOpacity={0.8}>
-                  <Ionicons name="call" size={18} color="#16A34A" />
-                </TouchableOpacity>
-              </Animated.View>
-              <Animated.View style={getSpotlightStyle('bell', true)}>
-                <TouchableOpacity onPress={() => router.push('/notifications')} style={[s.bellBtn, {
-                  backgroundColor: '#FFFFFF',
-                  borderWidth: 1,
-                  borderColor: '#E2E8F0',
-                  shadowColor: '#0D1B3E',
-                  shadowOffset: { width: 0, height: 3 },
-                  shadowOpacity: 0.12,
-                  shadowRadius: 6,
-                  elevation: 4,
-                }]} activeOpacity={0.8}>
-                  <Ionicons name="notifications" size={19} color="#0D1B3E" />
-                  {unreadCount > 0 && (
-                    <View style={s.bellBadge}>
-                      <Text style={s.bellBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
-                    </View>
-                  )}
-                </TouchableOpacity>
-              </Animated.View>
+              <View ref={(el) => { targetRefs.current.call = el; }} collapsable={false}>
+                <Animated.View style={getSpotlightStyle('call', true)}>
+                  <TouchableOpacity onPress={() => router.push('/(app)/voice-call' as any)} style={[s.bellBtn, {
+                    backgroundColor: '#FFFFFF',
+                    borderWidth: 1,
+                    borderColor: '#E2E8F0',
+                    shadowColor: '#0D1B3E',
+                    shadowOffset: { width: 0, height: 3 },
+                    shadowOpacity: 0.12,
+                    shadowRadius: 6,
+                    elevation: 4,
+                  }]} activeOpacity={0.8}>
+                    <Ionicons name="call" size={18} color="#16A34A" />
+                  </TouchableOpacity>
+                </Animated.View>
+              </View>
+              <View ref={(el) => { targetRefs.current.bell = el; }} collapsable={false}>
+                <Animated.View style={getSpotlightStyle('bell', true)}>
+                  <TouchableOpacity onPress={() => router.push('/notifications')} style={[s.bellBtn, {
+                    backgroundColor: '#FFFFFF',
+                    borderWidth: 1,
+                    borderColor: '#E2E8F0',
+                    shadowColor: '#0D1B3E',
+                    shadowOffset: { width: 0, height: 3 },
+                    shadowOpacity: 0.12,
+                    shadowRadius: 6,
+                    elevation: 4,
+                  }]} activeOpacity={0.8}>
+                    <Ionicons name="notifications" size={19} color="#0D1B3E" />
+                    {unreadCount > 0 && (
+                      <View style={s.bellBadge}>
+                        <Text style={s.bellBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                </Animated.View>
+              </View>
             </View>
           </View>
         )}
@@ -1178,8 +1327,12 @@ function DashboardContent() {
               />
             </View>
 
-            {/* Left: Balance info */}
-            <View style={s.cardLeft}>
+            {/* Left: Balance info (Wallet Spotlight Target) */}
+            <View
+              ref={(el) => { targetRefs.current.wallet = el; }}
+              collapsable={false}
+              style={s.cardLeft}
+            >
               <View style={s.balanceHeader}>
                 <Ionicons name="wallet-outline" size={11} color="rgba(255,255,255,0.45)" style={{ marginRight: 4 }} />
                 <Text style={s.balanceLabel}>Wallet Balance</Text>
@@ -1283,40 +1436,39 @@ function DashboardContent() {
               </View>
             </View>
 
-            {/* Right: Action buttons */}
-            <Animated.View style={[s.cardRight, showTour && DASHBOARD_TOUR_STEPS[tourStep]?.key === 'funding' ? {
-              transform: [{ scale: spotlightScale }],
-              borderRadius: 16,
-              borderWidth: 2,
-              borderColor: '#38BDF8',
-              padding: 4,
-              backgroundColor: 'rgba(14, 165, 233, 0.14)',
-            } : undefined]}>
-              <TouchableOpacity
-                onPress={(e) => handleActionPress({ route: '/(app)/wallet', label: 'Top Up' }, e)}
-                style={s.fundBtn} activeOpacity={0.85}
-              >
-                <LinearGradient colors={[T.gold, T.goldDk]} style={s.fundBtnInner} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
-                  <Ionicons name="add-circle" size={14} color={T.navy} />
-                  <Text style={s.fundBtnTxt}>Fund Wallet</Text>
-                </LinearGradient>
-              </TouchableOpacity>
+            {/* Right: Action buttons (Funding & WA Bot Spotlight Target) */}
+            <View
+              ref={(el) => { targetRefs.current.funding = el; }}
+              collapsable={false}
+              style={s.cardRight}
+            >
+              <Animated.View style={[{ alignItems: 'stretch', gap: 8 }, getSpotlightStyle('funding')]}>
+                <TouchableOpacity
+                  onPress={(e) => handleActionPress({ route: '/(app)/wallet', label: 'Top Up' }, e)}
+                  style={s.fundBtn} activeOpacity={0.85}
+                >
+                  <LinearGradient colors={[T.gold, T.goldDk]} style={s.fundBtnInner} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+                    <Ionicons name="add-circle" size={14} color={T.navy} />
+                    <Text style={s.fundBtnTxt}>Fund Wallet</Text>
+                  </LinearGradient>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                onPress={() => {
-                  const botNum = formatWhatsAppPhone(waBotNumber);
-                  const target = `whatsapp://send?phone=${botNum}&text=Hi`;
-                  Linking.openURL(target).catch(() => {
-                    Linking.openURL(`https://wa.me/${botNum}?text=Hi`).catch(() => {});
-                  });
-                }}
-                style={[s.historyBtn, { backgroundColor: 'rgba(37, 211, 102, 0.18)', borderColor: 'rgba(37, 211, 102, 0.45)' }]}
-                activeOpacity={0.85}
-              >
-                <Ionicons name="logo-whatsapp" size={13} color="#25D366" style={{ marginRight: 4 }} />
-                <Text style={[s.historyBtnTxt, { color: '#4ade80', fontWeight: '800' }]}>WA Bot</Text>
-              </TouchableOpacity>
-            </Animated.View>
+                <TouchableOpacity
+                  onPress={() => {
+                    const botNum = formatWhatsAppPhone(waBotNumber);
+                    const target = `whatsapp://send?phone=${botNum}&text=Hi`;
+                    Linking.openURL(target).catch(() => {
+                      Linking.openURL(`https://wa.me/${botNum}?text=Hi`).catch(() => {});
+                    });
+                  }}
+                  style={[s.historyBtn, { backgroundColor: 'rgba(37, 211, 102, 0.18)', borderColor: 'rgba(37, 211, 102, 0.45)' }]}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="logo-whatsapp" size={13} color="#25D366" style={{ marginRight: 4 }} />
+                  <Text style={[s.historyBtnTxt, { color: '#4ade80', fontWeight: '800' }]}>WA Bot</Text>
+                </TouchableOpacity>
+              </Animated.View>
+            </View>
           </View>
         </LinearGradient>
         </Animated.View>
@@ -1337,8 +1489,12 @@ function DashboardContent() {
           ) : null;
 
           const quickActionsEl = (
-            <Animated.View
+            <View
+              ref={(el) => { targetRefs.current.actions = el; }}
+              collapsable={false}
               onLayout={(e) => { sectionYRef.current.actions = e.nativeEvent.layout.y; }}
+            >
+            <Animated.View
               style={[s.section, isDesktop && { marginHorizontal: 0, marginTop: 0 }, getSpotlightStyle('actions')]}
             >
               <View style={s.sectionHeader}>
@@ -1396,6 +1552,7 @@ function DashboardContent() {
                 })}
               </View>
             </Animated.View>
+            </View>
           );
 
           // ── Telecom & SIM Hub Dynamic Banner Slider ──
@@ -1421,8 +1578,12 @@ function DashboardContent() {
           const currentSlide = activeTelecomSlides[telecomSlideIdx % activeTelecomSlides.length] || activeTelecomSlides[0];
 
           const telecomHubEl = !isTelecomHidden ? (
-            <Animated.View
+            <View
+              ref={(el) => { targetRefs.current.telecom = el; }}
+              collapsable={false}
               onLayout={(e) => { sectionYRef.current.telecom = e.nativeEvent.layout.y; }}
+            >
+            <Animated.View
               style={[s.section, isDesktop && { marginHorizontal: 0 }, getSpotlightStyle('telecom')]}
             >
               {/* Sliding Telecom Hub Card */}
@@ -1522,11 +1683,16 @@ function DashboardContent() {
                 </View>
               </View>
             </Animated.View>
+            </View>
           ) : null;
 
           const payBillsEl = !safeHiddenFeatures.includes('feature_bills') ? (
-            <Animated.View
+            <View
+              ref={(el) => { targetRefs.current.bills = el; }}
+              collapsable={false}
               onLayout={(e) => { sectionYRef.current.bills = e.nativeEvent.layout.y; }}
+            >
+            <Animated.View
               style={[s.section, isDesktop && { marginHorizontal: 0 }, getSpotlightStyle('bills')]}
             >
               <View style={s.sectionHeader}>
@@ -1554,11 +1720,16 @@ function DashboardContent() {
                 ))}
               </ScrollView>
             </Animated.View>
+            </View>
           ) : null;
 
           const referEarnEl = !safeHiddenFeatures.includes('feature_rewards') ? (
-            <Animated.View
+            <View
+              ref={(el) => { targetRefs.current.rewards = el; }}
+              collapsable={false}
               onLayout={(e) => { sectionYRef.current.rewards = e.nativeEvent.layout.y; }}
+            >
+            <Animated.View
               style={[s.promoContainer, isDesktop && { marginHorizontal: 0 }, getSpotlightStyle('rewards')]}
             >
               <LinearGradient 
@@ -1579,6 +1750,7 @@ function DashboardContent() {
                 </View>
               </LinearGradient>
             </Animated.View>
+            </View>
           ) : null;
 
           const reviewsEl = (
@@ -1611,8 +1783,12 @@ function DashboardContent() {
           );
 
           const transactionsEl = (
-            <Animated.View
+            <View
+              ref={(el) => { targetRefs.current.transactions = el; }}
+              collapsable={false}
               onLayout={(e) => { sectionYRef.current.transactions = e.nativeEvent.layout.y; }}
+            >
+            <Animated.View
               style={[s.section, isDesktop && { marginHorizontal: 0, marginTop: 0 }, getSpotlightStyle('transactions')]}
             >
               <View style={s.sectionHeader}>
@@ -1679,6 +1855,7 @@ function DashboardContent() {
                 });
               })()}
             </Animated.View>
+            </View>
           );
 
           const safePartners = Array.isArray(activePartners) ? activePartners : [];
@@ -1949,118 +2126,266 @@ function DashboardContent() {
         </View>
       </Modal>
 
-      {/* ── LUMINOUS 3D FROSTED-GLASS INTERACTIVE DASHBOARD GUIDE ── */}
+      {/* ── PIXEL-EXACT GLIDING SPOTLIGHT CUTOUT + ANCHORED 3D FROSTED LIGHT-GLASS GUIDE ── */}
       {showTour && DASHBOARD_TOUR_STEPS[Math.min(tourStep, DASHBOARD_TOUR_STEPS.length - 1)] && (() => {
         const safeStep = Math.min(tourStep, DASHBOARD_TOUR_STEPS.length - 1);
         const totalSteps = DASHBOARD_TOUR_STEPS.length;
         const activeInfo = DASHBOARD_TOUR_STEPS[safeStep];
-        const showAtTop = Boolean(activeInfo.placeTop);
-        const isBottomBarStep = activeInfo.key === 'bottomBar' && !isWebDesktop;
         const progressPct = `${Math.round(((safeStep + 1) / totalSteps) * 100)}%`;
 
+        // Compute exact anchored placement right beside the measured target rectangle!
+        const cardW = Math.min(width - 28, 420);
+        const cardLeft = Math.round((width - cardW) / 2);
+        const estCardH = 228;
+
+        const rect = spotRect || {
+          x: Math.round(width / 2 - 90),
+          y: 110,
+          width: 180,
+          height: 60,
+        };
+        const targetCenterX = rect.x + rect.width / 2;
+        const spaceBelow = winHeight - (rect.y + rect.height);
+        const spaceAbove = rect.y;
+        const placeAbove = activeInfo.key === 'bottomBar' || (spaceBelow < estCardH + 26 && spaceAbove > spaceBelow);
+
+        const cardTop = placeAbove
+          ? Math.max(Math.max(insets.top, 12) + 8, rect.y - estCardH - 18)
+          : Math.min(winHeight - estCardH - Math.max(insets.bottom, 12) - 10, rect.y + rect.height + 16);
+
+        // Point the frosted glass arrow DEAD-CENTER horizontally at the exact highlighted element!
+        const arrowLeft = Math.max(24, Math.min(cardW - 42, Math.round(targetCenterX - cardLeft - 9)));
+        const spotRadius = activeInfo.isCircular ? 999 : 20;
+
         return (
-          <>
-            {/* Luminous Glowing Halo Ring Directly Around Bottom Navigation Bar on Final Step */}
-            {isBottomBarStep && (
+          <View
+            pointerEvents="box-none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 99,
+              elevation: 24,
+            }}
+          >
+            {/* 4-Pane Soft Airy Frosted Cutout Scrim (Keeps the Exact Target 100% Crystal Clear & Bright!) */}
+            {spotRect && (
+              <>
+                <View
+                  pointerEvents="auto"
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: Math.max(0, spotRect.y),
+                    backgroundColor: 'rgba(15, 23, 42, 0.34)',
+                  }}
+                />
+                <View
+                  pointerEvents="auto"
+                  style={{
+                    position: 'absolute',
+                    top: spotRect.y + spotRect.height,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    backgroundColor: 'rgba(15, 23, 42, 0.34)',
+                  }}
+                />
+                <View
+                  pointerEvents="auto"
+                  style={{
+                    position: 'absolute',
+                    top: spotRect.y,
+                    left: 0,
+                    width: Math.max(0, spotRect.x),
+                    height: spotRect.height,
+                    backgroundColor: 'rgba(15, 23, 42, 0.34)',
+                  }}
+                />
+                <View
+                  pointerEvents="auto"
+                  style={{
+                    position: 'absolute',
+                    top: spotRect.y,
+                    left: spotRect.x + spotRect.width,
+                    right: 0,
+                    height: spotRect.height,
+                    backgroundColor: 'rgba(15, 23, 42, 0.34)',
+                  }}
+                />
+              </>
+            )}
+
+            {/* GLIDING ANIMATED SPOTLIGHT FRAME + RADAR PULSE HALO + 4 CORNER SCANNER BRACKETS */}
+            {spotRect && (
               <Animated.View
                 pointerEvents="none"
                 style={{
                   position: 'absolute',
-                  left: 12,
-                  right: 12,
-                  bottom: Math.max(insets.bottom, 10) + 4,
-                  height: 68,
-                  borderRadius: 24,
+                  left: spotX,
+                  top: spotY,
+                  width: spotW,
+                  height: spotH,
+                  borderRadius: spotRadius,
                   borderWidth: 2.5,
-                  borderColor: '#F5A623',
-                  backgroundColor: 'rgba(245, 166, 35, 0.14)',
-                  shadowColor: '#F5A623',
+                  borderColor: activeInfo.accentColor,
+                  shadowColor: activeInfo.accentColor,
                   shadowOffset: { width: 0, height: 0 },
-                  shadowOpacity: 0.55,
+                  shadowOpacity: 0.65,
                   shadowRadius: 18,
                   elevation: 18,
-                  zIndex: 95,
-                  transform: [{ scale: spotlightScale }],
+                  zIndex: 101,
                 }}
-              />
+              >
+                {/* Expanding Animated Radar Halo Ring */}
+                <Animated.View
+                  style={{
+                    position: 'absolute',
+                    top: -6,
+                    left: -6,
+                    right: -6,
+                    bottom: -6,
+                    borderRadius: activeInfo.isCircular ? 999 : 26,
+                    borderWidth: 3,
+                    borderColor: activeInfo.accentColor,
+                    opacity: radarOpacity,
+                    transform: [{ scale: radarScale }],
+                  }}
+                />
+
+                {/* 4 Precision 3D Glowing Corner L-Brackets (for rectangular targets) */}
+                {!activeInfo.isCircular && (
+                  <>
+                    <View style={{ position: 'absolute', top: -3, left: -3, width: 16, height: 16, borderTopWidth: 4, borderLeftWidth: 4, borderColor: '#FDE047', borderTopLeftRadius: 8 }} />
+                    <View style={{ position: 'absolute', top: -3, right: -3, width: 16, height: 16, borderTopWidth: 4, borderRightWidth: 4, borderColor: '#FDE047', borderTopRightRadius: 8 }} />
+                    <View style={{ position: 'absolute', bottom: -3, left: -3, width: 16, height: 16, borderBottomWidth: 4, borderLeftWidth: 4, borderColor: '#FDE047', borderBottomLeftRadius: 8 }} />
+                    <View style={{ position: 'absolute', bottom: -3, right: -3, width: 16, height: 16, borderBottomWidth: 4, borderRightWidth: 4, borderColor: '#FDE047', borderBottomRightRadius: 8 }} />
+                  </>
+                )}
+
+                {/* Floating Live Micro-Pill Locked onto Target Edge */}
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: spotRect.y > 32 ? -13 : undefined,
+                    bottom: spotRect.y <= 32 ? -13 : undefined,
+                    left: activeInfo.isCircular ? -36 : 12,
+                    backgroundColor: activeInfo.accentColor,
+                    paddingHorizontal: 9,
+                    paddingVertical: 2.5,
+                    borderRadius: 10,
+                    borderWidth: 1.5,
+                    borderColor: '#FFFFFF',
+                    shadowColor: '#000',
+                    shadowOffset: { width: 0, height: 2 },
+                    shadowOpacity: 0.2,
+                    shadowRadius: 4,
+                    elevation: 6,
+                  }}
+                >
+                  <Text style={{ fontSize: 8.5, fontWeight: '900', color: '#FFFFFF', letterSpacing: 0.6 }} numberOfLines={1}>
+                    ✨ {activeInfo.tag}
+                  </Text>
+                </View>
+              </Animated.View>
             )}
 
+            {/* ANCHORED LUMINOUS 3D FROSTED LIGHT-GLASS CARD (RIGHT NEXT TO THE EXACT TARGET!) */}
             <Animated.View
               style={[
                 {
                   position: 'absolute',
-                  left: 14,
-                  right: 14,
-                  maxWidth: 440,
-                  alignSelf: 'center',
-                  ...(showAtTop
-                    ? { top: Math.max(insets.top, 14) + 12 }
-                    : isBottomBarStep
-                    ? { bottom: Math.max(insets.bottom, 14) + 92 }
-                    : { bottom: isWebDesktop ? 28 : Math.max(insets.bottom, 14) + 86 }),
-                  zIndex: 100,
-                  elevation: 24,
+                  left: cardLeft,
+                  top: cardTop,
+                  width: cardW,
+                  zIndex: 105,
+                  elevation: 26,
                   opacity: tooltipFade,
                   transform: [{ translateY: tooltipSlide }, { scale: tooltipScale }],
                 },
               ]}
             >
-              {/* Crisp Luminous Glass Upward Pointer (for Top Header / Wallet / Actions Steps) */}
-              {activeInfo.pointer === 'up' && !showAtTop && (
-                <View style={{ alignItems: activeInfo.key === 'call' ? 'flex-end' : activeInfo.key === 'bell' ? 'flex-end' : 'center', paddingRight: activeInfo.key === 'call' ? 62 : activeInfo.key === 'bell' ? 18 : 0, marginBottom: -7, zIndex: 2 }}>
+              {/* Animated Bouncing Upward Frosted-Glass Pointer Arrow (Points DEAD-CENTER at Target Above!) */}
+              {!placeAbove && (
+                <Animated.View
+                  style={{
+                    marginLeft: arrowLeft,
+                    marginBottom: -8,
+                    zIndex: 4,
+                    transform: [{ translateY: arrowBounce }],
+                  }}
+                >
                   <View
                     style={{
-                      width: 16,
-                      height: 16,
+                      width: 18,
+                      height: 18,
                       backgroundColor: 'rgba(255, 255, 255, 0.96)',
-                      borderTopWidth: 1.5,
-                      borderLeftWidth: 1.5,
-                      borderColor: 'rgba(245, 166, 35, 0.55)',
+                      borderTopWidth: 2,
+                      borderLeftWidth: 2,
+                      borderColor: activeInfo.accentColor + '85',
+                      borderTopLeftRadius: 4,
                       transform: [{ rotate: '45deg' }],
                     }}
                   />
-                </View>
+                </Animated.View>
               )}
 
-              {/* 3D Frosted Crystal Light Glass Card (ZERO Dark Background!) */}
+              {/* Crystal-Clear Luminous 3D Frosted Light Glass Card (ZERO Dark Background!) */}
               <LinearGradient
-                colors={['rgba(255, 255, 255, 0.96)', 'rgba(246, 250, 255, 0.92)', 'rgba(255, 250, 238, 0.95)']}
+                colors={['rgba(255, 255, 255, 0.96)', 'rgba(246, 250, 255, 0.92)', 'rgba(255, 251, 240, 0.95)']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={[
                   {
                     borderRadius: 26,
-                    padding: 18,
+                    padding: 17,
                     borderWidth: 1.5,
-                    borderColor: 'rgba(255, 255, 255, 0.95)',
+                    borderColor: 'rgba(255, 255, 255, 0.98)',
                     borderBottomWidth: 5,
-                    borderBottomColor: 'rgba(245, 166, 35, 0.52)',
+                    borderBottomColor: activeInfo.accentColor + '88',
                     shadowColor: '#0D1B3E',
                     shadowOffset: { width: 0, height: 14 },
-                    shadowOpacity: 0.18,
-                    shadowRadius: 26,
-                    elevation: 18,
+                    shadowOpacity: 0.2,
+                    shadowRadius: 28,
+                    elevation: 20,
                     overflow: 'hidden',
                   },
                   Platform.OS === 'web'
                     ? ({
-                        backdropFilter: 'blur(26px) saturate(190%)',
-                        WebkitBackdropFilter: 'blur(26px) saturate(190%)',
-                        boxShadow: '0 18px 44px rgba(13, 27, 62, 0.16), inset 0 1.5px 0 rgba(255, 255, 255, 0.95)',
+                        backdropFilter: 'blur(28px) saturate(195%)',
+                        WebkitBackdropFilter: 'blur(28px) saturate(195%)',
+                        boxShadow: '0 20px 48px rgba(13, 27, 62, 0.18), inset 0 1.5px 0 rgba(255, 255, 255, 0.98)',
                       } as any)
                     : {},
                 ]}
               >
-                {/* Luminous Specular Glass Aura Orbs */}
+                {/* One-Shot Specular Glass Glint Beam Sweep on Every Step! */}
+                <Animated.View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    top: -40,
+                    bottom: -40,
+                    width: 64,
+                    backgroundColor: 'rgba(255, 255, 255, 0.58)',
+                    transform: [{ translateX: glintAnim }, { rotate: '20deg' }],
+                  }}
+                />
+
+                {/* Soft Pastel Glass Aura Orbs */}
                 <View
                   pointerEvents="none"
                   style={{
                     position: 'absolute',
                     top: -28,
                     right: -24,
-                    width: 110,
-                    height: 110,
-                    borderRadius: 55,
+                    width: 112,
+                    height: 112,
+                    borderRadius: 56,
                     backgroundColor: activeInfo.accentColor + '16',
                   }}
                 />
@@ -2073,26 +2398,12 @@ function DashboardContent() {
                     width: 100,
                     height: 100,
                     borderRadius: 50,
-                    backgroundColor: 'rgba(245, 166, 35, 0.12)',
-                  }}
-                />
-
-                {/* Top Specular Gloss Highlight Bar */}
-                <View
-                  pointerEvents="none"
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 24,
-                    right: 24,
-                    height: 2,
-                    borderRadius: 2,
-                    backgroundColor: 'rgba(255, 255, 255, 0.98)',
+                    backgroundColor: 'rgba(245, 166, 35, 0.13)',
                   }}
                 />
 
                 {/* Smooth Progress Track */}
-                <View style={{ height: 4, borderRadius: 4, backgroundColor: 'rgba(13, 27, 62, 0.08)', marginBottom: 13, overflow: 'hidden' }}>
+                <View style={{ height: 4.5, borderRadius: 4, backgroundColor: 'rgba(13, 27, 62, 0.08)', marginBottom: 12, overflow: 'hidden' }}>
                   <LinearGradient
                     colors={activeInfo.accent}
                     start={{ x: 0, y: 0 }}
@@ -2101,8 +2412,8 @@ function DashboardContent() {
                   />
                 </View>
 
-                {/* Header Row: 3D Sculpted Icon Orb + Tag + Skip Pill */}
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                {/* Header Row: 3D Sculpted Icon Medallion + Step Pill + Skip */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 9 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
                     <LinearGradient
                       colors={activeInfo.accent}
@@ -2115,10 +2426,10 @@ function DashboardContent() {
                         alignItems: 'center',
                         justifyContent: 'center',
                         borderWidth: 1.5,
-                        borderColor: 'rgba(255, 255, 255, 0.75)',
+                        borderColor: 'rgba(255, 255, 255, 0.8)',
                         shadowColor: activeInfo.accentColor,
                         shadowOffset: { width: 0, height: 6 },
-                        shadowOpacity: 0.35,
+                        shadowOpacity: 0.38,
                         shadowRadius: 10,
                         elevation: 6,
                       }}
@@ -2132,7 +2443,7 @@ function DashboardContent() {
                           style={{
                             backgroundColor: activeInfo.accentColor + '18',
                             borderWidth: 1,
-                            borderColor: activeInfo.accentColor + '35',
+                            borderColor: activeInfo.accentColor + '38',
                             paddingHorizontal: 7,
                             paddingVertical: 2,
                             borderRadius: 8,
@@ -2143,10 +2454,10 @@ function DashboardContent() {
                           </Text>
                         </View>
                         <Text style={{ fontSize: 10, fontWeight: '800', color: '#64748B' }}>
-                          {safeStep + 1} / {totalSteps}
+                          Step {safeStep + 1} of {totalSteps}
                         </Text>
                       </View>
-                      <Text style={{ fontSize: 16, fontWeight: '900', color: '#0A1633', marginTop: 2 }} numberOfLines={1}>
+                      <Text style={{ fontSize: 15.5, fontWeight: '900', color: '#0A1633', marginTop: 2 }} numberOfLines={1}>
                         {activeInfo.title}
                       </Text>
                     </View>
@@ -2174,7 +2485,7 @@ function DashboardContent() {
                   {activeInfo.desc}
                 </Text>
 
-                {/* Interactive Stepper Dots + 3D Frosted Glass Navigation Buttons */}
+                {/* Clickable Step Dots + 3D Frosted Glass Navigation Buttons */}
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap', flex: 1 }}>
                     {DASHBOARD_TOUR_STEPS.map((stItem, idx) => {
@@ -2201,10 +2512,10 @@ function DashboardContent() {
                         onPress={() => setTourStep((st) => Math.max(0, st - 1))}
                         activeOpacity={0.82}
                         style={{
-                          paddingHorizontal: 13,
+                          paddingHorizontal: 12,
                           paddingVertical: 9,
                           borderRadius: 13,
-                          backgroundColor: 'rgba(255, 255, 255, 0.85)',
+                          backgroundColor: 'rgba(255, 255, 255, 0.9)',
                           borderWidth: 1,
                           borderBottomWidth: 3,
                           borderColor: '#CBD5E1',
@@ -2227,7 +2538,7 @@ function DashboardContent() {
                         borderBottomColor: '#B45309',
                         shadowColor: '#F5A623',
                         shadowOffset: { width: 0, height: 5 },
-                        shadowOpacity: 0.32,
+                        shadowOpacity: 0.34,
                         shadowRadius: 10,
                         elevation: 6,
                       }}
@@ -2237,7 +2548,7 @@ function DashboardContent() {
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 0 }}
                         style={{
-                          paddingHorizontal: 16,
+                          paddingHorizontal: 15,
                           paddingVertical: 9,
                           flexDirection: 'row',
                           alignItems: 'center',
@@ -2245,7 +2556,7 @@ function DashboardContent() {
                         }}
                       >
                         <Text style={{ fontSize: 12, fontWeight: '900', color: '#0A1633' }}>
-                          {safeStep < totalSteps - 1 ? 'Next' : 'Finish Tour'}
+                          {safeStep < totalSteps - 1 ? 'Next' : 'Finish'}
                         </Text>
                         <Ionicons
                           name={safeStep < totalSteps - 1 ? 'arrow-forward' : 'checkmark-circle'}
@@ -2258,24 +2569,32 @@ function DashboardContent() {
                 </View>
               </LinearGradient>
 
-              {/* Downward Frosted Glass Pointer (for Bottom Bar & Lower Sections) */}
-              {activeInfo.pointer === 'down' && (
-                <View style={{ alignItems: 'center', marginTop: -7, zIndex: 2 }}>
+              {/* Animated Bouncing Downward Frosted-Glass Pointer Arrow (Points DEAD-CENTER at Target Below!) */}
+              {placeAbove && (
+                <Animated.View
+                  style={{
+                    marginLeft: arrowLeft,
+                    marginTop: -8,
+                    zIndex: 4,
+                    transform: [{ translateY: arrowBounce }],
+                  }}
+                >
                   <View
                     style={{
-                      width: 16,
-                      height: 16,
-                      backgroundColor: 'rgba(255, 250, 238, 0.96)',
+                      width: 18,
+                      height: 18,
+                      backgroundColor: 'rgba(255, 251, 240, 0.96)',
                       borderBottomWidth: 2,
                       borderRightWidth: 2,
-                      borderColor: 'rgba(245, 166, 35, 0.55)',
+                      borderColor: activeInfo.accentColor + '85',
+                      borderBottomRightRadius: 4,
                       transform: [{ rotate: '45deg' }],
                     }}
                   />
-                </View>
+                </Animated.View>
               )}
             </Animated.View>
-          </>
+          </View>
         );
       })()}
 
