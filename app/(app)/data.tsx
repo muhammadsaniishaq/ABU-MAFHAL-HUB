@@ -1,4 +1,4 @@
-import { View, Text, TouchableOpacity, TextInput, ScrollView, Alert, ActivityIndicator, Image, KeyboardAvoidingView, Platform, LayoutAnimation, Modal, FlatList, StyleSheet, Linking, Pressable, Animated, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, Alert, ActivityIndicator, Image, KeyboardAvoidingView, Platform, LayoutAnimation, Modal, FlatList, StyleSheet, Linking, Pressable, Animated, Easing, useWindowDimensions } from 'react-native';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -261,15 +261,47 @@ const cleanNigerianPhone = (raw: string): string => {
 };
 function DataScreenContent() {
     const insets = useSafeAreaInsets();
+    const { width: windowWidth, height: winHeight } = useWindowDimensions();
+    const isWeb = Platform.OS === 'web';
+    const isWebDesktop = isWeb && windowWidth >= 768;
+    const hasBottomTabBar = !isWebDesktop;
+    const headerTopPadding = Math.max(insets.top, Platform.OS === 'android' ? 32 : 20) + 12;
+
     const [network, setNetwork] = useState('');
     const [networksData, setNetworksData] = useState(NETWORKS_DATA);
+    const [showExtras, setShowExtras] = useState(false);
+
+    // ── Pixel-Exact Gliding Spotlight Cutout + 3D Frosted Light-Glass Guide Engine (Matches Dashboard!) ──
+    type DataTourKey = 'wallet' | 'network' | 'phone' | 'plans' | 'extras' | 'pay';
+    type SpotRect = { x: number; y: number; width: number; height: number };
     const [showTour, setShowTour] = useState(false);
     const [tourStep, setTourStep] = useState(0);
-    const [showExtras, setShowExtras] = useState(false);
+    const [spotRect, setSpotRect] = useState<SpotRect | null>(null);
+    const [tooltipHeight, setTooltipHeight] = useState<number>(232);
     const scrollViewRef = useRef<ScrollView | null>(null);
-    const sectionYRef = useRef<{ network: number; phone: number; plans: number }>({ network: 0, phone: 180, plans: 360 });
+    const scrollOffsetRef = useRef<number>(0);
+    const headerBottomRef = useRef<number>(185);
+    const targetRefs = useRef<Partial<Record<DataTourKey, any>>>({});
+    const sectionYRef = useRef<{ network: number; phone: number; plans: number; extras: number }>({
+        network: 0,
+        phone: 180,
+        plans: 360,
+        extras: 680,
+    });
     const spotlightScale = useRef(new Animated.Value(1)).current;
-    const tooltipSlide = useRef(new Animated.Value(20)).current;
+    const spotX = useRef(new Animated.Value(16)).current;
+    const spotY = useRef(new Animated.Value(60)).current;
+    const spotW = useRef(new Animated.Value(140)).current;
+    const spotH = useRef(new Animated.Value(60)).current;
+    const radarScale = useRef(new Animated.Value(1)).current;
+    const radarOpacity = useRef(new Animated.Value(0)).current;
+    const tooltipSlide = useRef(new Animated.Value(22)).current;
+    const tooltipScale = useRef(new Animated.Value(0.92)).current;
+    const tooltipFade = useRef(new Animated.Value(0)).current;
+    const glintAnim = useRef(new Animated.Value(-140)).current;
+    const arrowBounce = useRef(new Animated.Value(0)).current;
+    const hasMeasuredOnceRef = useRef(false);
+
     const headerShimmer = useRef(new Animated.Value(-1)).current;
     const netBounce = useRef(new Animated.Value(1)).current;
     const planBounce = useRef(new Animated.Value(1)).current;
@@ -302,36 +334,128 @@ function DataScreenContent() {
         ]).start();
     }, [enter1, enter2, enter3]);
 
-    const TOUR_STEPS = [
-        {
-            key: 'network' as const,
-            badge: 'STEP 1 OF 4',
-            icon: 'cellular' as const,
-            title: 'Select Your Network',
-            desc: 'Tap MTN, Airtel, Glo, or 9mobile directly in 1 tap. Need Smile or others? Tap More.',
+    const DATA_TOUR_STEPS = useMemo(
+        () => [
+            {
+                key: 'wallet' as DataTourKey,
+                icon: 'wallet' as const,
+                accent: ['#F5A623', '#D4890E'] as [string, string],
+                accentColor: '#D97706',
+                tag: 'LIVE WALLET',
+                title: '5G Data & Live Balance',
+                desc: 'Track your live wallet balance and your 3-step purchase progress right at the top before buying any bundle.',
+            },
+            {
+                key: 'network' as DataTourKey,
+                icon: 'cellular' as const,
+                accent: ['#0EA5E9', '#0369A1'] as [string, string],
+                accentColor: '#0284C7',
+                tag: 'STEP 1 • NETWORK',
+                title: 'Select Telecom Network',
+                desc: 'Tap MTN, Airtel, Glo, or 9mobile in 1 click. Need Smile, Kirani, Alpha or others? Tap the "More" button on the right.',
+            },
+            {
+                key: 'phone' as DataTourKey,
+                icon: 'call' as const,
+                accent: ['#10B981', '#047857'] as [string, string],
+                accentColor: '#059669',
+                tag: 'STEP 2 • RECIPIENT',
+                title: 'Smart Phone Number Box',
+                desc: 'Switch "For Me" / "For Others", paste any +234 or spaced number (auto-cleaned to 11 digits!), or pick from Contacts & Saved numbers.',
+            },
+            {
+                key: 'plans' as DataTourKey,
+                icon: 'grid' as const,
+                accent: ['#8B5CF6', '#6D28D9'] as [string, string],
+                accentColor: '#7C3AED',
+                tag: 'STEP 3 • BUNDLES',
+                title: '3D Data Plans & Smart Filters',
+                desc: 'Filter instantly by SME, Corporate, Gifting, Daily/Weekly/Monthly, or search any size — tap a card to select & heart to save.',
+            },
+            {
+                key: 'extras' as DataTourKey,
+                icon: 'gift' as const,
+                accent: ['#EA580C', '#C2410C'] as [string, string],
+                accentColor: '#EA580C',
+                tag: 'BONUS TOOLS',
+                title: 'Gift, Auto-Renew & USSD',
+                desc: 'Open More Options anytime to send Data as a Gift, turn on Auto-Renew, save a nickname, or dial *323# to check data balance.',
+            },
+            {
+                key: 'pay' as DataTourKey,
+                icon: 'shield-checkmark' as const,
+                accent: ['#0D1B3E', '#2563EB'] as [string, string],
+                accentColor: '#2563EB',
+                tag: 'STEP 4 • INSTANT PAY',
+                title: 'Confirm & Instant Delivery',
+                desc: 'Review your selected bundle & price here, tap Confirm & Pay, enter your 4-digit PIN, and your data delivers in seconds!',
+            },
+        ],
+        []
+    );
+
+    const measureTarget = useCallback(
+        (key: DataTourKey, rawForScroll = false): Promise<SpotRect | null> => {
+            return new Promise((resolve) => {
+                const node = targetRefs.current[key];
+                if (!node) {
+                    resolve(null);
+                    return;
+                }
+
+                const pad = 6;
+                const isScrollSection = key === 'network' || key === 'phone' || key === 'plans' || key === 'extras';
+                const minTopEdge = isScrollSection ? Math.max(headerBottomRef.current - 2, 130) : 6;
+                const maxBottomEdge = isScrollSection
+                    ? Math.max(minTopEdge + 80, winHeight - (hasBottomTabBar ? 164 : 92))
+                    : winHeight - 6;
+
+                const clampRect = (rx: number, ry: number, rw: number, rh: number): SpotRect | null => {
+                    if (!Number.isFinite(rw) || !Number.isFinite(rh) || rw <= 4 || rh <= 4) return null;
+                    if (rawForScroll) {
+                        return { x: rx, y: ry, width: rw, height: rh };
+                    }
+                    const x = Math.max(4, Math.min(windowWidth - 28, rx - pad));
+                    const visibleTop = Math.max(minTopEdge, Math.min(winHeight - 40, ry - pad));
+                    const visibleBottom = Math.min(maxBottomEdge, ry + rh + pad);
+                    const w = Math.min(windowWidth - x - 4, rw + pad * 2);
+                    const rawH = Math.max(32, visibleBottom - visibleTop);
+                    // Cap scrolled section height so the Frosted Glass card below NEVER overlaps or clips!
+                    const maxCapH = isScrollSection ? Math.round(winHeight * 0.38) : Math.round(winHeight * 0.46);
+                    const h = Math.min(rawH, Math.max(76, maxCapH));
+                    return { x, y: visibleTop, width: Math.max(24, w), height: Math.max(28, h) };
+                };
+
+                // 1. Pixel-exact DOM measurement on Web
+                if (Platform.OS === 'web') {
+                    try {
+                        const domNode = node.getBoundingClientRect ? node : (node._nativeTag || node.getNode?.());
+                        if (domNode && typeof domNode.getBoundingClientRect === 'function') {
+                            const r = domNode.getBoundingClientRect();
+                            const clamped = clampRect(r.left, r.top, r.width, r.height);
+                            if (clamped) {
+                                resolve(clamped);
+                                return;
+                            }
+                        }
+                    } catch (_) {}
+                }
+
+                // 2. Native & RN Web measureInWindow
+                if (typeof node.measureInWindow === 'function') {
+                    try {
+                        node.measureInWindow((x: number, y: number, w: number, h: number) => {
+                            resolve(clampRect(x, y, w, h));
+                        });
+                        return;
+                    } catch (_) {}
+                }
+
+                resolve(null);
+            });
         },
-        {
-            key: 'phone' as const,
-            badge: 'STEP 2 OF 4',
-            icon: 'call' as const,
-            title: 'Enter Recipient Number',
-            desc: 'Switch between "For Me" and "For Others", type an 11-digit number, or pick from Contacts & Saved numbers.',
-        },
-        {
-            key: 'plans' as const,
-            badge: 'STEP 3 OF 4',
-            icon: 'grid' as const,
-            title: 'Pick a 3D Data Bundle',
-            desc: 'Filter by SME, CG, Gifting, or search any size — tap any card to select it instantly.',
-        },
-        {
-            key: 'pay' as const,
-            badge: 'STEP 4 OF 4',
-            icon: 'shield-checkmark' as const,
-            title: 'Confirm & Instant Delivery',
-            desc: 'Tap the golden Pay button below, enter your PIN, and your data arrives in seconds!',
-        },
-    ];
+        [winHeight, windowWidth, hasBottomTabBar]
+    );
 
     useEffect(() => {
         // Avoid continuous 60fps JS shimmer loop on mobile web for zero lag
@@ -350,41 +474,169 @@ function DataScreenContent() {
     useEffect(() => {
         if (!showTour) {
             spotlightScale.setValue(1);
+            hasMeasuredOnceRef.current = false;
+            setSpotRect(null);
             return;
         }
-        const activeKey = TOUR_STEPS[tourStep]?.key;
-        if (activeKey === 'network') {
-            scrollViewRef.current?.scrollTo({ y: 0, animated: true });
-        } else if (activeKey === 'phone') {
-            scrollViewRef.current?.scrollTo({ y: Math.max(0, sectionYRef.current.phone - 16), animated: true });
-        } else if (activeKey === 'plans') {
-            scrollViewRef.current?.scrollTo({ y: Math.max(0, sectionYRef.current.plans - 16), animated: true });
-        }
 
-        spotlightScale.setValue(0.96);
-        tooltipSlide.setValue(18);
-        Animated.parallel([
-            Animated.spring(spotlightScale, { toValue: 1.03, friction: 6, tension: 65, useNativeDriver: Platform.OS !== 'web' }),
-            Animated.spring(tooltipSlide, { toValue: 0, friction: 7, tension: 70, useNativeDriver: Platform.OS !== 'web' }),
-        ]).start();
-    }, [showTour, tourStep, spotlightScale, tooltipSlide]);
+        let cancelled = false;
+        const safeIdx = Math.min(tourStep, Math.max(0, DATA_TOUR_STEPS.length - 1));
+        const activeStep = DATA_TOUR_STEPS[safeIdx];
+        const activeKey = activeStep?.key;
+
+        // 1. Smoothly scroll target right below the fixed 3D Navy Header (with live delta precision!)
+        const isFixedOrTop = activeKey === 'wallet' || activeKey === 'network' || activeKey === 'pay';
+        const scrollTargetIntoView = async () => {
+            if (activeKey === 'wallet' || activeKey === 'network') {
+                scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+                return;
+            }
+            if (!activeKey || activeKey === 'pay') return;
+            const desiredTop = Math.max(headerBottomRef.current, 165) + 12;
+            const preMeasured = await measureTarget(activeKey, true);
+            if (preMeasured) {
+                const nextY = Math.max(0, scrollOffsetRef.current + (preMeasured.y - desiredTop));
+                scrollViewRef.current?.scrollTo({ y: nextY, animated: true });
+            } else if (sectionYRef.current[activeKey] !== undefined) {
+                const fallbackY = Math.max(0, sectionYRef.current[activeKey] - 12);
+                scrollViewRef.current?.scrollTo({ y: fallbackY, animated: true });
+            }
+        };
+        scrollTargetIntoView();
+
+        const runStepLockAndAnimate = async () => {
+            if (cancelled || !activeKey) return;
+            const measured = await measureTarget(activeKey, false);
+            if (cancelled) return;
+
+            if (measured) {
+                setSpotRect(measured);
+                if (!hasMeasuredOnceRef.current) {
+                    hasMeasuredOnceRef.current = true;
+                    spotX.setValue(measured.x);
+                    spotY.setValue(measured.y);
+                    spotW.setValue(measured.width);
+                    spotH.setValue(measured.height);
+                } else {
+                    Animated.parallel([
+                        Animated.spring(spotX, { toValue: measured.x, friction: 8, tension: 72, useNativeDriver: false }),
+                        Animated.spring(spotY, { toValue: measured.y, friction: 8, tension: 72, useNativeDriver: false }),
+                        Animated.spring(spotW, { toValue: measured.width, friction: 8, tension: 72, useNativeDriver: false }),
+                        Animated.spring(spotH, { toValue: measured.height, friction: 8, tension: 72, useNativeDriver: false }),
+                    ]).start();
+                }
+            }
+
+            // Pop-out target zoom + 3D Frosted Glass card spring + Specular Glint + 3-Wave Radar Pulse + Arrow Nudge
+            // Keep tooltipFade >= 0.9 so rapid taps NEVER leave the card invisible!
+            spotlightScale.setValue(0.96);
+            tooltipSlide.setValue(14);
+            tooltipScale.setValue(0.95);
+            tooltipFade.setValue(0.9);
+            glintAnim.setValue(-140);
+            arrowBounce.setValue(0);
+
+            Animated.parallel([
+                Animated.spring(spotlightScale, {
+                    toValue: 1.022,
+                    friction: 5.5,
+                    tension: 82,
+                    useNativeDriver: Platform.OS !== 'web',
+                }),
+                Animated.spring(tooltipSlide, {
+                    toValue: 0,
+                    friction: 7,
+                    tension: 80,
+                    useNativeDriver: Platform.OS !== 'web',
+                }),
+                Animated.spring(tooltipScale, {
+                    toValue: 1,
+                    friction: 6.5,
+                    tension: 80,
+                    useNativeDriver: Platform.OS !== 'web',
+                }),
+                Animated.timing(tooltipFade, {
+                    toValue: 1,
+                    duration: 240,
+                    useNativeDriver: Platform.OS !== 'web',
+                }),
+                Animated.timing(glintAnim, {
+                    toValue: 480,
+                    duration: 780,
+                    easing: Easing.out(Easing.cubic),
+                    useNativeDriver: Platform.OS !== 'web',
+                }),
+                // 3 gentle animated radar pulse ripples radiating around the exact target!
+                Animated.sequence([
+                    ...[0, 1, 2].map(() =>
+                        Animated.sequence([
+                            Animated.parallel([
+                                Animated.timing(radarScale, { toValue: 1.01, duration: 10, useNativeDriver: Platform.OS !== 'web' }),
+                                Animated.timing(radarOpacity, { toValue: 0.75, duration: 10, useNativeDriver: Platform.OS !== 'web' }),
+                            ]),
+                            Animated.parallel([
+                                Animated.timing(radarScale, { toValue: 1.08, duration: 680, easing: Easing.out(Easing.quad), useNativeDriver: Platform.OS !== 'web' }),
+                                Animated.timing(radarOpacity, { toValue: 0, duration: 680, easing: Easing.out(Easing.quad), useNativeDriver: Platform.OS !== 'web' }),
+                            ]),
+                        ])
+                    ),
+                ]),
+                // 3 crisp pointer arrow nudges directly toward the highlighted element!
+                Animated.sequence([
+                    ...[0, 1, 2].map(() =>
+                        Animated.sequence([
+                            Animated.timing(arrowBounce, { toValue: -5, duration: 240, easing: Easing.out(Easing.quad), useNativeDriver: Platform.OS !== 'web' }),
+                            Animated.timing(arrowBounce, { toValue: 0, duration: 240, easing: Easing.in(Easing.quad), useNativeDriver: Platform.OS !== 'web' }),
+                        ])
+                    ),
+                ]),
+            ]).start();
+        };
+
+        const delayMs = isFixedOrTop ? 100 : 320;
+        const t1 = setTimeout(runStepLockAndAnimate, delayMs);
+        // Re-verify exact rect after smooth scroll finishes on slower devices
+        const t2 = !isFixedOrTop
+            ? setTimeout(async () => {
+                  if (cancelled || !activeKey) return;
+                  const recheck = await measureTarget(activeKey, false);
+                  if (cancelled || !recheck) return;
+                  setSpotRect(recheck);
+                  Animated.parallel([
+                      Animated.spring(spotX, { toValue: recheck.x, friction: 9, tension: 80, useNativeDriver: false }),
+                      Animated.spring(spotY, { toValue: recheck.y, friction: 9, tension: 80, useNativeDriver: false }),
+                      Animated.spring(spotW, { toValue: recheck.width, friction: 9, tension: 80, useNativeDriver: false }),
+                      Animated.spring(spotH, { toValue: recheck.height, friction: 9, tension: 80, useNativeDriver: false }),
+                  ]).start();
+              }, 620)
+            : null;
+
+        return () => {
+            cancelled = true;
+            clearTimeout(t1);
+            if (t2) clearTimeout(t2);
+        };
+    }, [showTour, tourStep, DATA_TOUR_STEPS, measureTarget, spotlightScale, spotX, spotY, spotW, spotH, radarScale, radarOpacity, tooltipSlide, tooltipScale, tooltipFade, glintAnim, arrowBounce]);
 
     useEffect(() => {
-        AsyncStorage.getItem('@data_spotlight_tour_v2').then(val => {
+        AsyncStorage.getItem('@data_spotlight_tour_v3').then(val => {
             if (!val) {
-                setTimeout(() => setShowTour(true), 600);
+                setTimeout(() => setShowTour(true), 800);
             }
         }).catch(() => {});
     }, []);
 
     const closeTour = () => {
         setShowTour(false);
+        setSpotRect(null);
+        hasMeasuredOnceRef.current = false;
         spotlightScale.setValue(1);
-        AsyncStorage.setItem('@data_spotlight_tour_v2', '1').catch(() => {});
+        AsyncStorage.setItem('@data_spotlight_tour_v3', '1').catch(() => {});
     };
 
-    const getSpotlightAnimStyle = (key: 'network' | 'phone' | 'plans' | 'pay', enterAnim?: Animated.Value) => {
-        const isCurrent = showTour && TOUR_STEPS[tourStep]?.key === key;
+    const getSpotlightAnimStyle = (key: DataTourKey, enterAnim?: Animated.Value) => {
+        const activeKey = DATA_TOUR_STEPS[Math.min(tourStep, DATA_TOUR_STEPS.length - 1)]?.key;
+        const isCurrent = showTour && activeKey === key;
         const transformList: any[] = [];
         if (enterAnim) {
             transformList.push({
@@ -406,20 +658,13 @@ function DataScreenContent() {
             return {
                 opacity: 1,
                 transform: transformList,
-                borderRadius: 20,
-                borderWidth: 2.5,
-                borderColor: '#F5A623',
-                backgroundColor: '#FFFFFF',
-                padding: 8,
-                shadowColor: '#F5A623',
-                shadowOffset: { width: 0, height: 8 },
-                shadowOpacity: 0.35,
-                shadowRadius: 16,
-                elevation: 14,
-                zIndex: 30,
+                zIndex: 45,
             } as any;
         }
-        return { opacity: 0.24, transform: transformList } as any;
+        return {
+            ...(enterAnim ? { opacity: enterAnim } : {}),
+            transform: transformList,
+        } as any;
     };
     const [showNetworkDropdown, setShowNetworkDropdown] = useState(false);
     const [phoneNumber, setPhoneNumber] = useState('');
@@ -648,10 +893,6 @@ function DataScreenContent() {
     const [contactSearch, setContactSearch] = useState('');
     
     const router = useRouter();
-    const { width: windowWidth } = useWindowDimensions();
-    const isWeb = Platform.OS === 'web';
-    const hasBottomTabBar = !(isWeb && windowWidth >= 768);
-    const headerTopPadding = Math.max(insets.top, Platform.OS === 'android' ? 32 : 20) + 12;
 
     // Initial Data Load (Parallel Execution)
     useEffect(() => {
@@ -1665,7 +1906,6 @@ function DataScreenContent() {
     const primaryNetworks = networksData.filter(n => ['mtn', 'airtel', 'glo', '9mobile'].includes(n.id));
     const extraNetworks = networksData.filter(n => !['mtn', 'airtel', 'glo', '9mobile'].includes(n.id));
     const activeExtraNet = extraNetworks.find(n => n.id === network);
-    const activeTourInfo = TOUR_STEPS[tourStep];
     const isPayReady = Boolean(network && phoneNumber.length === 11 && selectedPlan && !loadingPurchase);
 
     return (
@@ -1679,6 +1919,9 @@ function DataScreenContent() {
             >
                 {/* ── 1. FLAGSHIP 3D MOTION HEADER ── */}
                 <LinearGradient
+                    onLayout={(e) => {
+                        headerBottomRef.current = e.nativeEvent.layout.y + e.nativeEvent.layout.height;
+                    }}
                     colors={['#040A1C', '#0D1B3E', '#19357A']}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
@@ -1773,7 +2016,11 @@ function DataScreenContent() {
                             <Ionicons name="arrow-back" size={19} color="#FFFFFF" />
                         </TouchableOpacity>
 
-                        <View style={{ alignItems: 'center' }}>
+                        <Animated.View
+                            ref={(el) => { targetRefs.current.wallet = el; }}
+                            collapsable={false}
+                            style={[{ alignItems: 'center', paddingHorizontal: 8, paddingVertical: 2 }, getSpotlightAnimStyle('wallet')]}
+                        >
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                                 <Ionicons name="flash" size={15} color="#F5A623" />
                                 <Text style={{ fontSize: 17.5, fontWeight: '900', color: '#FFFFFF', letterSpacing: 0.4 }}>
@@ -1804,7 +2051,7 @@ function DataScreenContent() {
                                     </Text>
                                 </View>
                             )}
-                        </View>
+                        </Animated.View>
 
                         <TouchableOpacity
                             onPress={() => {
@@ -1894,6 +2141,10 @@ function DataScreenContent() {
                 {/* ── MAIN CLEAN SCROLL CONTENT ── */}
                 <ScrollView
                     ref={scrollViewRef}
+                    onScroll={(e) => {
+                        scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+                    }}
+                    scrollEventThrottle={32}
                     style={{ flex: 1 }}
                     contentContainerStyle={[
                         { paddingHorizontal: 15, paddingTop: 14, paddingBottom: hasBottomTabBar ? 230 : 155 },
@@ -1907,6 +2158,8 @@ function DataScreenContent() {
 
                     {/* ── STEP 1: INTERACTIVE 3D FLOATING NETWORK CARDS ── */}
                     <Animated.View
+                        ref={(el) => { targetRefs.current.network = el; }}
+                        collapsable={false}
                         onLayout={e => {
                             sectionYRef.current.network = e.nativeEvent.layout.y;
                         }}
@@ -2130,6 +2383,8 @@ function DataScreenContent() {
 
                     {/* ── STEP 2: MODERN 3D BEVELED PHONE NUMBER CARD ── */}
                     <Animated.View
+                        ref={(el) => { targetRefs.current.phone = el; }}
+                        collapsable={false}
                         onLayout={e => {
                             sectionYRef.current.phone = e.nativeEvent.layout.y;
                         }}
@@ -2350,6 +2605,8 @@ function DataScreenContent() {
 
                     {/* ── STEP 3: FLAGSHIP 3D ANIMATED DATA PLANS GRID ── */}
                     <Animated.View
+                        ref={(el) => { targetRefs.current.plans = el; }}
+                        collapsable={false}
                         onLayout={e => {
                             sectionYRef.current.plans = e.nativeEvent.layout.y;
                         }}
@@ -2617,7 +2874,14 @@ function DataScreenContent() {
                     </Animated.View>
 
                     {/* ── OPTIONAL EXTRAS DRAWER (Collapsed by Default — Zero Clutter!) ── */}
-                    <View style={{ backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', overflow: 'hidden', marginBottom: 14 }}>
+                    <Animated.View
+                        ref={(el) => { targetRefs.current.extras = el; }}
+                        collapsable={false}
+                        onLayout={e => {
+                            sectionYRef.current.extras = e.nativeEvent.layout.y;
+                        }}
+                        style={[{ backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', overflow: 'hidden', marginBottom: 14 }, getSpotlightAnimStyle('extras')]}
+                    >
                         <TouchableOpacity
                             onPress={() => {
                                 LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -2708,7 +2972,7 @@ function DataScreenContent() {
                                 </View>
                             </View>
                         )}
-                    </View>
+                    </Animated.View>
                 </ScrollView>
 
                 {/* ── STEP 4: FLAGSHIP STICKY 3D SPRING PAY BAR ── */}
@@ -2732,6 +2996,7 @@ function DataScreenContent() {
                         getSpotlightAnimStyle('pay'),
                     ]}
                 >
+                    <View ref={(el) => { targetRefs.current.pay = el; }} collapsable={false}>
                     {selectedPlan && (
                         <Animated.View
                             style={{
@@ -2808,96 +3073,497 @@ function DataScreenContent() {
                             )}
                         </TouchableOpacity>
                     </Animated.View>
+                    </View>
                 </Animated.View>
             </KeyboardAvoidingView>
 
-            {/* ── REAL IN-PAGE SPOTLIGHT ZOOM COACH-MARK TOOLTIP ── */}
-            {showTour && activeTourInfo && (
-                <Animated.View
-                    style={{
-                        position: 'absolute',
-                        left: 16,
-                        right: 16,
-                        ...(activeTourInfo.key === 'pay' || activeTourInfo.key === 'plans'
-                            ? { top: headerTopPadding + 10 }
-                            : { bottom: Math.max(insets.bottom, 16) + (hasBottomTabBar ? 164 : 92) }),
-                        zIndex: 99,
-                        elevation: 20,
-                        transform: [{ translateY: tooltipSlide }],
-                    }}
-                >
-                    <LinearGradient
-                        colors={['#060D21', '#0D1B3E']}
-                        style={{
-                            borderRadius: 22,
-                            padding: 16,
-                            borderWidth: 1.5,
-                            borderColor: '#F5A623',
-                            shadowColor: '#000',
-                            shadowOffset: { width: 0, height: 10 },
-                            shadowOpacity: 0.35,
-                            shadowRadius: 18,
-                        }}
+            {/* ── PIXEL-EXACT GLIDING SPOTLIGHT CUTOUT + ANCHORED 3D FROSTED LIGHT-GLASS GUIDE (EXACT DASHBOARD STYLE!) ── */}
+            {showTour && DATA_TOUR_STEPS[Math.min(tourStep, DATA_TOUR_STEPS.length - 1)] && (() => {
+                const safeStep = Math.min(tourStep, DATA_TOUR_STEPS.length - 1);
+                const totalSteps = DATA_TOUR_STEPS.length;
+                const activeInfo = DATA_TOUR_STEPS[safeStep];
+                const progressPct = `${Math.round(((safeStep + 1) / totalSteps) * 100)}%`;
+
+                // 🛡️ 100% UNBREAKABLE VIEWPORT POSITIONING (Mirrors Dashboard Guide!):
+                // - Header step (wallet) anchors right below the Wallet Pill (never off top!)
+                // - Scrolled steps (network, phone, plans, extras) ALWAYS dock safely from the BOTTOM inside top-level Modal
+                //   so text, Back & Next buttons NEVER fly off top or get covered by the Bottom Tab Bar!
+                // - Pay step anchors cleanly directly ABOVE the glowing Confirm & Pay button with downward arrow!
+                const cardW = Math.min(windowWidth - 24, 420);
+                const cardLeft = Math.round((windowWidth - cardW) / 2);
+                const measuredCardH = Math.max(195, Math.min(tooltipHeight, winHeight - 100));
+
+                const rect = spotRect || {
+                    x: Math.round(windowWidth / 2 - 90),
+                    y: 110,
+                    width: 180,
+                    height: 60,
+                };
+                const targetCenterX = rect.x + rect.width / 2;
+                const isWalletStep = activeInfo.key === 'wallet';
+                const isPayStep = activeInfo.key === 'pay';
+                const safeBottomDock = isWebDesktop ? 26 : Math.max(insets.bottom, 14) + 18;
+                const maxTop = Math.max(72, winHeight - safeBottomDock - measuredCardH);
+
+                const useTopPosition = isWalletStep && (rect.y + rect.height + 16) <= maxTop;
+                const anchoredTop = Math.max(72, Math.min(maxTop, rect.y + rect.height + 16));
+                const rawPayBottom = Math.round(winHeight - rect.y + 18);
+                const maxSafeBottom = Math.max(safeBottomDock, winHeight - measuredCardH - 72);
+                const anchoredBottom = isPayStep
+                    ? Math.max(safeBottomDock, Math.min(maxSafeBottom, rawPayBottom))
+                    : safeBottomDock;
+
+                const showUpArrow = !isPayStep;
+                const showDownArrow = isPayStep;
+
+                // Point the frosted glass arrow DEAD-CENTER horizontally at the exact highlighted element!
+                const arrowLeft = Math.max(24, Math.min(cardW - 42, Math.round(targetCenterX - cardLeft - 9)));
+
+                return (
+                    <Modal
+                        visible={showTour}
+                        transparent
+                        animationType="none"
+                        statusBarTranslucent
+                        onRequestClose={closeTour}
                     >
-                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(245, 166, 35, 0.2)', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 10 }}>
-                                <Ionicons name={activeTourInfo.icon} size={13} color="#F5A623" />
-                                <Text style={{ fontSize: 10, fontWeight: '900', color: '#FDE68A', letterSpacing: 0.8 }}>
-                                    {activeTourInfo.badge}
-                                </Text>
-                            </View>
-                            <TouchableOpacity onPress={closeTour}>
-                                <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#94A3B8' }}>Skip</Text>
-                            </TouchableOpacity>
-                        </View>
-
-                        <Text style={{ fontSize: 16, fontWeight: '900', color: '#FFFFFF', marginBottom: 4 }}>
-                            {activeTourInfo.title}
-                        </Text>
-                        <Text style={{ fontSize: 12.5, color: '#CBD5E1', lineHeight: 18, marginBottom: 14 }}>
-                            {activeTourInfo.desc}
-                        </Text>
-
-                        {/* Step Dots + Back / Next Buttons */}
-                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <View style={{ flexDirection: 'row', gap: 5 }}>
-                                {TOUR_STEPS.map((_, idx) => (
+                        <View
+                            pointerEvents="box-none"
+                            style={{
+                                flex: 1,
+                                position: 'relative',
+                            }}
+                        >
+                            {/* 4-Pane Soft Airy Frosted Cutout Scrim (Keeps the Exact Target 100% Crystal Clear & Bright!) */}
+                            {spotRect && (
+                                <>
                                     <View
-                                        key={idx}
+                                        pointerEvents="auto"
                                         style={{
-                                            width: tourStep === idx ? 20 : 7,
-                                            height: 7,
-                                            borderRadius: 3.5,
-                                            backgroundColor: tourStep === idx ? '#F5A623' : 'rgba(255,255,255,0.22)',
+                                            position: 'absolute',
+                                            top: 0,
+                                            left: 0,
+                                            right: 0,
+                                            height: Math.max(0, spotRect.y),
+                                            backgroundColor: 'rgba(15, 23, 42, 0.34)',
                                         }}
                                     />
-                                ))}
-                            </View>
-                            <View style={{ flexDirection: 'row', gap: 8 }}>
-                                {tourStep > 0 && (
-                                    <TouchableOpacity
-                                        onPress={() => setTourStep(st => st - 1)}
-                                        style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.12)' }}
-                                    >
-                                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#FFFFFF' }}>Back</Text>
-                                    </TouchableOpacity>
-                                )}
-                                <TouchableOpacity
-                                    onPress={() => {
-                                        if (tourStep < TOUR_STEPS.length - 1) setTourStep(st => st + 1);
-                                        else closeTour();
+                                    <View
+                                        pointerEvents="auto"
+                                        style={{
+                                            position: 'absolute',
+                                            top: spotRect.y + spotRect.height,
+                                            left: 0,
+                                            right: 0,
+                                            bottom: 0,
+                                            backgroundColor: 'rgba(15, 23, 42, 0.34)',
+                                        }}
+                                    />
+                                    <View
+                                        pointerEvents="auto"
+                                        style={{
+                                            position: 'absolute',
+                                            top: spotRect.y,
+                                            left: 0,
+                                            width: Math.max(0, spotRect.x),
+                                            height: spotRect.height,
+                                            backgroundColor: 'rgba(15, 23, 42, 0.34)',
+                                        }}
+                                    />
+                                    <View
+                                        pointerEvents="auto"
+                                        style={{
+                                            position: 'absolute',
+                                            top: spotRect.y,
+                                            left: spotRect.x + spotRect.width,
+                                            right: 0,
+                                            height: spotRect.height,
+                                            backgroundColor: 'rgba(15, 23, 42, 0.34)',
+                                        }}
+                                    />
+                                </>
+                            )}
+
+                            {/* GLIDING ANIMATED SPOTLIGHT FRAME + RADAR PULSE HALO + 4 CORNER SCANNER BRACKETS */}
+                            {spotRect && (
+                                <Animated.View
+                                    pointerEvents="none"
+                                    style={{
+                                        position: 'absolute',
+                                        left: spotX,
+                                        top: spotY,
+                                        width: spotW,
+                                        height: spotH,
+                                        borderRadius: 20,
+                                        borderWidth: 2.5,
+                                        borderColor: activeInfo.accentColor,
+                                        shadowColor: activeInfo.accentColor,
+                                        shadowOffset: { width: 0, height: 0 },
+                                        shadowOpacity: 0.65,
+                                        shadowRadius: 18,
+                                        elevation: 18,
+                                        zIndex: 101,
                                     }}
-                                    style={{ paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, backgroundColor: '#F5A623' }}
                                 >
-                                    <Text style={{ fontSize: 12, fontWeight: '900', color: '#060D21' }}>
-                                        {tourStep < TOUR_STEPS.length - 1 ? 'Next →' : 'Start Buying ✓'}
+                                    {/* Expanding Animated Radar Halo Ring */}
+                                    <Animated.View
+                                        style={{
+                                            position: 'absolute',
+                                            top: -6,
+                                            left: -6,
+                                            right: -6,
+                                            bottom: -6,
+                                            borderRadius: 26,
+                                            borderWidth: 3,
+                                            borderColor: activeInfo.accentColor,
+                                            opacity: radarOpacity,
+                                            transform: [{ scale: radarScale }],
+                                        }}
+                                    />
+
+                                    {/* 4 Precision 3D Glowing Corner L-Brackets */}
+                                    <View style={{ position: 'absolute', top: -3, left: -3, width: 16, height: 16, borderTopWidth: 4, borderLeftWidth: 4, borderColor: '#FDE047', borderTopLeftRadius: 8 }} />
+                                    <View style={{ position: 'absolute', top: -3, right: -3, width: 16, height: 16, borderTopWidth: 4, borderRightWidth: 4, borderColor: '#FDE047', borderTopRightRadius: 8 }} />
+                                    <View style={{ position: 'absolute', bottom: -3, left: -3, width: 16, height: 16, borderBottomWidth: 4, borderLeftWidth: 4, borderColor: '#FDE047', borderBottomLeftRadius: 8 }} />
+                                    <View style={{ position: 'absolute', bottom: -3, right: -3, width: 16, height: 16, borderBottomWidth: 4, borderRightWidth: 4, borderColor: '#FDE047', borderBottomRightRadius: 8 }} />
+
+                                    {/* Floating Live Micro-Pill Locked onto Target Edge */}
+                                    <View
+                                        style={{
+                                            position: 'absolute',
+                                            top: spotRect.y > 32 ? -13 : undefined,
+                                            bottom: spotRect.y <= 32 ? -13 : undefined,
+                                            left: 12,
+                                            backgroundColor: activeInfo.accentColor,
+                                            paddingHorizontal: 9,
+                                            paddingVertical: 2.5,
+                                            borderRadius: 10,
+                                            borderWidth: 1.5,
+                                            borderColor: '#FFFFFF',
+                                            shadowColor: '#000',
+                                            shadowOffset: { width: 0, height: 2 },
+                                            shadowOpacity: 0.2,
+                                            shadowRadius: 4,
+                                            elevation: 6,
+                                        }}
+                                    >
+                                        <Text style={{ fontSize: 8.5, fontWeight: '900', color: '#FFFFFF', letterSpacing: 0.6 }} numberOfLines={1}>
+                                            ✨ {activeInfo.tag}
+                                        </Text>
+                                    </View>
+                                </Animated.View>
+                            )}
+
+                            {/* ANCHORED LUMINOUS 3D FROSTED LIGHT-GLASS CARD (RIGHT NEXT TO THE EXACT TARGET!) */}
+                            <Animated.View
+                                onLayout={(e) => {
+                                    const h = Math.ceil(e.nativeEvent.layout.height);
+                                    if (h > 80 && Math.abs(h - tooltipHeight) > 4) {
+                                        setTooltipHeight(h);
+                                    }
+                                }}
+                                style={[
+                                    {
+                                        position: 'absolute',
+                                        left: cardLeft,
+                                        ...(useTopPosition ? { top: anchoredTop } : { bottom: anchoredBottom }),
+                                        width: cardW,
+                                        zIndex: 105,
+                                        elevation: 26,
+                                        opacity: tooltipFade,
+                                        transform: [{ translateY: tooltipSlide }, { scale: tooltipScale }],
+                                    },
+                                ]}
+                            >
+                                {/* Animated Bouncing Upward Frosted-Glass Pointer Arrow (Points DEAD-CENTER at Target Above!) */}
+                                {showUpArrow && (
+                                    <Animated.View
+                                        style={{
+                                            marginLeft: arrowLeft,
+                                            marginBottom: -8,
+                                            zIndex: 4,
+                                            transform: [{ translateY: arrowBounce }],
+                                        }}
+                                    >
+                                        <View
+                                            style={{
+                                                width: 18,
+                                                height: 18,
+                                                backgroundColor: 'rgba(255, 255, 255, 0.96)',
+                                                borderTopWidth: 2,
+                                                borderLeftWidth: 2,
+                                                borderColor: activeInfo.accentColor + '85',
+                                                borderTopLeftRadius: 4,
+                                                transform: [{ rotate: '45deg' }],
+                                            }}
+                                        />
+                                    </Animated.View>
+                                )}
+
+                                {/* Crystal-Clear Luminous 3D Frosted Light Glass Card (ZERO Dark Background!) */}
+                                <LinearGradient
+                                    colors={['rgba(255, 255, 255, 0.96)', 'rgba(246, 250, 255, 0.92)', 'rgba(255, 251, 240, 0.95)']}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 1 }}
+                                    style={[
+                                        {
+                                            borderRadius: 26,
+                                            padding: 17,
+                                            borderWidth: 1.5,
+                                            borderColor: 'rgba(255, 255, 255, 0.98)',
+                                            borderBottomWidth: 5,
+                                            borderBottomColor: activeInfo.accentColor + '88',
+                                            shadowColor: '#0D1B3E',
+                                            shadowOffset: { width: 0, height: 14 },
+                                            shadowOpacity: 0.2,
+                                            shadowRadius: 28,
+                                            elevation: 20,
+                                            overflow: 'hidden',
+                                        },
+                                        Platform.OS === 'web'
+                                            ? ({
+                                                  backdropFilter: 'blur(28px) saturate(195%)',
+                                                  WebkitBackdropFilter: 'blur(28px) saturate(195%)',
+                                                  boxShadow: '0 20px 48px rgba(13, 27, 62, 0.18), inset 0 1.5px 0 rgba(255, 255, 255, 0.98)',
+                                              } as any)
+                                            : {},
+                                    ]}
+                                >
+                                    {/* One-Shot Specular Glass Glint Beam Sweep on Every Step! */}
+                                    <Animated.View
+                                        pointerEvents="none"
+                                        style={{
+                                            position: 'absolute',
+                                            top: -40,
+                                            bottom: -40,
+                                            width: 64,
+                                            backgroundColor: 'rgba(255, 255, 255, 0.58)',
+                                            transform: [{ translateX: glintAnim }, { rotate: '20deg' }],
+                                        }}
+                                    />
+
+                                    {/* Soft Pastel Glass Aura Orbs */}
+                                    <View
+                                        pointerEvents="none"
+                                        style={{
+                                            position: 'absolute',
+                                            top: -28,
+                                            right: -24,
+                                            width: 112,
+                                            height: 112,
+                                            borderRadius: 56,
+                                            backgroundColor: activeInfo.accentColor + '16',
+                                        }}
+                                    />
+                                    <View
+                                        pointerEvents="none"
+                                        style={{
+                                            position: 'absolute',
+                                            bottom: -34,
+                                            left: -20,
+                                            width: 100,
+                                            height: 100,
+                                            borderRadius: 50,
+                                            backgroundColor: 'rgba(245, 166, 35, 0.13)',
+                                        }}
+                                    />
+
+                                    {/* Smooth Progress Track */}
+                                    <View style={{ height: 4.5, borderRadius: 4, backgroundColor: 'rgba(13, 27, 62, 0.08)', marginBottom: 12, overflow: 'hidden' }}>
+                                        <LinearGradient
+                                            colors={activeInfo.accent}
+                                            start={{ x: 0, y: 0 }}
+                                            end={{ x: 1, y: 0 }}
+                                            style={{ width: progressPct as any, height: '100%', borderRadius: 4 }}
+                                        />
+                                    </View>
+
+                                    {/* Header Row: 3D Sculpted Icon Medallion + Step Pill + Skip */}
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 9 }}>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                                            <LinearGradient
+                                                colors={activeInfo.accent}
+                                                start={{ x: 0, y: 0 }}
+                                                end={{ x: 1, y: 1 }}
+                                                style={{
+                                                    width: 44,
+                                                    height: 44,
+                                                    borderRadius: 15,
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    borderWidth: 1.5,
+                                                    borderColor: 'rgba(255, 255, 255, 0.8)',
+                                                    shadowColor: activeInfo.accentColor,
+                                                    shadowOffset: { width: 0, height: 6 },
+                                                    shadowOpacity: 0.38,
+                                                    shadowRadius: 10,
+                                                    elevation: 6,
+                                                }}
+                                            >
+                                                <Ionicons name={activeInfo.icon} size={20} color="#FFFFFF" />
+                                            </LinearGradient>
+
+                                            <View style={{ flex: 1 }}>
+                                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                                    <View
+                                                        style={{
+                                                            backgroundColor: activeInfo.accentColor + '18',
+                                                            borderWidth: 1,
+                                                            borderColor: activeInfo.accentColor + '38',
+                                                            paddingHorizontal: 7,
+                                                            paddingVertical: 2,
+                                                            borderRadius: 8,
+                                                        }}
+                                                    >
+                                                        <Text style={{ fontSize: 9, fontWeight: '900', color: activeInfo.accentColor, letterSpacing: 0.7 }}>
+                                                            {activeInfo.tag}
+                                                        </Text>
+                                                    </View>
+                                                    <Text style={{ fontSize: 10, fontWeight: '800', color: '#64748B' }}>
+                                                        Step {safeStep + 1} of {totalSteps}
+                                                    </Text>
+                                                </View>
+                                                <Text style={{ fontSize: 15.5, fontWeight: '900', color: '#0A1633', marginTop: 2 }} numberOfLines={1}>
+                                                    {activeInfo.title}
+                                                </Text>
+                                            </View>
+                                        </View>
+
+                                        <TouchableOpacity
+                                            onPress={closeTour}
+                                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                            style={{
+                                                backgroundColor: 'rgba(13, 27, 62, 0.06)',
+                                                borderWidth: 1,
+                                                borderColor: 'rgba(13, 27, 62, 0.1)',
+                                                paddingHorizontal: 10,
+                                                paddingVertical: 5,
+                                                borderRadius: 12,
+                                                marginLeft: 6,
+                                            }}
+                                        >
+                                            <Text style={{ fontSize: 11, fontWeight: '800', color: '#475569' }}>Skip</Text>
+                                        </TouchableOpacity>
+                                    </View>
+
+                                    {/* Crisp Readable Description */}
+                                    <Text style={{ fontSize: 12.5, color: '#334155', lineHeight: 19, fontWeight: '500', marginBottom: 14 }}>
+                                        {activeInfo.desc}
                                     </Text>
-                                </TouchableOpacity>
-                            </View>
+
+                                    {/* Clickable Step Dots + 3D Frosted Glass Navigation Buttons */}
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap', flex: 1 }}>
+                                            {DATA_TOUR_STEPS.map((stItem, idx) => {
+                                                const isDotActive = safeStep === idx;
+                                                return (
+                                                    <TouchableOpacity
+                                                        key={stItem.key}
+                                                        onPress={() => setTourStep(idx)}
+                                                        hitSlop={{ top: 6, bottom: 6, left: 3, right: 3 }}
+                                                        style={{
+                                                            width: isDotActive ? 18 : 6,
+                                                            height: 6,
+                                                            borderRadius: 3,
+                                                            backgroundColor: isDotActive ? activeInfo.accentColor : 'rgba(13, 27, 62, 0.16)',
+                                                        }}
+                                                    />
+                                                );
+                                            })}
+                                        </View>
+
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                                            {safeStep > 0 && (
+                                                <TouchableOpacity
+                                                    onPress={() => setTourStep((st) => Math.max(0, st - 1))}
+                                                    activeOpacity={0.82}
+                                                    style={{
+                                                        paddingHorizontal: 12,
+                                                        paddingVertical: 9,
+                                                        borderRadius: 13,
+                                                        backgroundColor: 'rgba(255, 255, 255, 0.9)',
+                                                        borderWidth: 1,
+                                                        borderBottomWidth: 3,
+                                                        borderColor: '#CBD5E1',
+                                                    }}
+                                                >
+                                                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#1E293B' }}>← Back</Text>
+                                                </TouchableOpacity>
+                                            )}
+
+                                            <TouchableOpacity
+                                                onPress={() => {
+                                                    if (safeStep < totalSteps - 1) setTourStep((st) => st + 1);
+                                                    else closeTour();
+                                                }}
+                                                activeOpacity={0.88}
+                                                style={{
+                                                    borderRadius: 13,
+                                                    overflow: 'hidden',
+                                                    borderBottomWidth: 3,
+                                                    borderBottomColor: '#B45309',
+                                                    shadowColor: '#F5A623',
+                                                    shadowOffset: { width: 0, height: 5 },
+                                                    shadowOpacity: 0.34,
+                                                    shadowRadius: 10,
+                                                    elevation: 6,
+                                                }}
+                                            >
+                                                <LinearGradient
+                                                    colors={['#FCD34D', '#F5A623', '#D97706']}
+                                                    start={{ x: 0, y: 0 }}
+                                                    end={{ x: 1, y: 0 }}
+                                                    style={{
+                                                        paddingHorizontal: 15,
+                                                        paddingVertical: 9,
+                                                        flexDirection: 'row',
+                                                        alignItems: 'center',
+                                                        gap: 5,
+                                                    }}
+                                                >
+                                                    <Text style={{ fontSize: 12, fontWeight: '900', color: '#0A1633' }}>
+                                                        {safeStep < totalSteps - 1 ? 'Next' : 'Start Buying'}
+                                                    </Text>
+                                                    <Ionicons
+                                                        name={safeStep < totalSteps - 1 ? 'arrow-forward' : 'checkmark-circle'}
+                                                        size={14}
+                                                        color="#0A1633"
+                                                    />
+                                                </LinearGradient>
+                                            </TouchableOpacity>
+                                        </View>
+                                    </View>
+                                </LinearGradient>
+
+                                {/* Animated Bouncing Downward Frosted-Glass Pointer Arrow (Points DEAD-CENTER at Pay Button Below!) */}
+                                {showDownArrow && (
+                                    <Animated.View
+                                        style={{
+                                            marginLeft: arrowLeft,
+                                            marginTop: -8,
+                                            zIndex: 4,
+                                            transform: [{ translateY: arrowBounce }],
+                                        }}
+                                    >
+                                        <View
+                                            style={{
+                                                width: 18,
+                                                height: 18,
+                                                backgroundColor: 'rgba(255, 251, 240, 0.96)',
+                                                borderBottomWidth: 2,
+                                                borderRightWidth: 2,
+                                                borderColor: activeInfo.accentColor + '85',
+                                                borderBottomRightRadius: 4,
+                                                transform: [{ rotate: '45deg' }],
+                                            }}
+                                        />
+                                    </Animated.View>
+                                )}
+                            </Animated.View>
                         </View>
-                    </LinearGradient>
-                </Animated.View>
-            )}
+                    </Modal>
+                );
+            })()}
 
             <TransactionConfirmationModal
                 visible={showConfirmation}
