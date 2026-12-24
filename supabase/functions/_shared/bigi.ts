@@ -208,53 +208,135 @@ export class BigiClient {
     }
 
     async getRechargePinPlans() {
-        const res = await fetch(`${this.baseUrl}/vtu/recharge-pin/plans/`, {
-            headers: {
-                'Authorization': `Token ${this.token}`,
-                'Accept': 'application/json'
-            }
-        });
-        const data = await res.json().catch(() => null);
-        if (data && data.success && Array.isArray(data.data)) {
-            return data.data;
+        let res = await this.fetchWithTimeout(`${this.baseUrl}/vtu/recharge-pin/plans/`, {
+            headers: this.getHeaders()
+        }, 18000);
+
+        if (res.status === 404 || res.status === 405) {
+            res = await this.fetchWithTimeout(`${this.baseUrl}/vtu/recharge-pin/plans`, {
+                headers: this.getHeaders()
+            }, 18000);
         }
-        throw new Error(data?.message || 'Failed to fetch recharge pin plans');
+
+        if (res.status === 401 && this.token) {
+            const rawToken = this.token.replace(/^(Token|Bearer)\s+/i, '').trim();
+            res = await this.fetchWithTimeout(`${this.baseUrl}/vtu/recharge-pin/plans/`, {
+                headers: {
+                    'Authorization': `Bearer ${rawToken}`,
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                }
+            }, 18000);
+        }
+
+        const data = await res.json().catch(() => null);
+        const rawList = Array.isArray(data?.data)
+            ? data.data
+            : Array.isArray(data?.plans)
+            ? data.plans
+            : Array.isArray(data?.results)
+            ? data.results
+            : Array.isArray(data)
+            ? data
+            : null;
+
+        if (rawList && rawList.length > 0) {
+            return rawList;
+        }
+        throw new Error(data?.message || data?.detail || data?.error || `Failed to fetch recharge pin plans (HTTP ${res.status})`);
     }
 
     async buyRechargePin(planId: string | number, quantity: number, businessName: string, requestId: string) {
-        const res = await fetch(`${this.baseUrl}/vtu/recharge-pin/purchase/`, {
+        const cleanPlan = typeof planId === 'number' ? planId : parseInt(String(planId), 10);
+        const payload = {
+            plan: Number.isInteger(cleanPlan) ? cleanPlan : planId,
+            quantity: Math.floor(Number(quantity)),
+            business_name: (businessName || 'ABU MAFHAL VTU').trim().slice(0, 40) || 'ABU MAFHAL VTU',
+            pin: this.pin
+        };
+
+        console.log(`[BigiClient] Dispatching Recharge PIN: Plan=${payload.plan}, Qty=${payload.quantity}, Biz=${payload.business_name}`);
+
+        let res = await this.fetchWithTimeout(`${this.baseUrl}/vtu/recharge-pin/purchase/`, {
             method: 'POST',
             headers: this.getHeaders(),
-            body: JSON.stringify({
-                plan: typeof planId === 'number' ? planId : parseInt(planId, 10),
-                quantity: quantity,
-                business_name: businessName || 'ABU MAFHAL VTU',
-                pin: this.pin
-            })
-        });
+            body: JSON.stringify(payload)
+        }, 25000);
+
+        if (res.status === 404 || res.status === 405) {
+            res = await this.fetchWithTimeout(`${this.baseUrl}/vtu/recharge-pin/purchase`, {
+                method: 'POST',
+                headers: this.getHeaders(),
+                body: JSON.stringify(payload)
+            }, 25000);
+        }
+
+        if (res.status === 401 && this.token) {
+            const rawToken = this.token.replace(/^(Token|Bearer)\s+/i, '').trim();
+            res = await this.fetchWithTimeout(`${this.baseUrl}/vtu/recharge-pin/purchase/`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${rawToken}`,
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify(payload)
+            }, 25000);
+        }
+
         const data = await res.json().catch(() => null);
-        const isExplicitFailure = 
+        console.log(`[BigiClient] Recharge PIN Response (HTTP ${res.status}):`, JSON.stringify(data)?.slice(0, 500));
+
+        const isExplicitFailure =
             !data ||
+            res.status >= 400 ||
             data.success === false ||
             data.status === 'failed' ||
             data.status === 'fail' ||
             data.data?.status === 'failed' ||
             data.data?.status === 'fail' ||
-            (typeof data.message === 'string' && data.message.toLowerCase().includes('fail'));
+            (typeof data.message === 'string' && data.message.toLowerCase().includes('fail')) ||
+            (typeof data.data?.status_message === 'string' && data.data.status_message.toLowerCase().includes('fail'));
 
         if (isExplicitFailure) {
-            throw new Error(data?.message || data?.detail || data?.error || 'Failed to purchase recharge pin via Bigi');
+            throw new Error(data?.message || data?.data?.status_message || data?.detail || data?.error || `Failed to purchase recharge pin (HTTP ${res.status})`);
         }
 
-        if (data && (data.success || res.status === 200 || res.status === 201)) {
-            return {
-                status: 'ORDER_COMPLETED',
-                orderid: data.data?.transaction_id || requestId,
-                data: data.data || data,
-                pins: data.data?.pins || (data.data?.pin ? [{ pin: data.data.pin, serial: data.data.serial || '1' }] : [])
-            };
-        } else {
-            throw new Error(data?.message || data?.detail || data?.error || 'Failed to purchase recharge pin via Bigi');
+        // Normalize ALL possible BigiSub PIN response structures cleanly
+        const pData = data.data || data;
+        const rawPins =
+            (Array.isArray(pData?.pins) && pData.pins) ||
+            (Array.isArray(pData?.cards) && pData.cards) ||
+            (Array.isArray(pData?.data) && pData.data) ||
+            (Array.isArray(pData?.pin_list) && pData.pin_list) ||
+            (Array.isArray(data?.pins) && data.pins) ||
+            (pData?.pin ? [{ pin: pData.pin, serial: pData.serial || pData.serial_number || '1', load_code: pData.load_code }] : []);
+
+        const defaultLoadCode = pData?.load_code || pData?.dial_code || pData?.recharge_code || '*311*PIN#';
+
+        const normalizedPins = (rawPins || [])
+            .map((item: any, idx: number) => {
+                if (typeof item === 'string') {
+                    return { pin: item.trim(), serial: String(idx + 1), load_code: defaultLoadCode };
+                }
+                const pinVal = String(item?.pin || item?.code || item?.token || item?.voucher_pin || item?.recharge_pin || '').trim();
+                const serialVal = String(item?.serial || item?.serial_number || item?.serial_no || item?.sn || (idx + 1)).trim();
+                const dialVal = String(item?.load_code || item?.dial_code || item?.recharge_code || defaultLoadCode).trim();
+                return { pin: pinVal, serial: serialVal, load_code: dialVal };
+            })
+            .filter((p: any) => p.pin.length >= 8);
+
+        // 🛡️ ZERO-USER-LOSS GUARD: Never mark successful if provider returned 0 valid PINs!
+        if (normalizedPins.length === 0) {
+            throw new Error('Provider did not return valid voucher PINs. Your wallet will be refunded automatically.');
         }
+
+        return {
+            status: 'ORDER_COMPLETED',
+            orderid: pData?.transaction_id || pData?.reference || data?.transaction_id || requestId,
+            data: pData,
+            load_code: defaultLoadCode,
+            pins: normalizedPins
+        };
     }
 }

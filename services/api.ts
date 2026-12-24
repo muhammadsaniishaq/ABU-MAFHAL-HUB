@@ -346,22 +346,25 @@ export const api = {
             }
         },
 
-        purchase: async (params: { planId: string | number; quantity: number; businessName?: string }) => {
+        purchase: async (params: { planId: string | number; quantity: number; businessName?: string; idempotencyKey?: string }) => {
             const parsedPlanId = Number(params.planId);
             const validPlanId = Number.isInteger(parsedPlanId) && parsedPlanId > 0 ? parsedPlanId : params.planId;
             const cleanQty = Math.floor(Number(params.quantity));
             if (!Number.isInteger(cleanQty) || cleanQty < 1 || cleanQty > 50) {
                 throw new Error('Quantity must be a whole number between 1 and 50.');
             }
+            const idemKey = params.idempotencyKey || `RCP${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 
-            // 1. Try bills-payment Edge Function first (authoritative & deployed)
+            // 1. Primary authoritative BigiSub gateway via bills-payment Edge Function (with idempotencyKey!)
+            let shouldTrySecondary = false;
             try {
                 const { data, error } = await supabase.functions.invoke('bills-payment', {
                     body: {
                         type: 'recharge_pin_purchase',
                         planId: validPlanId,
                         quantity: cleanQty,
-                        businessName: params.businessName
+                        businessName: params.businessName,
+                        idempotencyKey: idemKey
                     }
                 });
 
@@ -369,7 +372,7 @@ export const api = {
                     const resData = data.data || data;
                     const pinsList = resData.pins || (resData.pin ? [{ pin: resData.pin, serial: resData.serial || '1' }] : []);
                     return {
-                        transactionId: resData.orderid || resData.transaction_id || ('RCP' + Date.now().toString(36).toUpperCase()),
+                        transactionId: resData.orderid || resData.transaction_id || idemKey,
                         pins: pinsList,
                         loadCode: resData.load_code || '*311*PIN#',
                         network: resData.network,
@@ -380,20 +383,33 @@ export const api = {
                 if (data && data.error) {
                     throw new Error(data.error);
                 }
+                if (error) {
+                    const errStr = String(error.message || '');
+                    // ONLY try secondary recharge-pin function if bills-payment was completely unreachable (prevents double-buy!)
+                    if (errStr.includes('Failed to send') || errStr.includes('FunctionsFetchError') || errStr.includes('404')) {
+                        shouldTrySecondary = true;
+                    } else {
+                        throw new Error(errStr || 'Could not complete recharge PIN request. Check your PIN Vault before retrying.');
+                    }
+                }
             } catch (err: any) {
-                if (err.message && !err.message.includes('Edge Function') && !err.message.includes('Failed to send') && !err.message.includes('FunctionsFetchError')) {
+                const msg = String(err?.message || '');
+                if (msg.includes('Failed to send') || msg.includes('FunctionsFetchError')) {
+                    shouldTrySecondary = true;
+                } else {
                     throw err;
                 }
             }
 
-            // 2. Fallback to dedicated recharge-pin Edge Function ONLY if bills-payment was unreachable
-            try {
+            // 2. Secondary recharge-pin Edge Function ONLY if primary gateway was unreachable (passes SAME idempotencyKey!)
+            if (shouldTrySecondary) {
                 const { data, error } = await supabase.functions.invoke('recharge-pin', {
                     body: {
                         action: 'purchase',
                         planId: validPlanId,
                         quantity: cleanQty,
-                        businessName: params.businessName
+                        businessName: params.businessName,
+                        idempotencyKey: idemKey
                     }
                 });
 
@@ -403,13 +419,9 @@ export const api = {
                 if (data && data.error) {
                     throw new Error(data.error);
                 }
-            } catch (err: any) {
-                if (err.message && !err.message.includes('Edge Function') && !err.message.includes('Failed to send') && !err.message.includes('FunctionsFetchError')) {
-                    throw err;
-                }
             }
 
-            throw new Error('Recharge PIN service is temporarily busy. Please try again in a moment.');
+            throw new Error('Recharge PIN service is temporarily busy. Please check your PIN Vault or try again in a moment.');
         }
     },
 

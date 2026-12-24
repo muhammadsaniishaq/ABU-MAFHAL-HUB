@@ -28,40 +28,78 @@ Deno.serve(async (req) => {
         }
 
         const body = await req.json().catch(() => ({}));
-        const { action = 'get-plans', planId, quantity = 1, businessName } = body;
+        const { action = 'get-plans', planId, quantity = 1, businessName, idempotencyKey } = body;
 
-        // Fetch BIGI API Token and PIN from system_secrets
-        const { data: secrets } = await supabaseAdmin.from('system_secrets').select('key, value');
-        const secretMap = new Map(secrets?.map((s: any) => [s.key, s.value]) || []);
+        // Fetch BIGI API Token & PIN from BOTH app_settings and system_secrets (case-insensitive)
+        const [{ data: secrets }, { data: settings }] = await Promise.all([
+            supabaseAdmin.from('system_secrets').select('key, value'),
+            supabaseAdmin.from('app_settings').select('key, value')
+        ]);
 
-        const bigiToken = secretMap.get('BIGI_API_TOKEN') || Deno.env.get('BIGI_API_TOKEN') || '';
-        const bigiPin = secretMap.get('BIGI_API_PIN') || Deno.env.get('BIGI_API_PIN') || '0018';
+        const secretMap: Record<string, string> = {};
+        for (const row of [...(settings || []), ...(secrets || [])]) {
+            if (typeof row.value === 'string' && row.value.trim()) {
+                secretMap[String(row.key).toUpperCase()] = row.value.trim();
+            } else if (row.value && typeof row.value === 'object') {
+                for (const [k, v] of Object.entries(row.value)) {
+                    if (typeof v === 'string' && v.trim()) secretMap[String(k).toUpperCase()] = v.trim();
+                }
+            }
+        }
+
+        const bigiToken = secretMap['BIGI_API_TOKEN'] || secretMap['BIGI_TOKEN'] || secretMap['BIGISUB_TOKEN'] || Deno.env.get('BIGI_API_TOKEN') || Deno.env.get('BIGI_TOKEN') || '';
+        const bigiPin = secretMap['BIGI_API_PIN'] || secretMap['BIGI_PIN'] || secretMap['BIGISUB_PIN'] || Deno.env.get('BIGI_API_PIN') || Deno.env.get('BIGI_PIN') || '';
+        const adminPinMarkup = Math.max(0, parseFloat(secretMap['RECHARGE_PIN_MARKUP'] || '0') || 0);
+        const bigiAuthHeader = (bigiToken.startsWith('Token ') || bigiToken.startsWith('Bearer ')) ? bigiToken : `Token ${bigiToken}`;
+
+        const fetchLiveBigiPlans = async () => {
+            if (!bigiToken) throw new Error('Recharge PIN service is not configured.');
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 18000);
+            try {
+                let res = await fetch('https://api.bigisub.ng/api/v2/vtu/recharge-pin/plans/', {
+                    headers: { 'Authorization': bigiAuthHeader, 'Accept': 'application/json' },
+                    signal: ctrl.signal
+                });
+                if (res.status === 401) {
+                    const raw = bigiToken.replace(/^(Token|Bearer)\s+/i, '').trim();
+                    res = await fetch('https://api.bigisub.ng/api/v2/vtu/recharge-pin/plans/', {
+                        headers: { 'Authorization': `Bearer ${raw}`, 'Accept': 'application/json' },
+                        signal: ctrl.signal
+                    });
+                }
+                const json = await res.json().catch(() => null);
+                const rawList = Array.isArray(json?.data) ? json.data : Array.isArray(json?.plans) ? json.plans : Array.isArray(json) ? json : null;
+                if (!rawList || rawList.length === 0) {
+                    throw new Error(json?.message || 'Recharge PIN plans are temporarily unavailable.');
+                }
+                return rawList;
+            } finally {
+                clearTimeout(timer);
+            }
+        };
 
         // 1. ACTION: GET RECHARGE PIN PLANS
         if (action === 'get-plans') {
-            const res = await fetch('https://api.bigisub.ng/api/v2/vtu/recharge-pin/plans/', {
-                headers: {
-                    'Authorization': `Token ${bigiToken.trim()}`,
-                    'Accept': 'application/json'
-                }
+            const rawList = await fetchLiveBigiPlans();
+
+            const formattedPlans = rawList.map((p: any) => {
+                const sizeNum = parseFloat(String(p.size || '100')) || 100;
+                const corpPrice = parseFloat(String(p.corporate_price || '0')) || 0;
+                const regPrice = parseFloat(String(p.regular_price || p.amount || p.price || '0')) || 0;
+                const safeSellPrice = Math.round((Math.max(regPrice, corpPrice, sizeNum * 0.90) + adminPinMarkup) * 100) / 100;
+                return {
+                    id: p.id,
+                    network: p.network,
+                    networkName: (p.network_name || '').toLowerCase(),
+                    size: String(p.size || sizeNum),
+                    denomination: `₦${sizeNum.toLocaleString()}`,
+                    regularPrice: safeSellPrice,
+                    corporatePrice: safeSellPrice,
+                    price: safeSellPrice,
+                    info: p.info || ''
+                };
             });
-            const json = await res.json();
-
-            if (!json.success || !Array.isArray(json.data)) {
-                throw new Error(json.message || 'Failed to fetch recharge pin plans');
-            }
-
-            const formattedPlans = json.data.map((p: any) => ({
-                id: p.id,
-                network: p.network,
-                networkName: (p.network_name || '').toLowerCase(),
-                size: p.size,
-                denomination: `₦${p.size}`,
-                regularPrice: p.regular_price || p.corporate_price || parseFloat(p.size),
-                corporatePrice: p.corporate_price || p.regular_price || parseFloat(p.size),
-                price: p.regular_price || p.corporate_price || parseFloat(p.size),
-                info: p.info || ''
-            }));
 
             return new Response(JSON.stringify({
                 success: true,
@@ -96,23 +134,47 @@ Deno.serve(async (req) => {
             }
             const qty = rawQty;
 
-            // Fetch Plans to determine exact price and network details (NO arbitrary fallback!)
-            const plansRes = await fetch('https://api.bigisub.ng/api/v2/vtu/recharge-pin/plans/', {
-                headers: {
-                    'Authorization': `Token ${bigiToken.trim()}`,
-                    'Accept': 'application/json'
+            // 🛡️ Idempotency guard: return existing batch if same idempotencyKey already succeeded
+            const cleanIdem = typeof idempotencyKey === 'string' ? idempotencyKey.trim().slice(0, 64) : '';
+            if (cleanIdem) {
+                const { data: existingBatch } = await supabaseAdmin
+                    .from('recharge_pins')
+                    .select('*')
+                    .eq('user_id', user.id)
+                    .eq('transaction_id', cleanIdem)
+                    .maybeSingle();
+                if (existingBatch && Array.isArray(existingBatch.pins) && existingBatch.pins.length > 0) {
+                    const { data: curP } = await supabaseAdmin.from('profiles').select('balance').eq('id', user.id).single();
+                    return new Response(JSON.stringify({
+                        success: true,
+                        duplicatePrevented: true,
+                        data: {
+                            transactionId: existingBatch.transaction_id,
+                            network: existingBatch.network,
+                            denomination: existingBatch.denomination,
+                            quantity: existingBatch.quantity,
+                            totalCost: existingBatch.amount,
+                            businessName: existingBatch.business_name,
+                            pins: existingBatch.pins,
+                            loadCode: existingBatch.load_code || '*311*PIN#',
+                            newBalance: Number(curP?.balance || 0)
+                        }
+                    }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
                 }
-            });
-            const plansJson = await plansRes.json();
-            const targetPlan = Array.isArray(plansJson?.data)
-                ? plansJson.data.find((p: any) => String(p.id) === String(planId))
-                : null;
+            }
+
+            // Fetch Plans to determine exact price and network details with PROFIT SHIELD
+            const rawPlansList = await fetchLiveBigiPlans();
+            const targetPlan = rawPlansList.find((p: any) => String(p.id) === String(planId)) || null;
 
             if (!targetPlan) {
                 throw new Error('Selected recharge pin plan is invalid or currently unavailable.');
             }
 
-            const unitPrice = parseFloat(targetPlan.regular_price || targetPlan.corporate_price || targetPlan.size || '0');
+            const sizeNum = parseFloat(String(targetPlan.size || '100')) || 100;
+            const corpPrice = parseFloat(String(targetPlan.corporate_price || '0')) || 0;
+            const regPrice = parseFloat(String(targetPlan.regular_price || targetPlan.amount || targetPlan.price || '0')) || 0;
+            const unitPrice = Math.round((Math.max(regPrice, corpPrice, sizeNum * 0.90) + adminPinMarkup) * 100) / 100;
             if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
                 throw new Error('Invalid plan pricing received from provider.');
             }
@@ -159,33 +221,58 @@ Deno.serve(async (req) => {
             }
 
             const newBalance = candidateNewBal;
-            const requestRef = 'RCP' + Date.now().toString(36).toUpperCase();
+            const requestRef = cleanIdem || ('RCP' + Date.now().toString(36).toUpperCase());
             let refundIssued = false;
 
-            // Execute Live Purchase via Provider API
+            // Execute Live Purchase via BigiSub API (25s timeout + auth normalization)
             let purchaseJson: any = null;
             let purchaseRes: any = null;
             try {
-                purchaseRes = await fetch('https://api.bigisub.ng/api/v2/vtu/recharge-pin/purchase/', {
-                    method: 'POST',
-                    headers: {
-                        'Authorization': `Token ${bigiToken.trim()}`,
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                        plan: planId,
-                        quantity: qty,
-                        business_name: String(businessName || 'ABU MAFHAL VTU').trim().slice(0, 40) || 'ABU MAFHAL VTU',
-                        pin: bigiPin.trim()
-                    })
-                });
-                purchaseJson = await purchaseRes.json();
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), 25000);
+                try {
+                    purchaseRes = await fetch('https://api.bigisub.ng/api/v2/vtu/recharge-pin/purchase/', {
+                        method: 'POST',
+                        headers: {
+                            'Authorization': bigiAuthHeader,
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            plan: Number(planId),
+                            quantity: qty,
+                            business_name: String(businessName || 'ABU MAFHAL VTU').trim().slice(0, 40) || 'ABU MAFHAL VTU',
+                            pin: bigiPin.trim()
+                        }),
+                        signal: ctrl.signal
+                    });
+                    purchaseJson = await purchaseRes.json().catch(() => null);
+                } finally {
+                    clearTimeout(timer);
+                }
             } catch (fetchErr: any) {
                 console.error("[recharge-pin] Provider API dispatch error:", fetchErr);
                 purchaseJson = { success: false, message: 'Network error reaching service provider' };
             }
 
-            if (!purchaseRes || !purchaseRes.ok || purchaseJson.success === false) {
+            const pDataCheck = purchaseJson?.data || purchaseJson || {};
+            const rawPinsCheck =
+                (Array.isArray(pDataCheck?.pins) && pDataCheck.pins) ||
+                (Array.isArray(pDataCheck?.cards) && pDataCheck.cards) ||
+                (Array.isArray(pDataCheck?.data) && pDataCheck.data) ||
+                (pDataCheck?.pin ? [{ pin: pDataCheck.pin, serial: pDataCheck.serial || pDataCheck.serial_number || '1', load_code: pDataCheck.load_code }] : []);
+            const defaultDial = pDataCheck?.load_code || pDataCheck?.dial_code || '*311*PIN#';
+            const normalizedPins = (rawPinsCheck || [])
+                .map((item: any, idx: number) => typeof item === 'string'
+                    ? { pin: item.trim(), serial: String(idx + 1), load_code: defaultDial }
+                    : {
+                        pin: String(item?.pin || item?.code || item?.token || item?.voucher_pin || '').trim(),
+                        serial: String(item?.serial || item?.serial_number || item?.sn || (idx + 1)).trim(),
+                        load_code: String(item?.load_code || item?.dial_code || defaultDial).trim()
+                    })
+                .filter((p: any) => p.pin.length >= 8);
+
+            if (!purchaseRes || !purchaseRes.ok || !purchaseJson || purchaseJson.success === false || normalizedPins.length === 0) {
                 // 🛡️ Idempotent Verified Auto-Refund (ONLY because mathVerified deduction proved balance dropped!)
                 if (!refundIssued && totalCost > 0 && balanceBefore >= totalCost) {
                     refundIssued = true;
@@ -223,31 +310,33 @@ Deno.serve(async (req) => {
 
             // Log successful payment transaction
             const txId = requestRef;
+            const pinsList = normalizedPins;
+            const loadCodeOut = pinsList[0]?.load_code || defaultDial;
+
+            // Persist generated PINs first with retry so user NEVER loses paid PINs
+            for (let saveTry = 1; saveTry <= 2; saveTry++) {
+                const { error: saveErr } = await supabaseAdmin.from('recharge_pins').insert({
+                    user_id: user.id,
+                    transaction_id: txId,
+                    network: targetPlan.network_name?.toUpperCase() || 'MTN',
+                    denomination: `₦${sizeNum.toLocaleString()}`,
+                    amount: totalCost,
+                    quantity: qty,
+                    business_name: String(businessName || 'ABU MAFHAL VTU').trim().slice(0, 40) || 'ABU MAFHAL VTU',
+                    pins: pinsList,
+                    load_code: loadCodeOut
+                });
+                if (!saveErr) break;
+            }
+
             await supabaseAdmin.from('transactions').insert({
                 user_id: user.id,
                 type: 'payment',
                 amount: totalCost,
                 status: 'success',
                 reference: txId,
-                description: `Purchased ${targetPlan.network_name || 'MTN'} ₦${targetPlan.size || '100'} Recharge PIN x${qty}`
+                description: `Purchased ${targetPlan.network_name || 'MTN'} ₦${sizeNum.toLocaleString()} Recharge PIN x${qty}`
             });
-
-            const pData = purchaseJson.data || purchaseJson;
-            const pinsList = pData.pins || (pData.pin ? [{ pin: pData.pin, serial: pData.serial || '1' }] : []);
-
-            try {
-                await supabaseAdmin.from('recharge_pins').insert({
-                    user_id: user.id,
-                    transaction_id: txId,
-                    network: targetPlan.network_name?.toUpperCase() || 'MTN',
-                    denomination: `₦${targetPlan.size || '100'}`,
-                    amount: totalCost,
-                    quantity: qty,
-                    business_name: businessName || 'ABU MAFHAL VTU',
-                    pins: pinsList,
-                    load_code: pData.load_code || '*311*PIN#'
-                });
-            } catch (_) {}
 
             return new Response(JSON.stringify({
                 success: true,
@@ -255,12 +344,12 @@ Deno.serve(async (req) => {
                 data: {
                     transactionId: txId,
                     network: targetPlan.network_name?.toUpperCase() || 'MTN',
-                    denomination: `₦${targetPlan.size || '100'}`,
+                    denomination: `₦${sizeNum.toLocaleString()}`,
                     quantity: qty,
                     totalCost: totalCost,
-                    businessName: businessName || 'ABU MAFHAL VTU',
+                    businessName: String(businessName || 'ABU MAFHAL VTU').trim().slice(0, 40) || 'ABU MAFHAL VTU',
                     pins: pinsList,
-                    loadCode: pData.load_code || '*311*PIN#',
+                    loadCode: loadCodeOut,
                     newBalance: newBalance
                 }
             }), {

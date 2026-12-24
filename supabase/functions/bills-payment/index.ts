@@ -445,41 +445,78 @@ Deno.serve(async (req: Request) => {
                  throw new Error("Quantity must be a whole number between 1 and 50.");
              }
 
-             // Resolve authoritative unit price & network directly from live provider catalog (supports MTN, GLO, Airtel, 9Mobile)
-             const fallbackPinCatalog: Record<number, { network: string; denom: string; size: string; price: number }> = {
-                 1: { network: 'MTN', denom: '₦100', size: '100', price: 98.9 },
-                 2: { network: 'MTN', denom: '₦200', size: '200', price: 197.8 },
-                 3: { network: 'MTN', denom: '₦500', size: '500', price: 494.5 },
-                 4: { network: 'MTN', denom: '₦1,000', size: '1000', price: 989 }
-             };
+             // 🛡️ IDEMPOTENCY SHIELD: If client retries same idempotencyKey after network glitch, return saved PINs without double-charging!
+             const clientIdemKey = typeof data.idempotencyKey === 'string' ? data.idempotencyKey.trim().slice(0, 64) : '';
+             if (clientIdemKey) {
+                 const { data: existingBatch } = await rpcClient
+                     .from('recharge_pins')
+                     .select('*')
+                     .eq('user_id', userId)
+                     .eq('transaction_id', clientIdemKey)
+                     .maybeSingle();
 
-             let resolvedPinMeta: { network: string; denom: string; size: string; price: number } | null = null;
-             if (bigiToken && bigiPin) {
-                 try {
-                     const bigiClient = new BigiClient(bigiToken, bigiPin);
-                     const livePlans = await bigiClient.getRechargePinPlans();
-                     const matched = Array.isArray(livePlans)
-                         ? livePlans.find((p: any) => Number(p.id) === pId)
-                         : null;
-                     if (matched) {
-                         const liveUnit = parseFloat(matched.regular_price || matched.corporate_price || matched.size || '0');
-                         if (Number.isFinite(liveUnit) && liveUnit > 0) {
-                             const sizeStr = String(matched.size || '100');
-                             resolvedPinMeta = {
-                                 network: String(matched.network_name || 'MTN').toUpperCase(),
-                                 denom: `₦${Number(sizeStr).toLocaleString()}`,
-                                 size: sizeStr,
-                                 price: liveUnit
-                             };
-                         }
-                     }
-                 } catch (planFetchErr) {
-                     console.warn('[Bills] Live recharge PIN plan lookup fallback note:', planFetchErr);
+                 if (existingBatch && Array.isArray(existingBatch.pins) && existingBatch.pins.length > 0) {
+                     const { data: curProf } = await rpcClient.from('profiles').select('balance').eq('id', userId).single();
+                     return new Response(JSON.stringify({
+                         success: true,
+                         duplicatePrevented: true,
+                         data: {
+                             transaction_id: existingBatch.transaction_id,
+                             orderid: existingBatch.transaction_id,
+                             pins: existingBatch.pins,
+                             load_code: existingBatch.load_code || '*311*PIN#',
+                             network: existingBatch.network || 'MTN',
+                             denomination: existingBatch.denomination || '₦100',
+                             quantity: Number(existingBatch.quantity || existingBatch.pins.length),
+                             business_name: existingBatch.business_name || 'ABU MAFHAL VTU',
+                             newBalance: Number(curProf?.balance || 0)
+                         },
+                         newBalance: Number(curProf?.balance || 0),
+                         requestId: clientIdemKey
+                     }), {
+                         headers: { ...corsHeaders, "Content-Type": "application/json" },
+                         status: 200
+                     });
                  }
              }
 
-             if (!resolvedPinMeta && fallbackPinCatalog[pId]) {
-                 resolvedPinMeta = fallbackPinCatalog[pId];
+             if (!bigiToken || !bigiPin) {
+                 throw new Error("Recharge PIN service is currently undergoing maintenance. Please try again shortly.");
+             }
+
+             // Optional Admin profit margin per card (e.g. RECHARGE_PIN_MARKUP in app_settings, default ₦0.00 above provider regular_price)
+             const adminPinMarkup = Math.max(0, parseFloat(settingsMap['RECHARGE_PIN_MARKUP'] || '0') || 0);
+
+             // Resolve authoritative unit price & network directly from LIVE BigiSub catalog (supports MTN, GLO, Airtel, 9Mobile)
+             const bigiClientForPlans = new BigiClient(bigiToken, bigiPin);
+             let resolvedPinMeta: { network: string; denom: string; size: string; price: number; providerCost: number } | null = null;
+             try {
+                 const livePlans = await bigiClientForPlans.getRechargePinPlans();
+                 const matched = Array.isArray(livePlans)
+                     ? livePlans.find((p: any) => Number(p.id) === pId)
+                     : null;
+                 if (matched) {
+                     const sizeNum = parseFloat(String(matched.size || '100')) || 100;
+                     const corpPrice = parseFloat(String(matched.corporate_price || '0')) || 0;
+                     const regPrice = parseFloat(String(matched.regular_price || matched.amount || matched.price || '0')) || 0;
+                     const providerCost = Math.max(corpPrice, regPrice > 0 ? Math.min(corpPrice || regPrice, regPrice) : 0);
+                     // 🛡️ PROFIT SHIELD ("KARIYAR ASARA"): Never sell below provider cost OR below 90% sanity floor of face value!
+                     const baseSell = Math.max(regPrice, corpPrice, sizeNum * 0.90);
+                     const safeSellPrice = Math.round((baseSell + adminPinMarkup) * 100) / 100;
+                     if (Number.isFinite(safeSellPrice) && safeSellPrice > 0) {
+                         const sizeStr = String(matched.size || '100');
+                         resolvedPinMeta = {
+                             network: String(matched.network_name || 'MTN').toUpperCase(),
+                             denom: `₦${Number(sizeStr).toLocaleString()}`,
+                             size: sizeStr,
+                             price: safeSellPrice,
+                             providerCost: providerCost || safeSellPrice
+                         };
+                     }
+                 }
+             } catch (planFetchErr) {
+                 console.warn('[Bills] Live BigiSub recharge PIN plan lookup failed:', planFetchErr);
+                 throw new Error("Could not verify live recharge card pricing right now. Your wallet was NOT charged.");
              }
 
              if (!resolvedPinMeta || !Number.isFinite(resolvedPinMeta.price) || resolvedPinMeta.price <= 0) {
@@ -494,7 +531,8 @@ Deno.serve(async (req: Request) => {
                  businessName: String(data.businessName || 'ABU MAFHAL VTU').trim().slice(0, 40) || 'ABU MAFHAL VTU',
                  networkName: resolvedPinMeta.network,
                  denomination: resolvedPinMeta.denom,
-                 size: resolvedPinMeta.size
+                 size: resolvedPinMeta.size,
+                 idempotencyKey: clientIdemKey || undefined
              };
         } else if (type === 'electricity') {
              amountToCharge = Number(data.amount || 0);
@@ -895,15 +933,32 @@ Deno.serve(async (req: Request) => {
                     requestId
                 );
             } else if (type === 'recharge_pin_plans') {
-                if (bigiToken && bigiPin) {
-                    const bigiClient = new BigiClient(bigiToken, bigiPin);
-                    const plansData = await bigiClient.getRechargePinPlans();
-                    return new Response(JSON.stringify({ success: true, data: plansData }), {
+                if (bigiToken) {
+                    const bigiClient = new BigiClient(bigiToken, bigiPin || '');
+                    const rawPlans = await bigiClient.getRechargePinPlans();
+                    const adminPinMarkup = Math.max(0, parseFloat(settingsMap['RECHARGE_PIN_MARKUP'] || '0') || 0);
+                    const normalizedPlans = (rawPlans || []).map((p: any) => {
+                        const sizeNum = parseFloat(String(p.size || '100')) || 100;
+                        const corpPrice = parseFloat(String(p.corporate_price || '0')) || 0;
+                        const regPrice = parseFloat(String(p.regular_price || p.amount || p.price || '0')) || 0;
+                        const safeSellPrice = Math.round((Math.max(regPrice, corpPrice, sizeNum * 0.90) + adminPinMarkup) * 100) / 100;
+                        return {
+                            ...p,
+                            id: p.id,
+                            network: p.network,
+                            network_name: p.network_name || '',
+                            size: String(p.size || sizeNum),
+                            regular_price: safeSellPrice,
+                            corporate_price: safeSellPrice,
+                            price: safeSellPrice
+                        };
+                    });
+                    return new Response(JSON.stringify({ success: true, data: normalizedPlans }), {
                         headers: { ...corsHeaders, "Content-Type": "application/json" },
                         status: 200
                     });
                 } else {
-                    throw new Error("Bigi API credentials not configured");
+                    throw new Error("Recharge PIN catalog service is not configured yet.");
                 }
             } else {
                 throw new Error("Invalid service type reached execution");
@@ -935,10 +990,13 @@ Deno.serve(async (req: Request) => {
 
                 // Recharge PIN specific table updates
                 if (type === 'recharge_pin_purchase') {
-                    const txId = result.orderid || requestId;
-                    const pinsList = result.pins || [];
+                    const txId = String(providerParams.idempotencyKey || result.orderid || requestId);
+                    const pinsList = Array.isArray(result.pins) ? result.pins : [];
+                    if (pinsList.length === 0) {
+                        throw new Error("No valid voucher PINs returned by provider");
+                    }
                     const planId = providerParams.planId || 1;
-                    const qty = providerParams.quantity || 1;
+                    const qty = Number(providerParams.quantity || pinsList.length || 1);
                     const bName = providerParams.businessName || 'ABU MAFHAL VTU';
                     
                     const planInfo = {
@@ -947,6 +1005,32 @@ Deno.serve(async (req: Request) => {
                         size: String(providerParams.size || '100')
                     };
 
+                    // 🛡️ Persist generated PINs immediately with retry so user NEVER loses paid PINs!
+                    let pinSaved = false;
+                    for (let saveTry = 1; saveTry <= 2; saveTry++) {
+                        try {
+                            const { error: pinErr } = await rpcClient.from('recharge_pins').insert({
+                                user_id: userId,
+                                transaction_id: txId,
+                                network: planInfo.network,
+                                denomination: planInfo.denom,
+                                amount: amountToCharge,
+                                quantity: qty,
+                                business_name: bName,
+                                pins: pinsList,
+                                load_code: pinsList[0]?.load_code || result.load_code || '*311*PIN#',
+                                created_at: new Date().toISOString()
+                            });
+                            if (!pinErr) {
+                                pinSaved = true;
+                                break;
+                            }
+                            console.warn(`[Bills] recharge_pins insert attempt ${saveTry} warning:`, pinErr.message);
+                        } catch (pinEx) {
+                            console.warn(`[Bills] recharge_pins insert attempt ${saveTry} exception:`, pinEx);
+                        }
+                    }
+
                     try {
                         await rpcClient.from('transactions').insert({
                             user_id: userId,
@@ -954,27 +1038,10 @@ Deno.serve(async (req: Request) => {
                             amount: amountToCharge,
                             status: 'success',
                             reference: txId,
-                            description: `${planInfo.network} ${planInfo.denom} Recharge PIN x${qty} - ${bName}`
+                            description: `${planInfo.network} ${planInfo.denom} Recharge PIN x${qty} - ${bName}${pinSaved ? '' : ' (Vault Sync Pending)'}`
                         });
                     } catch (histErr) {
                         console.warn('[Bills] transactions insert note:', histErr);
-                    }
-
-                    try {
-                        await rpcClient.from('recharge_pins').insert({
-                            user_id: userId,
-                            transaction_id: txId,
-                            network: planInfo.network,
-                            denomination: planInfo.denom,
-                            amount: amountToCharge,
-                            quantity: Number(qty),
-                            business_name: bName,
-                            pins: pinsList,
-                            load_code: pinsList[0]?.load_code || '*311*PIN#',
-                            created_at: new Date().toISOString()
-                        });
-                    } catch (pinErr) {
-                        console.warn('[Bills] recharge_pins insert note:', pinErr);
                     }
 
                     // Dispatch Official Email with generated PINs

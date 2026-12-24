@@ -115,7 +115,42 @@ const DEFAULT_DENOMS = [
     { id: 4, network: 1, networkName: 'mtn', size: '1000', denomination: '₦1,000', price: 989 },
 ];
 
-const QUICK_QUANTITIES = [1, 2, 5, 10, 20];
+const QUICK_QUANTITIES = [1, 5, 10, 20, 40];
+
+// Format voucher PIN in crisp Nigerian print-shop hyphenated groups (e.g. 17-digit: 7551-1749-5761-94851)
+const formatVoucherPin = (raw: any): string => {
+    const clean = String(raw || '').replace(/[^0-9A-Za-z]/g, '');
+    if (!clean) return '----';
+    if (clean.length === 17) {
+        return `${clean.slice(0, 4)}-${clean.slice(4, 8)}-${clean.slice(8, 12)}-${clean.slice(12)}`;
+    }
+    const parts = clean.match(/.{1,4}/g) || [clean];
+    if (parts.length > 1 && parts[parts.length - 1].length === 1) {
+        const last = parts.pop()!;
+        parts[parts.length - 1] += last;
+    }
+    return parts.join('-');
+};
+
+// Format voucher timestamp cleanly: DD-MM-YY hh:mm am/pm (matches NetDivo A4 standard)
+const formatVoucherDate = (dateInput?: any): string => {
+    const d = dateInput ? new Date(dateInput) : new Date();
+    const safe = isNaN(d.getTime()) ? new Date() : d;
+    const dd = String(safe.getDate()).padStart(2, '0');
+    const mm = String(safe.getMonth() + 1).padStart(2, '0');
+    const yy = String(safe.getFullYear()).slice(-2);
+    let hrs = safe.getHours();
+    const ampm = hrs >= 12 ? 'pm' : 'am';
+    hrs = hrs % 12 || 12;
+    const hh = String(hrs).padStart(2, '0');
+    const mins = String(safe.getMinutes()).padStart(2, '0');
+    return `${dd}-${mm}-${yy} ${hh}:${mins} ${ampm}`;
+};
+
+const getShortBatchCode = (txRef?: string): string => {
+    const clean = String(txRef || 'RCP01').replace(/[^A-Za-z0-9]/g, '');
+    return clean.length > 6 ? clean.slice(-6) : clean;
+};
 
 const triggerHaptic = (style: 'light' | 'medium' | 'success' | 'warning' = 'light') => {
     if (Platform.OS === 'web') return;
@@ -150,6 +185,8 @@ export default function RechargePinScreen() {
     const [savedTransactionPin, setSavedTransactionPin] = useState<string | null>(null);
 
     const [purchasing, setPurchasing] = useState<boolean>(false);
+    const [printLayout, setPrintLayout] = useState<'4col' | '3col'>('4col');
+    const pendingIdemKeyRef = useRef<string>('');
 
     // Confirmation & 4-Digit PIN Modal State
     const [confirmModalVisible, setConfirmModalVisible] = useState<boolean>(false);
@@ -410,6 +447,7 @@ export default function RechargePinScreen() {
         }
 
         triggerHaptic('medium');
+        pendingIdemKeyRef.current = `RCP${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
         setEnteredPin('');
         setPinError('');
         setConfirmModalVisible(true);
@@ -477,11 +515,12 @@ export default function RechargePinScreen() {
                 return;
             }
 
-            // Execute authoritative server purchase
+            // Execute authoritative server purchase with unique idempotencyKey (prevents accidental double-buy!)
             const res = await api.rechargePin.purchase({
                 planId: selectedPlan.id,
                 quantity: qtyNumber,
                 businessName: nameOnCard.trim() || 'ABU MAFHAL VTU',
+                idempotencyKey: pendingIdemKeyRef.current || undefined,
             });
 
             if (typeof res?.newBalance === 'number' && Number.isFinite(res.newBalance)) {
@@ -706,40 +745,39 @@ export default function RechargePinScreen() {
                 tx.businessName ||
                 nameOnCard ||
                 'ABU MAFHAL VTU'
-            ).toUpperCase();
+            ).trim();
             const txRef = tx.transaction_id || tx.transactionId || 'RCP' + Date.now().toString(36).toUpperCase();
-            const dateStr = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+            const shortIdx = getShortBatchCode(txRef);
+            const dateStr = formatVoucherDate(tx.created_at);
 
             await characteristic.writeValue(initCmd);
             await characteristic.writeValue(centerCmd);
             await writeLine('================================');
             await characteristic.writeValue(boldOn);
             await characteristic.writeValue(dblHeight);
-            await writeLine(bName.length > 18 ? bName.slice(0, 16) + '..' : bName);
+            await writeLine(bName.length > 20 ? bName.slice(0, 18) + '..' : bName);
             await characteristic.writeValue(normalSize);
             await characteristic.writeValue(boldOff);
-            await writeLine(`${netName} ${denom} RECHARGE VOUCHER`);
+            await writeLine(`${netName} ${denom} RECHARGE CARDS`);
             await writeLine('================================');
             await characteristic.writeValue(leftCmd);
 
             for (let i = 0; i < pins.length; i++) {
                 const p = pins[i];
+                const formattedPin = formatVoucherPin(p.pin);
+                const dialCode = p.load_code || tx.load_code || tx.loadCode || '*311*PIN#';
+
                 await characteristic.writeValue(centerCmd);
-                await writeLine(`-- CARD ${i + 1} OF ${pins.length} --`);
+                await characteristic.writeValue(boldOn);
+                await writeLine(`${denom} | Index: ${shortIdx}-${i + 1}`);
+                await characteristic.writeValue(boldOff);
                 await characteristic.writeValue(leftCmd);
-
-                const rawPin = (p.pin || '').toString();
-                const groups = rawPin.match(/.{1,4}/g) || [rawPin];
-                const formattedPin = groups.join(' ');
-
-                await writeLine('REF:  ' + txRef);
                 await characteristic.writeValue(boldOn);
                 await writeLine('PIN:  ' + formattedPin);
                 await characteristic.writeValue(boldOff);
                 await writeLine('S/N:  ' + (p.serial || i + 1));
-                await writeLine('DATE: ' + dateStr);
-                await writeLine('DIAL: ' + (p.load_code || tx.load_code || tx.loadCode || '*311*PIN#'));
-                await writeLine('DENOM: ' + denom);
+                await writeLine('Date: ' + dateStr);
+                await writeLine(`Dial ${dialCode} Send | Care: 300`);
                 await writeLine('--------------------------------');
             }
 
@@ -769,7 +807,7 @@ export default function RechargePinScreen() {
         }
     };
 
-    // ─── SAVE AS PNG SHEET ──────────────────────────────────────────────
+    // ─── SAVE AS HD PNG CUT-SHEET (EXACT 4×10 NETDIVO / 3×8 LARGE STANDARD) ───────
     const handleSaveAsPNG = (customTxData?: any) => {
         const tx = customTxData || successModal.txData;
         if (!tx) return;
@@ -789,26 +827,20 @@ export default function RechargePinScreen() {
                 tx.businessName ||
                 nameOnCard ||
                 'ABU MAFHAL VTU'
-            ).toUpperCase();
+            ).trim();
             const denom = tx.denomination || '₦100';
-            const formattedDate = new Date().toLocaleDateString('en-GB', {
-                day: 'numeric',
-                month: 'short',
-                year: 'numeric',
-            });
-            const txRef = tx.transaction_id || tx.transactionId || 'RCP' + Date.now();
+            const dateStr = formatVoucherDate(tx.created_at);
+            const txRef = tx.transaction_id || tx.transactionId || 'RCP' + Date.now().toString(36).toUpperCase();
+            const shortIdx = getShortBatchCode(txRef);
 
-            const COLS = 3;
-            const CW = 320;
-            const CH = 180;
-            const GAP_X = 16;
-            const GAP_Y = 16;
-            const PAD_X = 36;
-            const HEADER_H = 80;
-            const FOOTER_H = 40;
+            const is4Col = printLayout === '4col';
+            const COLS = is4Col ? 4 : 3;
+            const CW = is4Col ? 310 : 390;
+            const CH = is4Col ? 152 : 178;
+            const PAD = 20;
             const rows = Math.ceil(pins.length / COLS);
-            const canvasW = COLS * CW + (COLS - 1) * GAP_X + PAD_X * 2;
-            const canvasH = HEADER_H + rows * (CH + GAP_Y) + FOOTER_H;
+            const canvasW = COLS * CW + PAD * 2;
+            const canvasH = rows * CH + PAD * 2;
 
             const drawAllCards = (logoImg: HTMLImageElement | null) => {
                 const canvas = document.createElement('canvas');
@@ -817,82 +849,43 @@ export default function RechargePinScreen() {
                 const ctx = canvas.getContext('2d');
                 if (!ctx) return;
 
-                ctx.fillStyle = '#f1f5f9';
+                // Pure white crisp printable sheet background
+                ctx.fillStyle = '#ffffff';
                 ctx.fillRect(0, 0, canvasW, canvasH);
-
-                ctx.fillStyle = '#0A1633';
-                ctx.fillRect(0, 0, canvasW, 60);
-
-                ctx.fillStyle = '#F5A623';
-                ctx.font = 'bold 20px Arial, sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText('ABU MAFHAL VTU — RECHARGE VOUCHERS', canvasW / 2, 36);
-                ctx.textAlign = 'left';
 
                 pins.forEach((p: any, idx: number) => {
                     const col = idx % COLS;
                     const row = Math.floor(idx / COLS);
-                    const X = PAD_X + col * (CW + GAP_X);
-                    const Y = HEADER_H + row * (CH + GAP_Y);
+                    const X = PAD + col * CW;
+                    const Y = PAD + row * CH;
+                    const formattedPin = formatVoucherPin(p.pin);
+                    const dialCode = p.load_code || tx.load_code || tx.loadCode || '*311*PIN#';
 
+                    // Crisp card white fill
                     ctx.fillStyle = '#ffffff';
-                    ctx.beginPath();
-                    ctx.roundRect(X, Y, CW, CH, 8);
-                    ctx.fill();
+                    ctx.fillRect(X, Y, CW, CH);
 
-                    ctx.strokeStyle = '#000000';
-                    ctx.lineWidth = 1.5;
-                    ctx.beginPath();
-                    ctx.roundRect(X, Y, CW, CH, 8);
-                    ctx.stroke();
+                    // Dashed scissor-cut border around every card
+                    ctx.save();
+                    ctx.setLineDash([5, 3]);
+                    ctx.strokeStyle = '#111827';
+                    ctx.lineWidth = 1.4;
+                    ctx.strokeRect(X + 0.7, Y + 0.7, CW - 1.4, CH - 1.4);
+                    ctx.restore();
 
-                    ctx.fillStyle = '#000000';
-                    ctx.font = 'bold 11px Arial, sans-serif';
-                    ctx.fillText(bName.length > 26 ? bName.slice(0, 24) + '..' : bName, X + 10, Y + 18);
-
-                    ctx.setLineDash([3, 3]);
-                    ctx.strokeStyle = '#cccccc';
-                    ctx.lineWidth = 1;
-                    ctx.beginPath();
-                    ctx.moveTo(X + 8, Y + 26);
-                    ctx.lineTo(X + CW - 8, Y + 26);
-                    ctx.stroke();
-                    ctx.setLineDash([]);
-
-                    const rawPin = (p.pin || '').toString();
-                    const groups = rawPin.match(/.{1,4}/g) || [rawPin];
-                    const formattedPin = groups.join(' ');
-
-                    ctx.fillStyle = '#333333';
-                    ctx.font = '10px Courier New, monospace';
-                    ctx.fillText(`REF: ${txRef}`, X + 10, Y + 42);
-
-                    ctx.fillStyle = '#000000';
-                    ctx.font = 'bold 15px Courier New, monospace';
-                    ctx.fillText(`PIN: ${formattedPin}`, X + 10, Y + 65);
-
-                    ctx.fillStyle = '#333333';
-                    ctx.font = '10px Courier New, monospace';
-                    ctx.fillText(`S/N: ${p.serial || idx + 1}`, X + 10, Y + 85);
-                    ctx.fillText(`Date: ${formattedDate}`, X + 10, Y + 102);
-
-                    const LBX = X + CW - 68;
-                    const LBY = Y + 34;
-                    const LBW = 58;
-                    const LBH = 58;
+                    // Top-Right Official Network Logo Badge
+                    const LBW = is4Col ? 44 : 52;
+                    const LBH = is4Col ? 36 : 42;
+                    const LBX = X + CW - LBW - 8;
+                    const LBY = Y + 8;
                     ctx.fillStyle = netBg;
                     ctx.beginPath();
-                    ctx.roundRect(LBX, LBY, LBW, LBH, 6);
+                    ctx.roundRect(LBX, LBY, LBW, LBH, 4);
                     ctx.fill();
-                    ctx.strokeStyle = '#cccccc';
-                    ctx.lineWidth = 1;
-                    ctx.beginPath();
-                    ctx.roundRect(LBX, LBY, LBW, LBH, 6);
-                    ctx.stroke();
 
                     if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
-                        const mxW = 50;
-                        const mxH = 50;
+                        const mxW = LBW - 6;
+                        const mxH = LBH - 6;
                         const ar = logoImg.naturalWidth / Math.max(logoImg.naturalHeight, 1);
                         let iw = mxW;
                         let ih = mxW / ar;
@@ -903,45 +896,74 @@ export default function RechargePinScreen() {
                         ctx.drawImage(logoImg, LBX + (LBW - iw) / 2, LBY + (LBH - ih) / 2, iw, ih);
                     } else {
                         ctx.fillStyle = netKey === 'mtn' ? '#000000' : '#ffffff';
-                        ctx.font = 'bold 13px Arial Black, Arial';
+                        ctx.font = 'bold 12px Arial Black, Arial';
                         ctx.textAlign = 'center';
                         ctx.fillText(netName, LBX + LBW / 2, LBY + LBH / 2 + 4);
-                        ctx.textAlign = 'left';
                     }
 
-                    ctx.setLineDash([3, 3]);
-                    ctx.strokeStyle = '#cccccc';
+                    // Centered Business Name & Denomination | Index (left of logo)
+                    const headerCenterX = X + (CW - LBW - 10) / 2;
+                    ctx.fillStyle = '#0f172a';
+                    ctx.font = is4Col ? 'bold 13px Arial, sans-serif' : 'bold 15px Arial, sans-serif';
+                    ctx.textAlign = 'center';
+                    const cleanBiz = bName.length > 22 ? bName.slice(0, 20) + '..' : bName;
+                    ctx.fillText(cleanBiz, headerCenterX, Y + (is4Col ? 22 : 25));
+
+                    ctx.font = is4Col ? 'bold 13px Arial, sans-serif' : 'bold 15px Arial, sans-serif';
+                    ctx.fillText(`${denom} | Index: ${shortIdx}-${idx + 1}`, headerCenterX, Y + (is4Col ? 40 : 46));
+
+                    // HERO BOLD HYPHENATED PIN LINE
+                    ctx.textAlign = 'left';
+                    ctx.fillStyle = '#000000';
+                    ctx.font = is4Col ? 'bold 13px Arial, sans-serif' : 'bold 15px Arial, sans-serif';
+                    ctx.fillText('PIN:', X + 9, Y + (is4Col ? 68 : 78));
+
+                    ctx.font = is4Col ? '900 17.5px "Segoe UI", Arial, sans-serif' : '900 21px "Segoe UI", Arial, sans-serif';
+                    ctx.fillText(formattedPin, X + (is4Col ? 44 : 52), Y + (is4Col ? 68 : 78));
+
+                    // Serial Number & Date
+                    ctx.fillStyle = '#111827';
+                    ctx.font = is4Col ? 'bold 12px Arial, sans-serif' : 'bold 13.5px Arial, sans-serif';
+                    ctx.fillText('S/N:', X + 9, Y + (is4Col ? 91 : 104));
+                    ctx.font = is4Col ? '12px Arial, sans-serif' : '13.5px Arial, sans-serif';
+                    ctx.fillStyle = '#334155';
+                    ctx.fillText(String(p.serial || idx + 1), X + (is4Col ? 44 : 52), Y + (is4Col ? 91 : 104));
+
+                    ctx.fillStyle = '#111827';
+                    ctx.font = is4Col ? 'bold 12px Arial, sans-serif' : 'bold 13.5px Arial, sans-serif';
+                    ctx.fillText('Date:', X + 9, Y + (is4Col ? 111 : 126));
+                    ctx.font = is4Col ? '12px Arial, sans-serif' : '13.5px Arial, sans-serif';
+                    ctx.fillStyle = '#334155';
+                    ctx.fillText(dateStr, X + (is4Col ? 48 : 56), Y + (is4Col ? 111 : 126));
+
+                    // Hairline Footer Divider
+                    ctx.strokeStyle = '#cbd5e1';
                     ctx.lineWidth = 1;
                     ctx.beginPath();
-                    ctx.moveTo(X + 8, Y + 120);
-                    ctx.lineTo(X + CW - 8, Y + 120);
+                    ctx.moveTo(X + 8, Y + CH - (is4Col ? 26 : 30));
+                    ctx.lineTo(X + CW - 8, Y + CH - (is4Col ? 26 : 30));
                     ctx.stroke();
-                    ctx.setLineDash([]);
 
+                    // Centered Micro-Footer Instruction
                     ctx.fillStyle = '#000000';
-                    ctx.font = 'bold 11px Courier New, monospace';
-                    ctx.fillText(p.load_code || tx.load_code || tx.loadCode || '*311*PIN#', X + 10, Y + 140);
-
-                    ctx.fillStyle = '#000000';
-                    ctx.font = 'bold 14px Arial, sans-serif';
-                    ctx.textAlign = 'right';
-                    ctx.fillText(denom, X + CW - 10, Y + 140);
+                    ctx.font = is4Col ? 'bold 10.5px Arial, sans-serif' : 'bold 12px Arial, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(`Dial ${dialCode} Send | Customer care: 300`, X + CW / 2, Y + CH - (is4Col ? 10 : 12));
                     ctx.textAlign = 'left';
                 });
-
-                ctx.fillStyle = '#64748b';
-                ctx.font = '11px Arial, sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText(`Generated by ABU MAFHAL VTU • Ref: ${txRef}`, canvasW / 2, canvasH - 16);
 
                 const dataUrl = canvas.toDataURL('image/png', 1.0);
                 const link = document.createElement('a');
                 link.href = dataUrl;
-                link.download = `RechargeCards_${txRef}.png`;
+                link.download = `RechargeCards_${printLayout}_${txRef}.png`;
                 document.body.appendChild(link);
                 link.click();
                 document.body.removeChild(link);
-                showAlert('Downloaded PNG ✅', `${pins.length} voucher card(s) saved as PNG image!`, 'success');
+                showAlert(
+                    'HD Cut-Sheet Saved ✅',
+                    `${pins.length} voucher card(s) downloaded in ${is4Col ? '4×10 A4 Pro (40/page)' : '3-Column Large'} PNG cut-sheet format!`,
+                    'success'
+                );
             };
 
             const b64Data = NETWORK_LOGOS_B64[netKey] || NETWORK_LOGOS_B64.mtn;
@@ -957,14 +979,14 @@ export default function RechargePinScreen() {
             const textToShare = pins
                 .map(
                     (p: any, idx: number) =>
-                        `Card #${idx + 1} (${tx.denomination || '₦100'})\nPIN: ${p.pin}\nSerial: ${p.serial || idx + 1}\nDial: ${p.load_code || tx.load_code || tx.loadCode || '*311*PIN#'}`
+                        `Card #${idx + 1} (${tx.denomination || '₦100'})\nPIN: ${formatVoucherPin(p.pin)}\nS/N: ${p.serial || idx + 1}\nDial: ${p.load_code || tx.load_code || tx.loadCode || '*311*PIN#'}`
                 )
                 .join('\n\n');
             Share.share({ message: textToShare }).catch(() => {});
         }
     };
 
-    // ─── SAVE AS A4 PDF SHEET ───────────────────────────────────────────
+    // ─── SAVE AS A4 PDF CUT-SHEET (EXACT 4×10 = 40 CARDS/PAGE NETDIVO STANDARD!) ───
     const handleSaveAsPDF = (customTxData?: any) => {
         const tx = customTxData || successModal.txData;
         if (!tx) return;
@@ -977,56 +999,40 @@ export default function RechargePinScreen() {
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
             const netKey = (tx.network || selectedNetwork || 'mtn').toLowerCase();
             const netBg = (NETWORK_THEMES[netKey] || NETWORK_THEMES.mtn).bg;
-            const netName = (tx.network || selectedNetwork || 'MTN').toUpperCase();
             const bName = (
                 tx.nameOnCard ||
                 tx.business_name ||
                 tx.businessName ||
                 nameOnCard ||
                 'ABU MAFHAL VTU'
-            ).toUpperCase();
-            const txRef = tx.transaction_id || tx.transactionId || 'RCP' + Date.now();
-            const formattedDate = new Date().toLocaleDateString('en-GB', {
-                day: 'numeric',
-                month: 'short',
-                year: 'numeric',
-            });
-            const formattedTime = new Date().toLocaleTimeString('en-US', {
-                hour: 'numeric',
-                minute: '2-digit',
-                hour12: true,
-            });
+            ).trim();
+            const denom = tx.denomination || '₦100';
+            const txRef = tx.transaction_id || tx.transactionId || 'RCP' + Date.now().toString(36).toUpperCase();
+            const shortIdx = getShortBatchCode(txRef);
+            const dateStr = formatVoucherDate(tx.created_at);
             const logoB64 = NETWORK_LOGOS_B64[netKey] || NETWORK_LOGOS_B64.mtn;
+            const is4Col = printLayout === '4col';
+            const cleanBiz = bName.length > 22 ? bName.slice(0, 20) + '..' : bName;
 
             const cardsHtml = pins
                 .map((p: any, idx: number) => {
-                    const rawPin = (p.pin || '').toString();
-                    const groups = rawPin.match(/.{1,4}/g) || [rawPin];
-                    const formattedPin = groups.join('&nbsp;&nbsp;');
+                    const formattedPin = formatVoucherPin(p.pin);
                     const dialCode = p.load_code || tx.load_code || tx.loadCode || '*311*PIN#';
                     return `
 <div class="card">
-  <div class="v-header">
-    <span class="v-name">${bName.length > 24 ? bName.slice(0, 22) + '..' : bName}</span>
-    <span>CARD ${idx + 1}/${pins.length}</span>
-  </div>
-  <div class="v-dashed"></div>
-  <div class="v-body">
-    <div class="v-meta-left">
-      <div><b>REF:</b> ${txRef}</div>
-      <div class="v-pin-txt"><b>PIN:</b> ${formattedPin}</div>
-      <div><b>S/N:</b> ${p.serial || idx + 1}</div>
-      <div><b>Date:</b> ${formattedDate}</div>
+  <div class="c-top">
+    <div class="c-head-text">
+      <div class="c-biz">${cleanBiz}</div>
+      <div class="c-idx">${denom} | Index: ${shortIdx}-${idx + 1}</div>
     </div>
-    <div class="v-logo-box" style="background:${netBg};">
+    <div class="c-logo" style="background:${netBg};">
       <img src="${logoB64}" />
     </div>
   </div>
-  <div class="v-dashed"></div>
-  <div class="v-footer">
-    <span>${dialCode}</span>
-    <span>${tx.denomination || '₦100'}</span>
-  </div>
+  <div class="c-pin-row"><span class="c-lbl">PIN:</span> <span class="c-pin">${formattedPin}</span></div>
+  <div class="c-meta"><span class="c-lbl">S/N:</span> ${p.serial || idx + 1}</div>
+  <div class="c-meta"><span class="c-lbl">Date:</span> ${dateStr}</div>
+  <div class="c-foot">Dial ${dialCode} Send | Customer care: 300</div>
 </div>`;
                 })
                 .join('');
@@ -1035,34 +1041,49 @@ export default function RechargePinScreen() {
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>RechargeCards_${txRef}</title>
+<title>RechargeCards_${printLayout}_${txRef}</title>
 <style>
-  @page { size: A4 portrait; margin: 8mm; }
+  @page { size: A4 portrait; margin: 4mm; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: monospace, Arial, sans-serif; background: #ffffff; padding: 4mm 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .page-header { text-align: center; margin-bottom: 4mm; border-bottom: 1.5px solid #000; padding-bottom: 2mm; width: 190mm; margin-left: auto; margin-right: auto; }
-  .page-title { font-size: 11pt; font-weight: bold; color: #000; }
-  .page-sub { font-size: 7.5pt; color: #444; margin-top: 1mm; }
-  .grid { display: grid; grid-template-columns: repeat(3, 60mm); gap: 3mm 4mm; justify-content: center; width: 190mm; margin: 0 auto; }
-  .card { width: 60mm; height: 36mm; background: #ffffff; border: 1.2px solid #000; border-radius: 2mm; padding: 1.5mm 2mm; display: flex; flex-direction: column; justify-content: space-between; page-break-inside: avoid; }
-  .v-header { display: flex; justify-content: space-between; align-items: center; font-size: 6.5pt; font-weight: bold; color: #000; }
-  .v-dashed { border-top: 1px dashed #999; margin: 1mm 0; }
-  .v-body { display: flex; justify-content: space-between; align-items: center; gap: 1mm; flex: 1; }
-  .v-meta-left { flex: 1; font-size: 5.5pt; line-height: 1.25; color: #000; }
-  .v-pin-txt { font-size: 9pt; font-weight: bold; color: #000; font-family: monospace; letter-spacing: 0.5px; margin: 0.5mm 0; }
-  .v-logo-box { width: 12mm; height: 12mm; border-radius: 1.5mm; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid #ccc; padding: 1px; }
-  .v-logo-box img { max-width: 11mm; max-height: 11mm; object-fit: contain; }
-  .v-footer { display: flex; justify-content: space-between; align-items: center; font-size: 6.5pt; font-weight: bold; color: #000; }
-  .watermark { text-align: center; color: #888; font-size: 7pt; margin-top: 4mm; }
+  body { font-family: Arial, Helvetica, sans-serif; background: #ffffff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .grid {
+    display: grid;
+    grid-template-columns: ${is4Col ? 'repeat(4, 50mm)' : 'repeat(3, 66.5mm)'};
+    justify-content: center;
+    width: ${is4Col ? '200mm' : '199.5mm'};
+    margin: 0 auto;
+    border-top: 1px dashed #111;
+    border-left: 1px dashed #111;
+  }
+  .card {
+    width: ${is4Col ? '50mm' : '66.5mm'};
+    height: ${is4Col ? '28.5mm' : '35.5mm'};
+    background: #ffffff;
+    border-right: 1px dashed #111;
+    border-bottom: 1px dashed #111;
+    padding: ${is4Col ? '1.3mm 1.5mm 1mm 1.5mm' : '1.8mm 2.2mm 1.4mm 2.2mm'};
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    overflow: hidden;
+  }
+  .c-top { display: flex; align-items: center; justify-content: space-between; gap: 1mm; }
+  .c-head-text { flex: 1; text-align: center; line-height: 1.15; }
+  .c-biz { font-size: ${is4Col ? '6.8pt' : '8.5pt'}; font-weight: 800; color: #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-idx { font-size: ${is4Col ? '6.6pt' : '8pt'}; font-weight: 800; color: #000; margin-top: 0.3mm; }
+  .c-logo { width: ${is4Col ? '8.5mm' : '10.5mm'}; height: ${is4Col ? '6.8mm' : '8.4mm'}; border-radius: 1mm; display: flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 0.5mm; }
+  .c-logo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .c-pin-row { font-size: ${is4Col ? '7.6pt' : '9.8pt'}; color: #000; white-space: nowrap; letter-spacing: -0.1px; margin-top: 0.4mm; }
+  .c-lbl { font-weight: 700; font-size: ${is4Col ? '6.3pt' : '7.8pt'}; color: #111; }
+  .c-pin { font-weight: 900; font-size: ${is4Col ? '8.2pt' : '10.6pt'}; color: #000; }
+  .c-meta { font-size: ${is4Col ? '5.9pt' : '7.4pt'}; color: #222; line-height: 1.18; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-foot { border-top: 0.6px solid #bbb; padding-top: 0.6mm; margin-top: 0.5mm; text-align: center; font-size: ${is4Col ? '5.1pt' : '6.5pt'}; font-weight: 700; color: #000; white-space: nowrap; }
 </style>
 </head>
 <body>
-<div class="page-header">
-  <div class="page-title">ABU MAFHAL VTU — RECHARGE VOUCHERS SHEET</div>
-  <div class="page-sub">${netName} ${tx.denomination || ''} &bull; ${pins.length} Card(s) &bull; ${formattedDate} ${formattedTime} &bull; Ref: ${txRef}</div>
-</div>
 <div class="grid">${cardsHtml}</div>
-<div class="watermark">Generated by ABU MAFHAL VTU</div>
 </body>
 </html>`;
 
@@ -1084,7 +1105,11 @@ export default function RechargePinScreen() {
                     URL.revokeObjectURL(blobUrl);
                 }, 3000);
             };
-            showAlert('PDF Ready ✅', 'Print dialog is opening. Choose "Save as PDF" or select your printer.', 'success');
+            showAlert(
+                'A4 Cut-Sheet Ready ✅',
+                `Print dialog is opening in ${is4Col ? '4×10 A4 Pro (40 cards/page)' : '3-Column Large (24 cards/page)'} layout. Choose "Save as PDF" or select your printer.`,
+                'success'
+            );
         } else {
             handleSaveAsPNG(customTxData);
         }
@@ -1276,7 +1301,7 @@ export default function RechargePinScreen() {
                                 </Animated.View>
                             )}
 
-                            {/* ── LIVE 3D INTERACTIVE VOUCHER CARD PREVIEW ── */}
+                            {/* ── LIVE 3D INTERACTIVE PRINT-SPEC VOUCHER PREVIEW (4×10 A4 STANDARD) ── */}
                             <Animated.View
                                 style={[
                                     s.previewWrap3D,
@@ -1292,55 +1317,70 @@ export default function RechargePinScreen() {
                                     end={{ x: 1, y: 1 }}
                                     style={s.previewCard}
                                 >
-                                    {/* Decorative Subtle Metallic Sheen Circles */}
                                     <View style={s.previewGlowOrb1} />
                                     <View style={s.previewGlowOrb2} />
 
-                                    {/* Top Row */}
+                                    {/* Studio Top Spec Ribbon */}
                                     <View style={s.previewTopRow}>
-                                        <View style={{ flex: 1 }}>
-                                            <Text style={s.previewKicker}>LIVE CARD PREVIEW</Text>
-                                            <Text style={s.previewBizName} numberOfLines={1}>
-                                                {previewBusinessName}
-                                            </Text>
-                                        </View>
-                                        <View style={[s.previewLogoFrame, { backgroundColor: netTheme.bg }]}>
-                                            <Image
-                                                source={NETWORK_LOGOS[selectedNetwork] || NETWORK_LOGOS.mtn}
-                                                style={{ width: 28, height: 28 }}
-                                                resizeMode="contain"
-                                            />
-                                        </View>
-                                    </View>
-
-                                    {/* Center PIN Strip */}
-                                    <View style={s.previewPinBar}>
-                                        <View>
-                                            <Text style={s.previewPinLabel}>SERIALIZED E-VOUCHER PIN</Text>
-                                            <Text style={s.previewPinMasked}>••••  ••••  ••••  ••••</Text>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                            <Ionicons name="grid-outline" size={12} color={T.goldBright} />
+                                            <Text style={s.previewKicker}>4×10 A4 CUT-SHEET PREVIEW (40/PAGE)</Text>
                                         </View>
                                         <View style={s.previewQtyPill}>
-                                            <Text style={s.previewQtyTxt}>×{qtyNumber} {qtyNumber === 1 ? 'CARD' : 'CARDS'}</Text>
+                                            <Text style={s.previewQtyTxt}>
+                                                ×{qtyNumber} {qtyNumber === 1 ? 'CARD' : 'CARDS'}
+                                            </Text>
                                         </View>
                                     </View>
 
-                                    {/* Footer Row */}
-                                    <View style={s.previewFooterRow}>
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                            <Ionicons name="call-outline" size={12} color={T.goldBright} />
-                                            <Text style={s.previewDialTxt}>Dial {netTheme.dial}</Text>
+                                    {/* Authentic Crisp Print-Shop Card Inside 3D Showcase */}
+                                    <View style={s.livePaperVoucher}>
+                                        <View style={s.lpvTopRow}>
+                                            <View style={{ flex: 1, alignItems: 'center', paddingRight: 6 }}>
+                                                <Text style={s.lpvBizTxt} numberOfLines={1}>
+                                                    {previewBusinessName}
+                                                </Text>
+                                                <Text style={s.lpvIdxTxt}>
+                                                    {selectedPlan?.denomination || `₦${faceValueNum}`} | Index: AMS01-1
+                                                </Text>
+                                            </View>
+                                            <View style={[s.lpvLogoBox, { backgroundColor: netTheme.bg }]}>
+                                                <Image
+                                                    source={NETWORK_LOGOS[selectedNetwork] || NETWORK_LOGOS.mtn}
+                                                    style={{ width: 28, height: 22 }}
+                                                    resizeMode="contain"
+                                                />
+                                            </View>
                                         </View>
 
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                                            {totalSavings > 0 && (
-                                                <View style={s.previewSaveBadge}>
-                                                    <Text style={s.previewSaveTxt}>Save ₦{totalSavings.toFixed(1)}</Text>
-                                                </View>
-                                            )}
-                                            <Text style={s.previewDenomTxt}>
-                                                {selectedPlan?.denomination || `₦${faceValueNum}`}
+                                        <View style={s.lpvPinRow}>
+                                            <Text style={s.lpvLbl}>PIN: </Text>
+                                            <Text style={s.lpvPinDigits}>7551-••••-••••-94851</Text>
+                                        </View>
+                                        <Text style={s.lpvMetaTxt}>
+                                            <Text style={s.lpvLbl}>S/N: </Text>0000002647534177
+                                        </Text>
+                                        <Text style={s.lpvMetaTxt}>
+                                            <Text style={s.lpvLbl}>Date: </Text>{formatVoucherDate()}
+                                        </Text>
+                                        <View style={s.lpvFooterLine}>
+                                            <Text style={s.lpvFooterTxt}>
+                                                Dial {netTheme.dial} Send | Customer care: 300
                                             </Text>
                                         </View>
+                                    </View>
+
+                                    {/* Bottom Showcase Meta */}
+                                    <View style={[s.previewFooterRow, { marginTop: 10 }]}>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                                            <Ionicons name="checkmark-circle" size={13} color="#34D399" />
+                                            <Text style={s.previewDialTxt}>Scissor-Cut Dashed Borders • HD Print</Text>
+                                        </View>
+                                        {totalSavings > 0 && (
+                                            <View style={s.previewSaveBadge}>
+                                                <Text style={s.previewSaveTxt}>Save ₦{totalSavings.toFixed(1)}</Text>
+                                            </View>
+                                        )}
                                     </View>
                                 </LinearGradient>
                             </Animated.View>
@@ -2001,6 +2041,30 @@ export default function RechargePinScreen() {
                             </TouchableOpacity>
                         </View>
 
+                        {/* Print Size Switcher: 4-Col A4 Pro (40/Page) vs 3-Col Large (24/Page) */}
+                        <View style={s.layoutSwitchRow}>
+                            <TouchableOpacity
+                                onPress={() => setPrintLayout('4col')}
+                                style={[s.layoutPillBtn, printLayout === '4col' && s.layoutPillBtnActive]}
+                                activeOpacity={0.85}
+                            >
+                                <Ionicons name="grid" size={12} color={printLayout === '4col' ? T.navy : T.textSub} />
+                                <Text style={[s.layoutPillTxt, printLayout === '4col' && s.layoutPillTxtActive]}>
+                                    4×10 A4 Pro (40/Page)
+                                </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                onPress={() => setPrintLayout('3col')}
+                                style={[s.layoutPillBtn, printLayout === '3col' && s.layoutPillBtnActive]}
+                                activeOpacity={0.85}
+                            >
+                                <Ionicons name="apps-outline" size={12} color={printLayout === '3col' ? T.navy : T.textSub} />
+                                <Text style={[s.layoutPillTxt, printLayout === '3col' && s.layoutPillTxtActive]}>
+                                    3-Col Large (24/Page)
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+
                         <View style={s.resultTopBtnRow}>
                             <TouchableOpacity onPress={() => handleCopyAllPins()} style={s.copyAllBtn} activeOpacity={0.85}>
                                 <Ionicons name="copy-outline" size={13} color="#FFFFFF" />
@@ -2009,12 +2073,12 @@ export default function RechargePinScreen() {
 
                             <TouchableOpacity onPress={() => handleSaveAsPNG()} style={s.downloadPngBtn} activeOpacity={0.85}>
                                 <Ionicons name="image-outline" size={13} color={T.navy} />
-                                <Text style={s.downloadPngBtnTxt}>PNG</Text>
+                                <Text style={s.downloadPngBtnTxt}>PNG Sheet</Text>
                             </TouchableOpacity>
 
                             <TouchableOpacity onPress={() => handleSaveAsPDF()} style={s.downloadPdfBtn} activeOpacity={0.85}>
                                 <Ionicons name="document-text-outline" size={13} color={T.navy} />
-                                <Text style={s.downloadPdfBtnTxt}>PDF</Text>
+                                <Text style={s.downloadPdfBtnTxt}>A4 PDF</Text>
                             </TouchableOpacity>
 
                             <TouchableOpacity
@@ -2032,68 +2096,61 @@ export default function RechargePinScreen() {
                                 const netKey = (successModal.txData?.network || selectedNetwork || 'mtn').toLowerCase();
                                 const netLogo = NETWORK_LOGOS[netKey] || NETWORK_LOGOS.mtn;
                                 const netBg = (NETWORK_THEMES[netKey] || NETWORK_THEMES.mtn).bg;
+                                const txRef = successModal.txData?.transaction_id || successModal.txData?.transactionId || 'RCP01';
+                                const shortIdx = getShortBatchCode(txRef);
+                                const bizLabel =
+                                    successModal.txData?.nameOnCard ||
+                                    successModal.txData?.business_name ||
+                                    successModal.txData?.businessName ||
+                                    'ABU MAFHAL VTU';
+                                const dialCode =
+                                    pinObj.load_code ||
+                                    successModal.txData?.load_code ||
+                                    successModal.txData?.loadCode ||
+                                    '*311*PIN#';
 
                                 return (
                                     <View key={idx} style={s.printedVoucherCard}>
-                                        <View style={s.vHeaderRow}>
-                                            <Text style={s.vNameTxt} numberOfLines={1}>
-                                                {successModal.txData?.nameOnCard ||
-                                                    successModal.txData?.business_name ||
-                                                    successModal.txData?.businessName ||
-                                                    'ABU MAFHAL VTU'}
-                                            </Text>
-                                            <TouchableOpacity
-                                                onPress={() => copyPinToClipboard(String(pinObj.pin || ''))}
-                                                style={s.vCopyIconBtn}
-                                            >
-                                                <Ionicons name="copy-outline" size={12} color="#334155" />
-                                            </TouchableOpacity>
-                                        </View>
-
-                                        <View style={s.vDashedLine} />
-
-                                        <View style={s.vBodyRow}>
-                                            <View style={{ flex: 1 }}>
-                                                <Text style={s.vMetaTxt}>
-                                                    <Text style={{ fontWeight: 'bold' }}>REF:</Text>{' '}
-                                                    {successModal.txData?.transaction_id ||
-                                                        successModal.txData?.transactionId ||
-                                                        'RCP'}
+                                        <View style={s.vTopNetRow}>
+                                            <View style={{ flex: 1, alignItems: 'center', paddingRight: 4 }}>
+                                                <Text style={s.vNameTxt} numberOfLines={1}>
+                                                    {bizLabel}
                                                 </Text>
-                                                <Text style={s.vPinTxt}>
-                                                    <Text style={{ fontWeight: 'normal', fontSize: 9, color: '#000' }}>PIN: </Text>
-                                                    {String(pinObj.pin || '')
-                                                        .replace(/(.{4})/g, '$1 ')
-                                                        .trim()}
-                                                </Text>
-                                                <Text style={s.vMetaTxt}>
-                                                    <Text style={{ fontWeight: 'bold' }}>S/N:</Text> {pinObj.serial || idx + 1}
-                                                </Text>
-                                                <Text style={s.vMetaTxt}>
-                                                    <Text style={{ fontWeight: 'bold' }}>Date:</Text>{' '}
-                                                    {new Date().toLocaleDateString('en-GB', {
-                                                        day: 'numeric',
-                                                        month: 'short',
-                                                        year: 'numeric',
-                                                    })}
+                                                <Text style={s.vIdxTxt} numberOfLines={1}>
+                                                    {successModal.txData?.denomination || '₦100'} | Index: {shortIdx}-{idx + 1}
                                                 </Text>
                                             </View>
 
-                                            <View style={[s.vLogoBox, { backgroundColor: netBg }]}>
-                                                <Image source={netLogo} style={s.vLogoImg} resizeMode="contain" />
+                                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                                                <View style={[s.vLogoBox, { backgroundColor: netBg }]}>
+                                                    <Image source={netLogo} style={s.vLogoImg} resizeMode="contain" />
+                                                </View>
+                                                <TouchableOpacity
+                                                    onPress={() => copyPinToClipboard(String(pinObj.pin || ''))}
+                                                    style={s.vCopyIconBtn}
+                                                >
+                                                    <Ionicons name="copy-outline" size={12} color="#334155" />
+                                                </TouchableOpacity>
                                             </View>
                                         </View>
 
-                                        <View style={s.vDashedLine} />
-
-                                        <View style={s.vFooterRow}>
-                                            <Text style={s.vDialTxt}>
-                                                {pinObj.load_code ||
-                                                    successModal.txData?.load_code ||
-                                                    successModal.txData?.loadCode ||
-                                                    '*311*PIN#'}
+                                        <View style={{ marginTop: 4 }}>
+                                            <Text style={s.vPinTxt} numberOfLines={1}>
+                                                <Text style={s.vLblTxt}>PIN: </Text>
+                                                {formatVoucherPin(pinObj.pin)}
                                             </Text>
-                                            <Text style={s.vDenomTxt}>{successModal.txData?.denomination || '₦100'}</Text>
+                                            <Text style={s.vMetaTxt} numberOfLines={1}>
+                                                <Text style={s.vLblTxt}>S/N: </Text>{pinObj.serial || idx + 1}
+                                            </Text>
+                                            <Text style={s.vMetaTxt} numberOfLines={1}>
+                                                <Text style={s.vLblTxt}>Date: </Text>{formatVoucherDate(successModal.txData?.created_at)}
+                                            </Text>
+                                        </View>
+
+                                        <View style={s.vFootHairline}>
+                                            <Text style={s.vDialTxt} numberOfLines={1}>
+                                                Dial {dialCode} Send | Customer care: 300
+                                            </Text>
                                         </View>
                                     </View>
                                 );
@@ -3199,90 +3256,174 @@ const s = StyleSheet.create({
         fontWeight: '800',
         fontSize: 11,
     },
+    livePaperVoucher: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 10,
+        borderWidth: 1.5,
+        borderColor: '#1E293B',
+        borderStyle: 'dashed',
+        padding: 10,
+        marginTop: 10,
+    },
+    lpvTopRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginBottom: 4,
+    },
+    lpvBizTxt: {
+        fontSize: 12,
+        fontWeight: '900',
+        color: '#0F172A',
+    },
+    lpvIdxTxt: {
+        fontSize: 11,
+        fontWeight: '800',
+        color: '#1E293B',
+        marginTop: 1,
+    },
+    lpvLogoBox: {
+        width: 38,
+        height: 28,
+        borderRadius: 5,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    lpvPinRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginVertical: 2,
+    },
+    lpvLbl: {
+        fontSize: 10.5,
+        fontWeight: '800',
+        color: '#0F172A',
+    },
+    lpvPinDigits: {
+        fontSize: 15,
+        fontWeight: '900',
+        color: '#000000',
+        letterSpacing: 0.4,
+    },
+    lpvMetaTxt: {
+        fontSize: 10,
+        color: '#334155',
+        lineHeight: 14,
+    },
+    lpvFooterLine: {
+        borderTopWidth: 1,
+        borderTopColor: '#CBD5E1',
+        marginTop: 6,
+        paddingTop: 4,
+        alignItems: 'center',
+    },
+    lpvFooterTxt: {
+        fontSize: 9.5,
+        fontWeight: '800',
+        color: '#0F172A',
+    },
+    layoutSwitchRow: {
+        flexDirection: 'row',
+        gap: 6,
+        backgroundColor: '#E2E8F0',
+        borderRadius: 10,
+        padding: 3,
+        marginBottom: 8,
+    },
+    layoutPillBtn: {
+        flex: 1,
+        height: 30,
+        borderRadius: 8,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 5,
+    },
+    layoutPillBtnActive: {
+        backgroundColor: T.white,
+    },
+    layoutPillTxt: {
+        fontSize: 10.5,
+        fontWeight: '700',
+        color: T.textSub,
+    },
+    layoutPillTxtActive: {
+        color: T.navy,
+        fontWeight: '900',
+    },
     voucherCardsGrid: {
         flexDirection: 'row',
         flexWrap: 'wrap',
         gap: 8,
     },
     printedVoucherCard: {
-        width: W > 480 ? 250 : W - 52,
+        width: W > 480 ? 256 : W - 52,
         backgroundColor: T.white,
-        borderRadius: 10,
-        padding: 10,
+        borderRadius: 6,
+        padding: 9,
         borderWidth: 1.5,
-        borderColor: '#000000',
+        borderColor: '#111827',
+        borderStyle: 'dashed',
     },
-    vHeaderRow: {
+    vTopNetRow: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
         alignItems: 'center',
+        justifyContent: 'space-between',
     },
     vNameTxt: {
-        fontSize: 10,
-        fontWeight: 'bold',
+        fontSize: 11,
+        fontWeight: '900',
         color: '#000000',
-        flex: 1,
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    },
+    vIdxTxt: {
+        fontSize: 10.5,
+        fontWeight: '800',
+        color: '#111827',
     },
     vCopyIconBtn: {
-        padding: 3,
+        padding: 4,
         borderRadius: 5,
         borderWidth: 1,
         borderColor: '#CBD5E1',
-        backgroundColor: T.white,
+        backgroundColor: '#F8FAFC',
     },
-    vDashedLine: {
-        height: 1,
-        borderWidth: 1,
-        borderColor: '#000000',
-        borderStyle: 'dashed',
-        marginVertical: 5,
-    },
-    vBodyRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
+    vLblTxt: {
+        fontSize: 9.5,
+        fontWeight: '800',
+        color: '#111827',
     },
     vMetaTxt: {
-        fontSize: 8.5,
-        color: '#000000',
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-        lineHeight: 13,
+        fontSize: 9.5,
+        color: '#334155',
+        lineHeight: 14,
     },
     vPinTxt: {
-        fontSize: 12,
-        fontWeight: 'bold',
+        fontSize: 13.5,
+        fontWeight: '900',
         color: '#000000',
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
         marginVertical: 2,
     },
     vLogoBox: {
-        width: 36,
-        height: 36,
-        borderRadius: 7,
+        width: 34,
+        height: 26,
+        borderRadius: 4,
         alignItems: 'center',
         justifyContent: 'center',
-        marginLeft: 6,
     },
     vLogoImg: {
-        width: 26,
-        height: 26,
+        width: 24,
+        height: 20,
     },
-    vFooterRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
+    vFootHairline: {
+        borderTopWidth: 1,
+        borderTopColor: '#CBD5E1',
+        marginTop: 5,
+        paddingTop: 4,
         alignItems: 'center',
     },
     vDialTxt: {
-        fontSize: 10,
-        fontWeight: 'bold',
+        fontSize: 9,
+        fontWeight: '800',
         color: '#000000',
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    },
-    vDenomTxt: {
-        fontSize: 11,
-        fontWeight: 'bold',
-        color: '#000000',
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
     },
 });
