@@ -85,6 +85,7 @@ function DashboardContent() {
   const [showTour, setShowTour] = useState(false);
   const [tourStep, setTourStep] = useState(0);
   const [spotRect, setSpotRect] = useState<SpotRect | null>(null);
+  const [tooltipHeight, setTooltipHeight] = useState<number>(232);
   const scrollViewRef = useRef<ScrollView | null>(null);
   const targetRefs = useRef<Partial<Record<TourKey, any>>>({});
   const sectionYRef = useRef<Record<string, number>>({
@@ -317,12 +318,15 @@ function DashboardContent() {
     const activeKey = activeStep?.key;
     const isIconSpot = Boolean(activeStep?.isCircular);
 
-    // 1. Scroll smoothly so the target lands cleanly inside the viewport with space for the glass card
+    // 1. Scroll smoothly so the target lands cleanly inside the viewport with maximum room for the glass card
     const isTopItem = activeKey === 'call' || activeKey === 'bell' || activeKey === 'wallet' || activeKey === 'funding' || activeKey === 'bottomBar';
     if (isTopItem) {
       scrollViewRef.current?.scrollTo({ y: 0, animated: true });
     } else if (activeKey && sectionYRef.current[activeKey] !== undefined) {
-      const targetScrollY = Math.max(0, sectionYRef.current[activeKey] - Math.round(winHeight * 0.16));
+      const topClearance = activeKey === 'actions'
+        ? Math.max(insets.top, 12) + 16
+        : Math.round(winHeight * 0.14);
+      const targetScrollY = Math.max(0, sectionYRef.current[activeKey] - topClearance);
       scrollViewRef.current?.scrollTo({ y: targetScrollY, animated: true });
     }
 
@@ -2126,17 +2130,17 @@ function DashboardContent() {
         </View>
       </Modal>
 
-      {/* ── PIXEL-EXACT GLIDING SPOTLIGHT CUTOUT + ANCHORED 3D FROSTED LIGHT-GLASS GUIDE ── */}
+      {/* ── PIXEL-EXACT GLIDING SPOTLIGHT CUTOUT + ANCHORED 3D FROSTED LIGHT-GLASS GUIDE (TOP-LEVEL MODAL SO NOTHING EVER COVERS NEXT!) ── */}
       {showTour && DASHBOARD_TOUR_STEPS[Math.min(tourStep, DASHBOARD_TOUR_STEPS.length - 1)] && (() => {
         const safeStep = Math.min(tourStep, DASHBOARD_TOUR_STEPS.length - 1);
         const totalSteps = DASHBOARD_TOUR_STEPS.length;
         const activeInfo = DASHBOARD_TOUR_STEPS[safeStep];
         const progressPct = `${Math.round(((safeStep + 1) / totalSteps) * 100)}%`;
 
-        // Compute exact anchored placement right beside the measured target rectangle!
-        const cardW = Math.min(width - 28, 420);
+        // Compute exact anchored placement with STRICT safe viewport clamping (100% visible text & Next button on EVERY phone!)
+        const cardW = Math.min(width - 24, 420);
         const cardLeft = Math.round((width - cardW) / 2);
-        const estCardH = 228;
+        const measuredCardH = Math.max(195, Math.min(tooltipHeight, winHeight - 80));
 
         const rect = spotRect || {
           x: Math.round(width / 2 - 90),
@@ -2145,31 +2149,42 @@ function DashboardContent() {
           height: 60,
         };
         const targetCenterX = rect.x + rect.width / 2;
-        const spaceBelow = winHeight - (rect.y + rect.height);
-        const spaceAbove = rect.y;
-        const placeAbove = activeInfo.key === 'bottomBar' || (spaceBelow < estCardH + 26 && spaceAbove > spaceBelow);
+        const minTop = Math.max(insets.top, 12) + 12;
+        const bottomSafe = isWebDesktop ? 22 : Math.max(insets.bottom, 12) + 16;
+        const maxTop = Math.max(minTop, winHeight - bottomSafe - measuredCardH);
 
-        const cardTop = placeAbove
-          ? Math.max(Math.max(insets.top, 12) + 8, rect.y - estCardH - 18)
-          : Math.min(winHeight - estCardH - Math.max(insets.bottom, 12) - 10, rect.y + rect.height + 16);
+        const belowCandidate = rect.y + rect.height + 14;
+        const aboveCandidate = rect.y - measuredCardH - 14;
+        const fitsBelow = belowCandidate <= maxTop;
+        const fitsAbove = aboveCandidate >= minTop;
+
+        const placeAbove = activeInfo.key === 'bottomBar' || (!fitsBelow && fitsAbove);
+        const rawTop = placeAbove ? aboveCandidate : belowCandidate;
+        const cardTop = Math.max(minTop, Math.min(maxTop, rawTop));
+
+        // Only show directional arrow if card doesn't overlap the target vertically
+        const showUpArrow = !placeAbove && cardTop >= rect.y + rect.height - 6;
+        const showDownArrow = placeAbove && cardTop + measuredCardH <= rect.y + 6;
 
         // Point the frosted glass arrow DEAD-CENTER horizontally at the exact highlighted element!
         const arrowLeft = Math.max(24, Math.min(cardW - 42, Math.round(targetCenterX - cardLeft - 9)));
         const spotRadius = activeInfo.isCircular ? 999 : 20;
 
         return (
-          <View
-            pointerEvents="box-none"
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              zIndex: 99,
-              elevation: 24,
-            }}
+          <Modal
+            visible={showTour}
+            transparent
+            animationType="none"
+            statusBarTranslucent
+            onRequestClose={closeTour}
           >
+            <View
+              pointerEvents="box-none"
+              style={{
+                flex: 1,
+                position: 'relative',
+              }}
+            >
             {/* 4-Pane Soft Airy Frosted Cutout Scrim (Keeps the Exact Target 100% Crystal Clear & Bright!) */}
             {spotRect && (
               <>
@@ -2296,6 +2311,12 @@ function DashboardContent() {
 
             {/* ANCHORED LUMINOUS 3D FROSTED LIGHT-GLASS CARD (RIGHT NEXT TO THE EXACT TARGET!) */}
             <Animated.View
+              onLayout={(e) => {
+                const h = Math.ceil(e.nativeEvent.layout.height);
+                if (h > 80 && Math.abs(h - tooltipHeight) > 4) {
+                  setTooltipHeight(h);
+                }
+              }}
               style={[
                 {
                   position: 'absolute',
@@ -2310,7 +2331,7 @@ function DashboardContent() {
               ]}
             >
               {/* Animated Bouncing Upward Frosted-Glass Pointer Arrow (Points DEAD-CENTER at Target Above!) */}
-              {!placeAbove && (
+              {showUpArrow && (
                 <Animated.View
                   style={{
                     marginLeft: arrowLeft,
@@ -2570,7 +2591,7 @@ function DashboardContent() {
               </LinearGradient>
 
               {/* Animated Bouncing Downward Frosted-Glass Pointer Arrow (Points DEAD-CENTER at Target Below!) */}
-              {placeAbove && (
+              {showDownArrow && (
                 <Animated.View
                   style={{
                     marginLeft: arrowLeft,
@@ -2594,7 +2615,8 @@ function DashboardContent() {
                 </Animated.View>
               )}
             </Animated.View>
-          </View>
+            </View>
+          </Modal>
         );
       })()}
 
