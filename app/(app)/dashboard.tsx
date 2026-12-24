@@ -78,64 +78,157 @@ function DashboardContent() {
   const [copiedAcct, setCopiedAcct] = useState(false);
   const cardShimmer = useRef(new Animated.Value(-1)).current;
 
-  // ── Interactive Dashboard Spotlight Zoom Guide ──
+  // ── Interactive 3D Frosted-Glass Dashboard Spotlight Guide (10 Complete Steps) ──
+  type TourKey = 'call' | 'bell' | 'wallet' | 'funding' | 'actions' | 'telecom' | 'rewards' | 'transactions' | 'bills' | 'bottomBar';
   const [showTour, setShowTour] = useState(false);
   const [tourStep, setTourStep] = useState(0);
   const scrollViewRef = useRef<ScrollView | null>(null);
-  const sectionYRef = useRef<{ wallet: number; actions: number; telecom: number; rewards: number; transactions: number }>({
+  const sectionYRef = useRef<Record<string, number>>({
+    call: 0,
+    bell: 0,
     wallet: 0,
+    funding: 0,
     actions: 260,
     telecom: 520,
     rewards: 740,
     transactions: 960,
+    bills: 1180,
+    bottomBar: 0,
   });
   const spotlightScale = useRef(new Animated.Value(1)).current;
-  const tooltipSlide = useRef(new Animated.Value(20)).current;
+  const tooltipSlide = useRef(new Animated.Value(24)).current;
+  const tooltipScale = useRef(new Animated.Value(0.92)).current;
+  const tooltipFade = useRef(new Animated.Value(0)).current;
   const staticOne = useRef(new Animated.Value(1)).current;
 
-  const DASHBOARD_TOUR_STEPS = [
-    {
-      key: 'wallet' as const,
-      badge: 'STEP 1 OF 5',
-      icon: 'wallet' as const,
-      title: '3D Wallet & 1-Tap Account Copy',
-      desc: 'Check your Naira, Virtual Card & Crypto balances here. Tap your Account Number to copy in 1 click, or tap Fund Wallet to top up instantly.',
-    },
-    {
-      key: 'actions' as const,
-      badge: 'STEP 2 OF 5',
-      icon: 'apps' as const,
-      title: 'Quick Services Hub',
-      desc: 'Buy Data, Airtime, Transfer, Pay Bills, NIN/BVN & more in 1 tap. Tap "Edit Actions" anytime to pin your favorite shortcuts.',
-    },
-    {
-      key: 'telecom' as const,
-      badge: 'STEP 3 OF 5',
-      icon: 'hardware-chip' as const,
-      title: 'Telecom & SIM Hub',
-      desc: 'Order Kirani SIM cards, fast 4G/5G Data bundles, and instant Airtime recharge directly from one dedicated hub.',
-    },
-    {
-      key: 'rewards' as const,
-      badge: 'STEP 4 OF 5',
-      icon: 'gift' as const,
-      title: 'Refer & Earn Cash Rewards',
-      desc: 'Share your unique referral link with friends and earn instant cash bonuses every time they transact!',
-    },
-    {
-      key: 'transactions' as const,
-      badge: 'STEP 5 OF 5',
-      icon: 'receipt' as const,
-      title: 'Live Recent Transactions',
-      desc: 'Monitor your latest deposits, purchases, and transfers in real time — tap "See All" for full receipts & history.',
-    },
-  ];
+  const DASHBOARD_TOUR_STEPS = useMemo(() => {
+    const allSteps: Array<{
+      key: TourKey;
+      icon: any;
+      accent: [string, string];
+      accentColor: string;
+      tag: string;
+      title: string;
+      desc: string;
+      pointer: 'up' | 'down' | 'none';
+      placeTop?: boolean;
+    }> = [
+      ...(!isWebDesktop
+        ? [
+            {
+              key: 'call' as TourKey,
+              icon: 'call',
+              accent: ['#22C55E', '#15803D'] as [string, string],
+              accentColor: '#16A34A',
+              tag: 'LIVE SUPPORT',
+              title: '24/7 Direct Voice Call',
+              desc: 'Tap this green Call button anytime to speak directly with our live support team for fast help on any order.',
+              pointer: 'up' as const,
+            },
+            {
+              key: 'bell' as TourKey,
+              icon: 'notifications',
+              accent: ['#6366F1', '#4338CA'] as [string, string],
+              accentColor: '#4F46E5',
+              tag: 'ALERTS HUB',
+              title: 'Live Notification Bell',
+              desc: 'Get real-time deposit alerts, login security notices, special promos, and instant order receipts here.',
+              pointer: 'up' as const,
+            },
+          ]
+        : []),
+      {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#F5A623', '#D4890E'],
+        accentColor: '#D97706',
+        tag: 'MULTI-WALLET',
+        title: '3D Wallet & Privacy Eye',
+        desc: 'Track your Naira balance, USD Virtual Card, and Crypto portfolio in one glance. Tap the eye icon to hide or show balances privately.',
+        pointer: 'up',
+      },
+      {
+        key: 'funding',
+        icon: 'copy',
+        accent: ['#0EA5E9', '#0369A1'],
+        accentColor: '#0284C7',
+        tag: 'INSTANT FUNDING',
+        title: '1-Tap Account Copy & Fund',
+        desc: 'Tap your virtual bank account to copy in 1 click for automatic wallet credit, tap Fund Wallet, or launch our automated WhatsApp Bot.',
+        pointer: 'up',
+      },
+      {
+        key: 'actions',
+        icon: 'apps',
+        accent: ['#8B5CF6', '#6D28D9'],
+        accentColor: '#7C3AED',
+        tag: 'SERVICES HUB',
+        title: 'Quick Services & Shortcuts',
+        desc: 'Buy Data, Airtime, Recharge PINs, Transfer, Pay Bills, NIN/BVN & more in 1 tap. Tap "Edit Actions" anytime to pin your favorites.',
+        pointer: 'up',
+      },
+      {
+        key: 'telecom',
+        icon: 'hardware-chip',
+        accent: ['#EF4444', '#B91C1C'],
+        accentColor: '#DC2626',
+        tag: 'TELECOM DECK',
+        title: 'Telecom & SIM Hub',
+        desc: 'Order Kirani SIM cards, high-speed 4G/5G Data bundles, and instant Airtime recharge from one dedicated hub.',
+        pointer: 'up',
+      },
+      {
+        key: 'rewards',
+        icon: 'gift',
+        accent: ['#F59E0B', '#B45309'],
+        accentColor: '#D97706',
+        tag: 'CASH BONUSES',
+        title: 'Refer Friends & Earn Cash',
+        desc: 'Share your referral link and earn instant cash bonuses automatically every time your invited friends transact.',
+        pointer: 'down',
+        placeTop: true,
+      },
+      {
+        key: 'transactions',
+        icon: 'receipt',
+        accent: ['#10B981', '#047857'],
+        accentColor: '#059669',
+        tag: 'LIVE LEDGER',
+        title: 'Recent Transactions',
+        desc: 'Monitor every deposit, purchase, and auto-refund live. Tap "See All" anytime to download or share official receipts.',
+        pointer: 'down',
+        placeTop: true,
+      },
+      {
+        key: 'bills',
+        icon: 'flash',
+        accent: ['#EA580C', '#C2410C'],
+        accentColor: '#EA580C',
+        tag: 'UTILITY BILLS',
+        title: 'Electricity & Cable TV',
+        desc: 'Pay PHCN prepaid/postpaid meters and renew DStv, GOtv, StarTimes & Spectranet subscriptions in seconds.',
+        pointer: 'down',
+        placeTop: true,
+      },
+      {
+        key: 'bottomBar',
+        icon: 'compass',
+        accent: ['#0D1B3E', '#2563EB'],
+        accentColor: '#1D4ED8',
+        tag: isWebDesktop ? 'NAVIGATION MENU' : 'BOTTOM BAR',
+        title: isWebDesktop ? 'Quick Navigation Sidebar' : 'Bottom Navigation Bar',
+        desc: 'Switch effortlessly between Home, Wallet funding, instant QR Pay scanner, full History, and your Profile & Security Hub.',
+        pointer: isWebDesktop ? 'none' : 'down',
+      },
+    ];
+    return allSteps;
+  }, [isWebDesktop]);
 
   useEffect(() => {
-    AsyncStorage.getItem('@dashboard_spotlight_tour_v1')
+    AsyncStorage.getItem('@dashboard_spotlight_tour_v2')
       .then((val) => {
         if (!val) {
-          setTimeout(() => setShowTour(true), 850);
+          setTimeout(() => setShowTour(true), 900);
         }
       })
       .catch(() => {});
@@ -146,45 +239,81 @@ function DashboardContent() {
       spotlightScale.setValue(1);
       return;
     }
-    const activeKey = DASHBOARD_TOUR_STEPS[tourStep]?.key;
-    if (activeKey === 'wallet') {
+    const safeIdx = Math.min(tourStep, Math.max(0, DASHBOARD_TOUR_STEPS.length - 1));
+    const activeKey = DASHBOARD_TOUR_STEPS[safeIdx]?.key;
+    if (activeKey === 'call' || activeKey === 'bell' || activeKey === 'wallet' || activeKey === 'funding') {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+    } else if (activeKey === 'bottomBar') {
       scrollViewRef.current?.scrollTo({ y: 0, animated: true });
     } else if (activeKey && sectionYRef.current[activeKey] !== undefined) {
-      scrollViewRef.current?.scrollTo({ y: Math.max(0, sectionYRef.current[activeKey] - 24), animated: true });
+      scrollViewRef.current?.scrollTo({ y: Math.max(0, sectionYRef.current[activeKey] - 40), animated: true });
     }
 
-    spotlightScale.setValue(0.96);
-    tooltipSlide.setValue(18);
+    const isIconSpot = activeKey === 'call' || activeKey === 'bell';
+    spotlightScale.setValue(0.95);
+    tooltipSlide.setValue(22);
+    tooltipScale.setValue(0.93);
+    tooltipFade.setValue(0);
+
     Animated.parallel([
-      Animated.spring(spotlightScale, { toValue: 1.02, friction: 6, tension: 70, useNativeDriver: Platform.OS !== 'web' }),
-      Animated.spring(tooltipSlide, { toValue: 0, friction: 7, tension: 75, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.spring(spotlightScale, {
+        toValue: isIconSpot ? 1.16 : 1.02,
+        friction: 6,
+        tension: 75,
+        useNativeDriver: Platform.OS !== 'web',
+      }),
+      Animated.spring(tooltipSlide, {
+        toValue: 0,
+        friction: 7,
+        tension: 78,
+        useNativeDriver: Platform.OS !== 'web',
+      }),
+      Animated.spring(tooltipScale, {
+        toValue: 1,
+        friction: 7,
+        tension: 78,
+        useNativeDriver: Platform.OS !== 'web',
+      }),
+      Animated.timing(tooltipFade, {
+        toValue: 1,
+        duration: 240,
+        useNativeDriver: Platform.OS !== 'web',
+      }),
     ]).start();
-  }, [showTour, tourStep, spotlightScale, tooltipSlide]);
+  }, [showTour, tourStep, DASHBOARD_TOUR_STEPS, spotlightScale, tooltipSlide, tooltipScale, tooltipFade]);
 
   const closeTour = () => {
     setShowTour(false);
     spotlightScale.setValue(1);
-    AsyncStorage.setItem('@dashboard_spotlight_tour_v1', '1').catch(() => {});
+    AsyncStorage.setItem('@dashboard_spotlight_tour_v2', '1').catch(() => {});
   };
 
-  const getSpotlightStyle = (key: 'wallet' | 'actions' | 'telecom' | 'rewards' | 'transactions') => {
+  const getSpotlightStyle = (key: TourKey, isCircular = false) => {
     if (!showTour) return { transform: [{ scale: staticOne }] } as any;
-    const isCurrent = DASHBOARD_TOUR_STEPS[tourStep]?.key === key;
+    const currentStepObj = DASHBOARD_TOUR_STEPS[Math.min(tourStep, DASHBOARD_TOUR_STEPS.length - 1)];
+    const activeKey = currentStepObj?.key;
+    const isCurrent = activeKey === key;
+
+    // Keep the outer ATM wallet container visible when highlighting 'funding' inside it
+    if (key === 'wallet' && activeKey === 'funding') {
+      return { opacity: 1, zIndex: 25, transform: [{ scale: staticOne }] } as any;
+    }
+
     if (isCurrent) {
       return {
         transform: [{ scale: spotlightScale }],
-        borderRadius: 24,
+        borderRadius: isCircular ? 999 : 22,
         borderWidth: 2.5,
-        borderColor: '#F5A623',
-        shadowColor: '#F5A623',
+        borderColor: currentStepObj?.accentColor || '#F5A623',
+        shadowColor: currentStepObj?.accentColor || '#F5A623',
         shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.35,
-        shadowRadius: 16,
-        elevation: 14,
-        zIndex: 30,
+        shadowOpacity: 0.42,
+        shadowRadius: 18,
+        elevation: 16,
+        zIndex: 40,
       } as any;
     }
-    return { opacity: 0.25, transform: [{ scale: staticOne }] } as any;
+    return { opacity: 0.34, transform: [{ scale: staticOne }] } as any;
   };
 
   const copyToClipboard = async (value: string) => {
@@ -915,35 +1044,39 @@ function DashboardContent() {
                   </LinearGradient>
                 </TouchableOpacity>
               )}
-              <TouchableOpacity onPress={() => router.push('/(app)/voice-call' as any)} style={[s.bellBtn, {
-                backgroundColor: '#FFFFFF',
-                borderWidth: 1,
-                borderColor: '#E2E8F0',
-                shadowColor: '#0D1B3E',
-                shadowOffset: { width: 0, height: 3 },
-                shadowOpacity: 0.12,
-                shadowRadius: 6,
-                elevation: 4,
-              }]} activeOpacity={0.8}>
-                <Ionicons name="call" size={18} color="#16A34A" />
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => router.push('/notifications')} style={[s.bellBtn, {
-                backgroundColor: '#FFFFFF',
-                borderWidth: 1,
-                borderColor: '#E2E8F0',
-                shadowColor: '#0D1B3E',
-                shadowOffset: { width: 0, height: 3 },
-                shadowOpacity: 0.12,
-                shadowRadius: 6,
-                elevation: 4,
-              }]} activeOpacity={0.8}>
-                <Ionicons name="notifications" size={19} color="#0D1B3E" />
-                {unreadCount > 0 && (
-                  <View style={s.bellBadge}>
-                    <Text style={s.bellBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
-                  </View>
-                )}
-              </TouchableOpacity>
+              <Animated.View style={getSpotlightStyle('call', true)}>
+                <TouchableOpacity onPress={() => router.push('/(app)/voice-call' as any)} style={[s.bellBtn, {
+                  backgroundColor: '#FFFFFF',
+                  borderWidth: 1,
+                  borderColor: '#E2E8F0',
+                  shadowColor: '#0D1B3E',
+                  shadowOffset: { width: 0, height: 3 },
+                  shadowOpacity: 0.12,
+                  shadowRadius: 6,
+                  elevation: 4,
+                }]} activeOpacity={0.8}>
+                  <Ionicons name="call" size={18} color="#16A34A" />
+                </TouchableOpacity>
+              </Animated.View>
+              <Animated.View style={getSpotlightStyle('bell', true)}>
+                <TouchableOpacity onPress={() => router.push('/notifications')} style={[s.bellBtn, {
+                  backgroundColor: '#FFFFFF',
+                  borderWidth: 1,
+                  borderColor: '#E2E8F0',
+                  shadowColor: '#0D1B3E',
+                  shadowOffset: { width: 0, height: 3 },
+                  shadowOpacity: 0.12,
+                  shadowRadius: 6,
+                  elevation: 4,
+                }]} activeOpacity={0.8}>
+                  <Ionicons name="notifications" size={19} color="#0D1B3E" />
+                  {unreadCount > 0 && (
+                    <View style={s.bellBadge}>
+                      <Text style={s.bellBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              </Animated.View>
             </View>
           </View>
         )}
@@ -1070,36 +1203,43 @@ function DashboardContent() {
 
               {/* Account Number + Card & Crypto Balances */}
               {primaryAccount?.account_number ? (
-                <TouchableOpacity
-                  onPress={async () => {
-                    const ok = await copyToClipboard(primaryAccount.account_number);
-                    if (ok) {
-                      setCopiedAcct(true);
-                      setTimeout(() => setCopiedAcct(false), 2000);
-                    }
-                  }}
-                  activeOpacity={0.75}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 5,
-                    marginTop: 6,
-                    backgroundColor: copiedAcct ? 'rgba(34, 197, 94, 0.22)' : 'rgba(255,255,255,0.12)',
-                    borderWidth: 1,
-                    borderColor: copiedAcct ? 'rgba(74, 222, 128, 0.5)' : 'rgba(255,255,255,0.16)',
-                    paddingHorizontal: 9,
-                    paddingVertical: 4.5,
-                    borderRadius: 9,
-                    alignSelf: 'flex-start',
-                  }}
-                >
-                  <Ionicons name={copiedAcct ? 'checkmark-circle' : 'business-outline'} size={12} color={copiedAcct ? '#4ADE80' : '#F5A623'} />
-                  <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '700' }}>
-                    {copiedAcct ? `Copied ${primaryAccount.account_number}!` : `${primaryAccount.account_number} • ${primaryAccount.bank_name}`}
-                  </Text>
-                  <Ionicons name={copiedAcct ? 'checkmark' : 'copy-outline'} size={12} color={copiedAcct ? '#4ADE80' : '#FDE68A'} />
-                </TouchableOpacity>
+                <Animated.View style={showTour && DASHBOARD_TOUR_STEPS[tourStep]?.key === 'funding' ? {
+                  transform: [{ scale: spotlightScale }],
+                  borderRadius: 12,
+                  borderWidth: 2,
+                  borderColor: '#38BDF8',
+                  alignSelf: 'flex-start',
+                  marginTop: 6,
+                } : { alignSelf: 'flex-start', marginTop: 6 }}>
+                  <TouchableOpacity
+                    onPress={async () => {
+                      const ok = await copyToClipboard(primaryAccount.account_number);
+                      if (ok) {
+                        setCopiedAcct(true);
+                        setTimeout(() => setCopiedAcct(false), 2000);
+                      }
+                    }}
+                    activeOpacity={0.75}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 5,
+                      backgroundColor: copiedAcct ? 'rgba(34, 197, 94, 0.22)' : 'rgba(255,255,255,0.12)',
+                      borderWidth: 1,
+                      borderColor: copiedAcct ? 'rgba(74, 222, 128, 0.5)' : 'rgba(255,255,255,0.16)',
+                      paddingHorizontal: 9,
+                      paddingVertical: 4.5,
+                      borderRadius: 9,
+                    }}
+                  >
+                    <Ionicons name={copiedAcct ? 'checkmark-circle' : 'business-outline'} size={12} color={copiedAcct ? '#4ADE80' : '#F5A623'} />
+                    <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '700' }}>
+                      {copiedAcct ? `Copied ${primaryAccount.account_number}!` : `${primaryAccount.account_number} • ${primaryAccount.bank_name}`}
+                    </Text>
+                    <Ionicons name={copiedAcct ? 'checkmark' : 'copy-outline'} size={12} color={copiedAcct ? '#4ADE80' : '#FDE68A'} />
+                  </TouchableOpacity>
+                </Animated.View>
               ) : null}
 
               <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
@@ -1144,7 +1284,14 @@ function DashboardContent() {
             </View>
 
             {/* Right: Action buttons */}
-            <View style={s.cardRight}>
+            <Animated.View style={[s.cardRight, showTour && DASHBOARD_TOUR_STEPS[tourStep]?.key === 'funding' ? {
+              transform: [{ scale: spotlightScale }],
+              borderRadius: 16,
+              borderWidth: 2,
+              borderColor: '#38BDF8',
+              padding: 4,
+              backgroundColor: 'rgba(14, 165, 233, 0.14)',
+            } : undefined]}>
               <TouchableOpacity
                 onPress={(e) => handleActionPress({ route: '/(app)/wallet', label: 'Top Up' }, e)}
                 style={s.fundBtn} activeOpacity={0.85}
@@ -1169,7 +1316,7 @@ function DashboardContent() {
                 <Ionicons name="logo-whatsapp" size={13} color="#25D366" style={{ marginRight: 4 }} />
                 <Text style={[s.historyBtnTxt, { color: '#4ade80', fontWeight: '800' }]}>WA Bot</Text>
               </TouchableOpacity>
-            </View>
+            </Animated.View>
           </View>
         </LinearGradient>
         </Animated.View>
@@ -1378,7 +1525,10 @@ function DashboardContent() {
           ) : null;
 
           const payBillsEl = !safeHiddenFeatures.includes('feature_bills') ? (
-            <View style={[s.section, isDesktop && { marginHorizontal: 0 }]}>
+            <Animated.View
+              onLayout={(e) => { sectionYRef.current.bills = e.nativeEvent.layout.y; }}
+              style={[s.section, isDesktop && { marginHorizontal: 0 }, getSpotlightStyle('bills')]}
+            >
               <View style={s.sectionHeader}>
                 <Text style={s.sectionTitle}>Pay Bills</Text>
                 <TouchableOpacity onPress={() => router.push('/bills')} activeOpacity={0.7}>
@@ -1403,7 +1553,7 @@ function DashboardContent() {
                   </TouchableOpacity>
                 ))}
               </ScrollView>
-            </View>
+            </Animated.View>
           ) : null;
 
           const referEarnEl = !safeHiddenFeatures.includes('feature_rewards') ? (
@@ -1799,96 +1949,333 @@ function DashboardContent() {
         </View>
       </Modal>
 
-      {/* ── INTERACTIVE DASHBOARD SPOTLIGHT ZOOM GUIDE TOOLTIP ── */}
-      {showTour && DASHBOARD_TOUR_STEPS[tourStep] && (() => {
-        const activeInfo = DASHBOARD_TOUR_STEPS[tourStep];
-        const showAtTop = activeInfo.key === 'rewards' || activeInfo.key === 'transactions';
+      {/* ── LUMINOUS 3D FROSTED-GLASS INTERACTIVE DASHBOARD GUIDE ── */}
+      {showTour && DASHBOARD_TOUR_STEPS[Math.min(tourStep, DASHBOARD_TOUR_STEPS.length - 1)] && (() => {
+        const safeStep = Math.min(tourStep, DASHBOARD_TOUR_STEPS.length - 1);
+        const totalSteps = DASHBOARD_TOUR_STEPS.length;
+        const activeInfo = DASHBOARD_TOUR_STEPS[safeStep];
+        const showAtTop = Boolean(activeInfo.placeTop);
+        const isBottomBarStep = activeInfo.key === 'bottomBar' && !isWebDesktop;
+        const progressPct = `${Math.round(((safeStep + 1) / totalSteps) * 100)}%`;
+
         return (
-          <Animated.View
-            style={{
-              position: 'absolute',
-              left: 16,
-              right: 16,
-              maxWidth: 460,
-              alignSelf: 'center',
-              ...(showAtTop
-                ? { top: Math.max(insets.top, 16) + 14 }
-                : { bottom: isWebDesktop ? 28 : Math.max(insets.bottom, 16) + 88 }),
-              zIndex: 99,
-              elevation: 20,
-              transform: [{ translateY: tooltipSlide }],
-            }}
-          >
-            <LinearGradient
-              colors={['#060D21', '#0D1B3E']}
-              style={{
-                borderRadius: 22,
-                padding: 16,
-                borderWidth: 1.5,
-                borderColor: '#F5A623',
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: 10 },
-                shadowOpacity: 0.38,
-                shadowRadius: 18,
-              }}
+          <>
+            {/* Luminous Glowing Halo Ring Directly Around Bottom Navigation Bar on Final Step */}
+            {isBottomBarStep && (
+              <Animated.View
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  left: 12,
+                  right: 12,
+                  bottom: Math.max(insets.bottom, 10) + 4,
+                  height: 68,
+                  borderRadius: 24,
+                  borderWidth: 2.5,
+                  borderColor: '#F5A623',
+                  backgroundColor: 'rgba(245, 166, 35, 0.14)',
+                  shadowColor: '#F5A623',
+                  shadowOffset: { width: 0, height: 0 },
+                  shadowOpacity: 0.55,
+                  shadowRadius: 18,
+                  elevation: 18,
+                  zIndex: 95,
+                  transform: [{ scale: spotlightScale }],
+                }}
+              />
+            )}
+
+            <Animated.View
+              style={[
+                {
+                  position: 'absolute',
+                  left: 14,
+                  right: 14,
+                  maxWidth: 440,
+                  alignSelf: 'center',
+                  ...(showAtTop
+                    ? { top: Math.max(insets.top, 14) + 12 }
+                    : isBottomBarStep
+                    ? { bottom: Math.max(insets.bottom, 14) + 92 }
+                    : { bottom: isWebDesktop ? 28 : Math.max(insets.bottom, 14) + 86 }),
+                  zIndex: 100,
+                  elevation: 24,
+                  opacity: tooltipFade,
+                  transform: [{ translateY: tooltipSlide }, { scale: tooltipScale }],
+                },
+              ]}
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(245, 166, 35, 0.2)', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 10 }}>
-                  <Ionicons name={activeInfo.icon} size={13} color="#F5A623" />
-                  <Text style={{ fontSize: 10, fontWeight: '900', color: '#FDE68A', letterSpacing: 0.8 }}>
-                    {activeInfo.badge}
-                  </Text>
-                </View>
-                <TouchableOpacity onPress={closeTour} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#94A3B8' }}>Skip</Text>
-                </TouchableOpacity>
-              </View>
-
-              <Text style={{ fontSize: 16, fontWeight: '900', color: '#FFFFFF', marginBottom: 4 }}>
-                {activeInfo.title}
-              </Text>
-              <Text style={{ fontSize: 12.5, color: '#CBD5E1', lineHeight: 18, marginBottom: 14 }}>
-                {activeInfo.desc}
-              </Text>
-
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <View style={{ flexDirection: 'row', gap: 5 }}>
-                  {DASHBOARD_TOUR_STEPS.map((_, idx) => (
-                    <View
-                      key={idx}
-                      style={{
-                        width: tourStep === idx ? 20 : 7,
-                        height: 7,
-                        borderRadius: 3.5,
-                        backgroundColor: tourStep === idx ? '#F5A623' : 'rgba(255,255,255,0.22)',
-                      }}
-                    />
-                  ))}
-                </View>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  {tourStep > 0 && (
-                    <TouchableOpacity
-                      onPress={() => setTourStep((st) => st - 1)}
-                      style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.12)' }}
-                    >
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#FFFFFF' }}>Back</Text>
-                    </TouchableOpacity>
-                  )}
-                  <TouchableOpacity
-                    onPress={() => {
-                      if (tourStep < DASHBOARD_TOUR_STEPS.length - 1) setTourStep((st) => st + 1);
-                      else closeTour();
+              {/* Crisp Luminous Glass Upward Pointer (for Top Header / Wallet / Actions Steps) */}
+              {activeInfo.pointer === 'up' && !showAtTop && (
+                <View style={{ alignItems: activeInfo.key === 'call' ? 'flex-end' : activeInfo.key === 'bell' ? 'flex-end' : 'center', paddingRight: activeInfo.key === 'call' ? 62 : activeInfo.key === 'bell' ? 18 : 0, marginBottom: -7, zIndex: 2 }}>
+                  <View
+                    style={{
+                      width: 16,
+                      height: 16,
+                      backgroundColor: 'rgba(255, 255, 255, 0.96)',
+                      borderTopWidth: 1.5,
+                      borderLeftWidth: 1.5,
+                      borderColor: 'rgba(245, 166, 35, 0.55)',
+                      transform: [{ rotate: '45deg' }],
                     }}
-                    style={{ paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, backgroundColor: '#F5A623' }}
+                  />
+                </View>
+              )}
+
+              {/* 3D Frosted Crystal Light Glass Card (ZERO Dark Background!) */}
+              <LinearGradient
+                colors={['rgba(255, 255, 255, 0.96)', 'rgba(246, 250, 255, 0.92)', 'rgba(255, 250, 238, 0.95)']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[
+                  {
+                    borderRadius: 26,
+                    padding: 18,
+                    borderWidth: 1.5,
+                    borderColor: 'rgba(255, 255, 255, 0.95)',
+                    borderBottomWidth: 5,
+                    borderBottomColor: 'rgba(245, 166, 35, 0.52)',
+                    shadowColor: '#0D1B3E',
+                    shadowOffset: { width: 0, height: 14 },
+                    shadowOpacity: 0.18,
+                    shadowRadius: 26,
+                    elevation: 18,
+                    overflow: 'hidden',
+                  },
+                  Platform.OS === 'web'
+                    ? ({
+                        backdropFilter: 'blur(26px) saturate(190%)',
+                        WebkitBackdropFilter: 'blur(26px) saturate(190%)',
+                        boxShadow: '0 18px 44px rgba(13, 27, 62, 0.16), inset 0 1.5px 0 rgba(255, 255, 255, 0.95)',
+                      } as any)
+                    : {},
+                ]}
+              >
+                {/* Luminous Specular Glass Aura Orbs */}
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    top: -28,
+                    right: -24,
+                    width: 110,
+                    height: 110,
+                    borderRadius: 55,
+                    backgroundColor: activeInfo.accentColor + '16',
+                  }}
+                />
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    bottom: -34,
+                    left: -20,
+                    width: 100,
+                    height: 100,
+                    borderRadius: 50,
+                    backgroundColor: 'rgba(245, 166, 35, 0.12)',
+                  }}
+                />
+
+                {/* Top Specular Gloss Highlight Bar */}
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 24,
+                    right: 24,
+                    height: 2,
+                    borderRadius: 2,
+                    backgroundColor: 'rgba(255, 255, 255, 0.98)',
+                  }}
+                />
+
+                {/* Smooth Progress Track */}
+                <View style={{ height: 4, borderRadius: 4, backgroundColor: 'rgba(13, 27, 62, 0.08)', marginBottom: 13, overflow: 'hidden' }}>
+                  <LinearGradient
+                    colors={activeInfo.accent}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={{ width: progressPct as any, height: '100%', borderRadius: 4 }}
+                  />
+                </View>
+
+                {/* Header Row: 3D Sculpted Icon Orb + Tag + Skip Pill */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                    <LinearGradient
+                      colors={activeInfo.accent}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 15,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderWidth: 1.5,
+                        borderColor: 'rgba(255, 255, 255, 0.75)',
+                        shadowColor: activeInfo.accentColor,
+                        shadowOffset: { width: 0, height: 6 },
+                        shadowOpacity: 0.35,
+                        shadowRadius: 10,
+                        elevation: 6,
+                      }}
+                    >
+                      <Ionicons name={activeInfo.icon} size={20} color="#FFFFFF" />
+                    </LinearGradient>
+
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <View
+                          style={{
+                            backgroundColor: activeInfo.accentColor + '18',
+                            borderWidth: 1,
+                            borderColor: activeInfo.accentColor + '35',
+                            paddingHorizontal: 7,
+                            paddingVertical: 2,
+                            borderRadius: 8,
+                          }}
+                        >
+                          <Text style={{ fontSize: 9, fontWeight: '900', color: activeInfo.accentColor, letterSpacing: 0.7 }}>
+                            {activeInfo.tag}
+                          </Text>
+                        </View>
+                        <Text style={{ fontSize: 10, fontWeight: '800', color: '#64748B' }}>
+                          {safeStep + 1} / {totalSteps}
+                        </Text>
+                      </View>
+                      <Text style={{ fontSize: 16, fontWeight: '900', color: '#0A1633', marginTop: 2 }} numberOfLines={1}>
+                        {activeInfo.title}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={closeTour}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    style={{
+                      backgroundColor: 'rgba(13, 27, 62, 0.06)',
+                      borderWidth: 1,
+                      borderColor: 'rgba(13, 27, 62, 0.1)',
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 12,
+                      marginLeft: 6,
+                    }}
                   >
-                    <Text style={{ fontSize: 12, fontWeight: '900', color: '#060D21' }}>
-                      {tourStep < DASHBOARD_TOUR_STEPS.length - 1 ? 'Next →' : 'Got It ✓'}
-                    </Text>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#475569' }}>Skip</Text>
                   </TouchableOpacity>
                 </View>
-              </View>
-            </LinearGradient>
-          </Animated.View>
+
+                {/* Crisp Readable Description */}
+                <Text style={{ fontSize: 12.5, color: '#334155', lineHeight: 19, fontWeight: '500', marginBottom: 14 }}>
+                  {activeInfo.desc}
+                </Text>
+
+                {/* Interactive Stepper Dots + 3D Frosted Glass Navigation Buttons */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap', flex: 1 }}>
+                    {DASHBOARD_TOUR_STEPS.map((stItem, idx) => {
+                      const isDotActive = safeStep === idx;
+                      return (
+                        <TouchableOpacity
+                          key={stItem.key}
+                          onPress={() => setTourStep(idx)}
+                          hitSlop={{ top: 6, bottom: 6, left: 3, right: 3 }}
+                          style={{
+                            width: isDotActive ? 18 : 6,
+                            height: 6,
+                            borderRadius: 3,
+                            backgroundColor: isDotActive ? activeInfo.accentColor : 'rgba(13, 27, 62, 0.16)',
+                          }}
+                        />
+                      );
+                    })}
+                  </View>
+
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    {safeStep > 0 && (
+                      <TouchableOpacity
+                        onPress={() => setTourStep((st) => Math.max(0, st - 1))}
+                        activeOpacity={0.82}
+                        style={{
+                          paddingHorizontal: 13,
+                          paddingVertical: 9,
+                          borderRadius: 13,
+                          backgroundColor: 'rgba(255, 255, 255, 0.85)',
+                          borderWidth: 1,
+                          borderBottomWidth: 3,
+                          borderColor: '#CBD5E1',
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: '#1E293B' }}>← Back</Text>
+                      </TouchableOpacity>
+                    )}
+
+                    <TouchableOpacity
+                      onPress={() => {
+                        if (safeStep < totalSteps - 1) setTourStep((st) => st + 1);
+                        else closeTour();
+                      }}
+                      activeOpacity={0.88}
+                      style={{
+                        borderRadius: 13,
+                        overflow: 'hidden',
+                        borderBottomWidth: 3,
+                        borderBottomColor: '#B45309',
+                        shadowColor: '#F5A623',
+                        shadowOffset: { width: 0, height: 5 },
+                        shadowOpacity: 0.32,
+                        shadowRadius: 10,
+                        elevation: 6,
+                      }}
+                    >
+                      <LinearGradient
+                        colors={['#FCD34D', '#F5A623', '#D97706']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={{
+                          paddingHorizontal: 16,
+                          paddingVertical: 9,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 5,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '900', color: '#0A1633' }}>
+                          {safeStep < totalSteps - 1 ? 'Next' : 'Finish Tour'}
+                        </Text>
+                        <Ionicons
+                          name={safeStep < totalSteps - 1 ? 'arrow-forward' : 'checkmark-circle'}
+                          size={14}
+                          color="#0A1633"
+                        />
+                      </LinearGradient>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </LinearGradient>
+
+              {/* Downward Frosted Glass Pointer (for Bottom Bar & Lower Sections) */}
+              {activeInfo.pointer === 'down' && (
+                <View style={{ alignItems: 'center', marginTop: -7, zIndex: 2 }}>
+                  <View
+                    style={{
+                      width: 16,
+                      height: 16,
+                      backgroundColor: 'rgba(255, 250, 238, 0.96)',
+                      borderBottomWidth: 2,
+                      borderRightWidth: 2,
+                      borderColor: 'rgba(245, 166, 35, 0.55)',
+                      transform: [{ rotate: '45deg' }],
+                    }}
+                  />
+                </View>
+              )}
+            </Animated.View>
+          </>
         );
       })()}
 
