@@ -87,6 +87,7 @@ function DashboardContent() {
   const [spotRect, setSpotRect] = useState<SpotRect | null>(null);
   const [tooltipHeight, setTooltipHeight] = useState<number>(232);
   const scrollViewRef = useRef<ScrollView | null>(null);
+  const scrollOffsetRef = useRef<number>(0);
   const targetRefs = useRef<Partial<Record<TourKey, any>>>({});
   const sectionYRef = useRef<Record<string, number>>({
     call: 0,
@@ -256,11 +257,14 @@ function DashboardContent() {
         const pad = isCircular ? 7 : 6;
         const clampRect = (rx: number, ry: number, rw: number, rh: number): SpotRect | null => {
           if (!Number.isFinite(rw) || !Number.isFinite(rh) || rw <= 4 || rh <= 4) return null;
-          const x = Math.max(4, Math.min(width - 24, rx - pad));
-          const y = Math.max(4, Math.min(winHeight - 24, ry - pad));
+          const x = Math.max(4, Math.min(width - 28, rx - pad));
+          const visibleTop = Math.max(4, Math.min(winHeight - 36, ry - pad));
+          const visibleBottom = Math.min(winHeight - 4, ry + rh + pad);
           const w = Math.min(width - x - 4, rw + pad * 2);
-          const h = Math.min(winHeight - y - 4, rh + pad * 2);
-          return { x, y, width: Math.max(24, w), height: Math.max(24, h) };
+          const rawH = Math.max(28, visibleBottom - visibleTop);
+          // Cap height so tall sections (like Quick Actions) still leave generous room for the glass card below
+          const h = Math.min(rawH, Math.round(winHeight * 0.48));
+          return { x, y: visibleTop, width: Math.max(24, w), height: Math.max(24, h) };
         };
 
         // 1. Fast pixel-exact DOM measurement on Web
@@ -318,17 +322,25 @@ function DashboardContent() {
     const activeKey = activeStep?.key;
     const isIconSpot = Boolean(activeStep?.isCircular);
 
-    // 1. Scroll smoothly so the target lands cleanly inside the viewport with maximum room for the glass card
+    // 1. Scroll smoothly so the target lands cleanly in the upper viewport (with live delta precision!)
     const isTopItem = activeKey === 'call' || activeKey === 'bell' || activeKey === 'wallet' || activeKey === 'funding' || activeKey === 'bottomBar';
-    if (isTopItem) {
-      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
-    } else if (activeKey && sectionYRef.current[activeKey] !== undefined) {
-      const topClearance = activeKey === 'actions'
-        ? Math.max(insets.top, 12) + 16
-        : Math.round(winHeight * 0.14);
-      const targetScrollY = Math.max(0, sectionYRef.current[activeKey] - topClearance);
-      scrollViewRef.current?.scrollTo({ y: targetScrollY, animated: true });
-    }
+    const scrollTargetIntoUpperView = async () => {
+      if (isTopItem) {
+        scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+        return;
+      }
+      if (!activeKey) return;
+      const desiredTop = Math.max(insets.top, 12) + 42;
+      const preMeasured = await measureTarget(activeKey, isIconSpot);
+      if (preMeasured) {
+        const nextY = Math.max(0, scrollOffsetRef.current + (preMeasured.y - desiredTop));
+        scrollViewRef.current?.scrollTo({ y: nextY, animated: true });
+      } else if (sectionYRef.current[activeKey] !== undefined) {
+        const fallbackY = Math.max(0, sectionYRef.current[activeKey] - desiredTop);
+        scrollViewRef.current?.scrollTo({ y: fallbackY, animated: true });
+      }
+    };
+    scrollTargetIntoUpperView();
 
     const runStepLockAndAnimate = async () => {
       if (cancelled || !activeKey) return;
@@ -355,10 +367,11 @@ function DashboardContent() {
       }
 
       // Pop-out target zoom + 3D Glass card spring entrance + Specular Glint Sweep + 3-Wave Radar Pulse Burst
+      // Note: Keep tooltipFade >= 0.9 so the card can NEVER stay invisible if user taps quickly!
       spotlightScale.setValue(0.95);
-      tooltipSlide.setValue(18);
-      tooltipScale.setValue(0.92);
-      tooltipFade.setValue(0);
+      tooltipSlide.setValue(14);
+      tooltipScale.setValue(0.95);
+      tooltipFade.setValue(0.9);
       glintAnim.setValue(-140);
       arrowBounce.setValue(0);
 
@@ -1139,6 +1152,8 @@ function DashboardContent() {
       <ScrollView 
         ref={scrollViewRef}
         style={s.scrollView}
+        onScroll={(e) => { scrollOffsetRef.current = e.nativeEvent.contentOffset.y; }}
+        scrollEventThrottle={32}
         contentContainerStyle={[{ paddingBottom: isWebDesktop ? 40 : 180 }, isWebDesktop && { maxWidth: 1280, width: '100%', alignSelf: 'center' }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={T.gold} />}
@@ -2137,10 +2152,14 @@ function DashboardContent() {
         const activeInfo = DASHBOARD_TOUR_STEPS[safeStep];
         const progressPct = `${Math.round(((safeStep + 1) / totalSteps) * 100)}%`;
 
-        // Compute exact anchored placement with STRICT safe viewport clamping (100% visible text & Next button on EVERY phone!)
+        // 🛡️ 100% UNBREAKABLE VIEWPORT POSITIONING:
+        // - Top-header steps (Call, Bell, Wallet, Funding) anchor right below the target (never off top!)
+        // - Mid/lower steps (Services Hub, Telecom, Rewards, Transactions, Bills) ALWAYS anchor safely from the BOTTOM
+        //   so the text, Back & Next buttons can NEVER fly up above the phone edge or get clipped on ANY screen!
+        // - Bottom Bar step anchors cleanly directly ABOVE the glowing Bottom Navigation Bar!
         const cardW = Math.min(width - 24, 420);
         const cardLeft = Math.round((width - cardW) / 2);
-        const measuredCardH = Math.max(195, Math.min(tooltipHeight, winHeight - 80));
+        const measuredCardH = Math.max(195, Math.min(tooltipHeight, winHeight - 100));
 
         const rect = spotRect || {
           x: Math.round(width / 2 - 90),
@@ -2149,22 +2168,19 @@ function DashboardContent() {
           height: 60,
         };
         const targetCenterX = rect.x + rect.width / 2;
-        const minTop = Math.max(insets.top, 12) + 12;
-        const bottomSafe = isWebDesktop ? 22 : Math.max(insets.bottom, 12) + 16;
-        const maxTop = Math.max(minTop, winHeight - bottomSafe - measuredCardH);
+        const isHeaderGroup = activeInfo.key === 'call' || activeInfo.key === 'bell' || activeInfo.key === 'wallet' || activeInfo.key === 'funding';
+        const isBottomBarKey = activeInfo.key === 'bottomBar';
+        const safeBottomDock = isWebDesktop ? 26 : Math.max(insets.bottom, 14) + 18;
+        const maxTop = Math.max(72, winHeight - safeBottomDock - measuredCardH);
 
-        const belowCandidate = rect.y + rect.height + 14;
-        const aboveCandidate = rect.y - measuredCardH - 14;
-        const fitsBelow = belowCandidate <= maxTop;
-        const fitsAbove = aboveCandidate >= minTop;
+        const useTopPosition = isHeaderGroup && (rect.y + rect.height + 16) <= maxTop;
+        const anchoredTop = Math.max(72, Math.min(maxTop, rect.y + rect.height + 16));
+        const anchoredBottom = isBottomBarKey
+          ? (isWebDesktop ? 28 : Math.max(insets.bottom, 14) + 92)
+          : safeBottomDock;
 
-        const placeAbove = activeInfo.key === 'bottomBar' || (!fitsBelow && fitsAbove);
-        const rawTop = placeAbove ? aboveCandidate : belowCandidate;
-        const cardTop = Math.max(minTop, Math.min(maxTop, rawTop));
-
-        // Only show directional arrow if card doesn't overlap the target vertically
-        const showUpArrow = !placeAbove && cardTop >= rect.y + rect.height - 6;
-        const showDownArrow = placeAbove && cardTop + measuredCardH <= rect.y + 6;
+        const showUpArrow = !isBottomBarKey;
+        const showDownArrow = isBottomBarKey && !isWebDesktop;
 
         // Point the frosted glass arrow DEAD-CENTER horizontally at the exact highlighted element!
         const arrowLeft = Math.max(24, Math.min(cardW - 42, Math.round(targetCenterX - cardLeft - 9)));
@@ -2321,7 +2337,7 @@ function DashboardContent() {
                 {
                   position: 'absolute',
                   left: cardLeft,
-                  top: cardTop,
+                  ...(useTopPosition ? { top: anchoredTop } : { bottom: anchoredBottom }),
                   width: cardW,
                   zIndex: 105,
                   elevation: 26,
