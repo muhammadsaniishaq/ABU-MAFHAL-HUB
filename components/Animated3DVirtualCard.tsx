@@ -8,6 +8,7 @@ import {
     Easing,
     Dimensions,
     Image,
+    Platform,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -128,8 +129,9 @@ export default function Animated3DVirtualCard({
         }).start();
     }, [showDetails, flipAnim]);
 
-    // Subtle 3D gloss shimmer (no heavy infinite float loop)
+    // Subtle 3D gloss shimmer (native GPU only — keep web 60fps silky)
     useEffect(() => {
+        if (Platform.OS === 'web') return;
         const shimmerLoop = Animated.loop(
             Animated.sequence([
                 Animated.timing(shimmerAnim, {

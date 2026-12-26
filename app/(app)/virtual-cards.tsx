@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,8 @@ import {
   Switch,
   StyleSheet,
   StatusBar,
+  Animated,
+  RefreshControl,
 } from 'react-native';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import { useRouter } from 'expo-router';
@@ -23,6 +25,52 @@ import * as Haptics from 'expo-haptics';
 import { supabase } from '../../services/supabase';
 import { payvesselCardService, VirtualCard, CardTransaction } from '../../services/payvesselCards';
 import Animated3DVirtualCard, { CARD_THEMES, CardThemeId } from '../../components/Animated3DVirtualCard';
+import NinFlagshipHeader from '../../components/nin/NinFlagshipHeader';
+import {
+  useNinSpotlightGuide,
+  NinSpotlightGuideOverlay,
+  NinTourStep,
+} from '../../components/nin/NinSpotlightGuide';
+
+const VIRTUAL_CARDS_TOUR_STEPS: NinTourStep[] = [
+  {
+    key: 'wallet',
+    icon: 'wallet',
+    accent: ['#0D1B3E', '#1E3A8A'],
+    accentColor: '#F59E0B',
+    tag: 'STEP 1 • LIVE WALLET SYNC',
+    title: 'Instant Naira-to-USD Funding',
+    desc: 'Your ABU MAFHAL Naira wallet balance syncs here automatically for instant Virtual Card creation and top-ups. Tap anytime to add funds.',
+  },
+  {
+    key: 'cardHero',
+    icon: 'card',
+    accent: ['#065F46', '#059669'],
+    accentColor: '#10B981',
+    tag: 'STEP 2 • 3D FLIPPABLE CARD',
+    title: 'Tap & Flip Your 3D Card',
+    desc: 'Customize your card with 7 metallic skins, reveal CVV & full card number, or tap Flip 3D to inspect the security strip and US Billing Address on the back.',
+  },
+  {
+    key: 'controls',
+    icon: 'options',
+    accent: ['#1E3A8A', '#2563EB'],
+    accentColor: '#3B82F6',
+    tag: 'STEP 3 • FULL CARD CONTROL',
+    title: 'Top Up, Freeze & Set Limits',
+    desc: 'Fund your dollar card in seconds, freeze or unfreeze with 1 tap, set monthly spending limits, and monitor live USD exchange rates.',
+  },
+  {
+    key: 'benefits',
+    icon: 'globe',
+    accent: ['#4C1D95', '#7C3AED'],
+    accentColor: '#8B5CF6',
+    tag: 'STEP 4 • GLOBAL 3D SECURE',
+    title: 'Shop Globally on 50M+ Sites',
+    desc: 'Use your verified US Billing Address for Amazon, Netflix, Apple, Google Play, ChatGPT Plus & Facebook Ads with instant live receipts.',
+    finishLabel: 'Launch Virtual Cards 💳',
+  },
+];
 
 const { width: W } = Dimensions.get('window');
 
@@ -41,6 +89,31 @@ const MERCHANT_ICONS: Record<string, { icon: any; color: string; bg: string }> =
 export default function VirtualCardsScreen() {
   const { settings } = useAppSettings();
   const router = useRouter();
+  const guide = useNinSpotlightGuide('@virtual_cards_spotlight_v1', VIRTUAL_CARDS_TOUR_STEPS);
+
+  // 3D Card Back-Flip Motion State
+  const [cardFlipped, setCardFlipped] = useState(false);
+  const cardFlipAnim = useRef(new Animated.Value(0)).current;
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleToggleCardFlip = useCallback(() => {
+    if (Platform.OS !== 'web') {
+      try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+    }
+    const next = !cardFlipped;
+    setCardFlipped(next);
+    Animated.spring(cardFlipAnim, {
+      toValue: next ? 1 : 0,
+      friction: 7,
+      tension: 56,
+      useNativeDriver: true,
+    }).start();
+  }, [cardFlipped, cardFlipAnim]);
+
+  const cardFrontRotate = cardFlipAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
+  const cardBackRotate = cardFlipAnim.interpolate({ inputRange: [0, 1], outputRange: ['180deg', '360deg'] });
+  const cardFrontOpacity = cardFlipAnim.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [1, 1, 0, 0] });
+  const cardBackOpacity = cardFlipAnim.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [0, 0, 1, 1] });
 
   // Core Data States
   const [loading, setLoading] = useState(false);
@@ -475,7 +548,7 @@ export default function VirtualCardsScreen() {
 
   return (
     <View style={s.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+      <StatusBar barStyle="light-content" backgroundColor="#040A1C" />
 
       {/* ── TOAST NOTIFICATION ── */}
       {toastMessage && (
@@ -484,43 +557,80 @@ export default function VirtualCardsScreen() {
         </View>
       )}
 
-      {/* ── TOP HEADER ── */}
-      {/* ── TOP HEADER ── */}
-      <View style={s.header}>
-        <TouchableOpacity onPress={() => router.back()} style={s.headerBtn} activeOpacity={0.7}>
-          <Ionicons name="chevron-back" size={22} color="#0F172A" />
-        </TouchableOpacity>
-        <View style={{ alignItems: 'center' }}>
-          <Text style={s.headerTitle}>Virtual Cards</Text>
-          <View style={s.headerPvBadge}>
-            <View style={s.headerPvDot} />
-            <Text style={s.headerPvTxt}>Abu Mafhal 3D Secure</Text>
-          </View>
-        </View>
-        <TouchableOpacity
-          onPress={() => {
-            if (cards.length > 1) {
-              setShowMyCardsModal(true);
-            } else {
-              setCreateStep(1);
-              setShowCreateModal(true);
-            }
-          }}
-          style={s.headerBtn}
-          activeOpacity={0.7}
-        >
-          <Ionicons
-            name={cards.length > 1 ? "layers-outline" : "add"}
-            size={22}
-            color="#0F172A"
-          />
-        </TouchableOpacity>
-      </View>
+      {/* ── FLAGSHIP 3D MOTION ROYAL NAVY & GOLD HEADER ── */}
+      <NinFlagshipHeader
+        title="Virtual Cards"
+        badge="3D SECURE"
+        badgeColor="#4ADE80"
+        icon="card"
+        balance={walletBalance}
+        onBack={() => router.back()}
+        onGuidePress={guide.openGuide}
+        walletRef={guide.registerTarget('wallet')}
+        walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+        onHeaderLayout={(bottomY) => {
+          guide.headerBottomRef.current = bottomY;
+        }}
+        subBar={
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.headerSubStrip}>
+            <View style={s.headerRatePill}>
+              <View style={s.headerPvDot} />
+              <Text style={s.headerRateTxt}>USD Rate: ₦{usdRate.toLocaleString()}</Text>
+            </View>
+            {cards.length > 0 && (
+              <TouchableOpacity
+                onPress={() => setShowMyCardsModal(true)}
+                style={s.headerActionPill}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="layers-outline" size={13} color="#FDE68A" />
+                <Text style={s.headerActionPillTxt}>My Cards ({cards.length})</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              onPress={() => {
+                setCreateStep(1);
+                setShowCreateModal(true);
+              }}
+              style={[s.headerActionPill, { backgroundColor: 'rgba(245, 166, 35, 0.22)', borderColor: 'rgba(245, 166, 35, 0.50)' }]}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="card-outline" size={13} color="#FDE047" />
+              <Text style={[s.headerActionPillTxt, { color: '#FDE68A' }]}>New Card</Text>
+            </TouchableOpacity>
+            {selectedCard && (
+              <TouchableOpacity
+                onPress={handleSyncCard}
+                disabled={actionLoading}
+                style={s.headerActionPill}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="refresh" size={12.5} color="#93C5FD" />
+                <Text style={s.headerActionPillTxt}>Sync</Text>
+              </TouchableOpacity>
+            )}
+          </ScrollView>
+        }
+      />
 
       {/* ── FLUID SCROLLABLE BODY (FILLS MOBILE SCREEN GRACEFULLY) ── */}
       <ScrollView
+        ref={guide.scrollViewRef}
+        onScroll={guide.handleScroll}
+        scrollEventThrottle={16}
         style={s.scrollView}
-        contentContainerStyle={s.scrollContent}
+        contentContainerStyle={[s.scrollContent, Platform.OS === 'web' && s.webContainer]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              await loadData();
+              setRefreshing(false);
+            }}
+            tintColor="#0D1B3E"
+          />
+        }
         showsVerticalScrollIndicator={false}
       >
         {isAdminUser && bizBalance && (
@@ -580,60 +690,177 @@ export default function VirtualCardsScreen() {
             )}
 
             {/* ══════════════════════════════════════════════════════════
-                 2. PHOTOREALISTIC LIVE CARD (CLEAN MASTER TEMPLATE)
+                 2. 3D FLIPPABLE LIVE VIRTUAL CARD (FRONT & METALLIC BACK)
                  ══════════════════════════════════════════════════════════ */}
-            <TouchableOpacity
-              activeOpacity={0.94}
-              onPress={() => setShowDetailsModal(true)}
-              style={s.cardStackHeroContainer}
+            <Animated.View
+              ref={guide.registerTarget('cardHero')}
+              collapsable={false}
+              onLayout={guide.registerLayoutY('cardHero')}
+              style={[s.cardHeroWrap, guide.getSpotlightAnimStyle('cardHero')]}
             >
-              {renderPhysicalCard(selectedCard, true)}
+              <View style={s.flipStage}>
+                {/* FRONT FACE: 3D ANIMATED VIRTUAL CARD */}
+                <Animated.View
+                  pointerEvents={cardFlipped ? 'none' : 'auto'}
+                  style={[
+                    s.flipFace,
+                    {
+                      opacity: cardFrontOpacity,
+                      transform: [{ perspective: 1100 }, { rotateY: cardFrontRotate }],
+                    },
+                  ]}
+                >
+                  <Animated3DVirtualCard
+                    cardNumber={
+                      showFullDetails
+                        ? (selectedCard.card_number_full || selectedCard.card_number_masked || '•••• •••• •••• ••••')
+                        : (selectedCard.card_number_masked || '•••• •••• •••• ••••')
+                    }
+                    cardHolder={(selectedCard.card_name || 'ABU MAFHAL USER').toUpperCase()}
+                    expiry={showFullDetails ? `${selectedCard.expiry_month || '12'}/${selectedCard.expiry_year || '28'}` : '••/••'}
+                    cvv={showFullDetails ? (selectedCard.cvv || '•••') : '•••'}
+                    currency={selectedCard.currency || 'USD'}
+                    brand={selectedCard.card_type === 'VISA' || selectedCard.currency === 'USD' ? 'VISA' : 'VERVE'}
+                    balanceText={`${selectedCard.currency === 'USD' ? '$' : '₦'}${Number(selectedCard.balance || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                    isFrozen={selectedCard.status === 'frozen'}
+                    showDetails={showFullDetails}
+                    themeId={cardThemeId}
+                    onPress={() => setShowFullDetails(prev => !prev)}
+                  />
+                </Animated.View>
 
-              {/* Dynamic Credentials Glass Overlay on demand */}
-              {showFullDetails && (
-                <View style={s.cardActiveDetailsOverlay}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text style={s.overlayCardNumber}>
-                      {selectedCard.card_number_full || selectedCard.card_number_masked}
-                    </Text>
-                    <TouchableOpacity
-                      onPress={() => handleCopy(selectedCard.card_number_full || selectedCard.card_number_masked.replace(/\s/g, ''), 'Card Number')}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      style={{ padding: 4 }}
+                {/* BACK FACE: METALLIC SECURITY STRIP, CVV & US BILLING */}
+                <Animated.View
+                  pointerEvents={cardFlipped ? 'auto' : 'none'}
+                  style={[
+                    s.flipFace,
+                    s.flipFaceBack,
+                    {
+                      opacity: cardBackOpacity,
+                      transform: [{ perspective: 1100 }, { rotateY: cardBackRotate }],
+                    },
+                  ]}
+                >
+                  <TouchableOpacity activeOpacity={0.95} onPress={handleToggleCardFlip} style={{ flex: 1 }}>
+                    <LinearGradient
+                      colors={['#07122B', '#0F2352', '#17336F']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={s.cardBackShell}
                     >
-                      <Ionicons name="copy-outline" size={16} color="#F59E0B" />
-                    </TouchableOpacity>
-                  </View>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                    <Text style={s.overlayCardMeta}>HOLDER: {(selectedCard.card_holder_name || userName).toUpperCase()}</Text>
-                    <Text style={s.overlayCardMeta}>EXP: {selectedCard.expiry_month}/{selectedCard.expiry_year}</Text>
-                    <TouchableOpacity
-                      onPress={() => handleCopy(selectedCard.cvv || '890', 'CVV')}
-                      style={{ flexDirection: 'row', alignItems: 'center', gap: 4, padding: 2 }}
-                    >
-                      <Text style={s.overlayCardMeta}>CVV: {selectedCard.cvv || '890'}</Text>
-                      <Ionicons name="copy-outline" size={12} color="#F59E0B" />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              )}
-            </TouchableOpacity>
+                      <View style={s.cardBackMagStripe} />
+                      <View style={s.cardBackBody}>
+                        <View style={s.cardBackCvvStrip}>
+                          <Text style={s.cardBackSigLabel}>AUTHORIZED 3D SECURE</Text>
+                          <TouchableOpacity
+                            onPress={() => handleCopy(selectedCard.cvv || '890', 'CVV')}
+                            style={s.cardBackCvvBox}
+                          >
+                            <Text style={s.cardBackCvvTxt}>
+                              CVV: {showFullDetails ? (selectedCard.cvv || '890') : '•••'}
+                            </Text>
+                            <Ionicons name="copy-outline" size={12} color="#0D1B3E" />
+                          </TouchableOpacity>
+                        </View>
 
-            {/* Fast Details Toggle Pill */}
-            <TouchableOpacity
-              onPress={() => setShowFullDetails(!showFullDetails)}
-              style={s.cardRevealPill}
-              activeOpacity={0.8}
-            >
-              <Ionicons name={showFullDetails ? "eye-off-outline" : "eye-outline"} size={14} color="#0D1B3E" />
-              <Text style={s.cardRevealPillTxt}>
-                {showFullDetails ? 'Hide Card Details' : 'Show Full Card Details (CVV & Number)'}
-              </Text>
-            </TouchableOpacity>
+                        <View style={s.cardBackMetaRow}>
+                          <TouchableOpacity
+                            onPress={() => handleCopy((selectedCard.card_number_full || selectedCard.card_number_masked).replace(/\s/g, ''), 'Card Number')}
+                            style={s.cardBackMiniPill}
+                          >
+                            <Ionicons name="copy-outline" size={12} color="#FDE68A" />
+                            <Text style={s.cardBackMiniPillTxt}>Copy Number</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => handleCopy('1201 North Orange Street, Suite 300, Wilmington, DE 19801', 'US Billing Address')}
+                            style={s.cardBackMiniPill}
+                          >
+                            <Ionicons name="location-outline" size={12} color="#6EE7B7" />
+                            <Text style={[s.cardBackMiniPillTxt, { color: '#A7F3D0' }]}>Copy US ZIP</Text>
+                          </TouchableOpacity>
+                        </View>
+
+                        <View style={s.cardBackFooter}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                            <Ionicons name="shield-checkmark" size={13} color="#34D399" />
+                            <Text style={s.cardBackFootTxt}>Payvessel 3D Secure 2.0 • Exp {selectedCard.expiry_month}/{selectedCard.expiry_year}</Text>
+                          </View>
+                          <Text style={[s.cardBackFootTxt, { color: '#FDE68A' }]}>Tap to Return ↻</Text>
+                        </View>
+                      </View>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </Animated.View>
+              </View>
+
+              {/* 7 Premium 3D Card Skin Swatches */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingTop: 12, paddingHorizontal: 2 }}
+              >
+                {CARD_THEMES.map(th => {
+                  const active = cardThemeId === th.id;
+                  return (
+                    <TouchableOpacity
+                      key={th.id}
+                      onPress={() => setCardThemeId(th.id)}
+                      activeOpacity={0.8}
+                      style={[s.skinSwatchPill, active && s.skinSwatchPillActive]}
+                    >
+                      <View
+                        style={{
+                          width: 12,
+                          height: 12,
+                          borderRadius: 6,
+                          backgroundColor: th.colors[0],
+                          borderWidth: th.id === 'clean' ? 1 : 0,
+                          borderColor: '#CBD5E1',
+                        }}
+                      />
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: active ? '#FDE68A' : '#334155' }}>
+                        {th.name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Fast Details & 3D Flip Action Pills */}
+              <View style={s.cardActionPillsRow}>
+                <TouchableOpacity
+                  onPress={() => setShowFullDetails(!showFullDetails)}
+                  style={s.cardRevealPill}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name={showFullDetails ? "eye-off-outline" : "eye-outline"} size={14} color="#0D1B3E" />
+                  <Text style={s.cardRevealPillTxt}>
+                    {showFullDetails ? 'Hide Details' : 'Reveal CVV & No.'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={handleToggleCardFlip}
+                  style={[s.cardRevealPill, { backgroundColor: '#0D1B3E', borderColor: '#0D1B3E', borderBottomColor: '#F5A623' }]}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="sync" size={14} color="#FDE68A" />
+                  <Text style={[s.cardRevealPillTxt, { color: '#FFFFFF' }]}>
+                    {cardFlipped ? 'Front View' : 'Flip 3D Back'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </Animated.View>
 
             {/* ══════════════════════════════════════════════════════════
-                 3. CARD BALANCE & TOP UP (OPAY / MONIEPOINT STYLE)
+                 3. CARD BALANCE & 4-ICON QUICK CONTROLS (SPOTLIGHT TARGET)
                  ══════════════════════════════════════════════════════════ */}
+            <Animated.View
+              ref={guide.registerTarget('controls')}
+              collapsable={false}
+              onLayout={guide.registerLayoutY('controls')}
+              style={guide.getSpotlightAnimStyle('controls')}
+            >
             <View style={s.balanceCard}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -743,10 +970,17 @@ export default function VirtualCardsScreen() {
                 <Text style={s.actionTileTxt}>Security</Text>
               </TouchableOpacity>
             </View>
+            </Animated.View>
 
             {/* ══════════════════════════════════════════════════════════
-                 5. US BILLING ADDRESS CARD (CRITICAL FOR US STORES)
+                 5. US BILLING ADDRESS & TRANSACTIONS (SPOTLIGHT TARGET)
                  ══════════════════════════════════════════════════════════ */}
+            <Animated.View
+              ref={guide.registerTarget('benefits')}
+              collapsable={false}
+              onLayout={guide.registerLayoutY('benefits')}
+              style={guide.getSpotlightAnimStyle('benefits')}
+            >
             {selectedCard.currency === 'USD' && (
               <View style={s.billingAddressCard}>
                 <View style={s.billingHeaderRow}>
@@ -870,27 +1104,141 @@ export default function VirtualCardsScreen() {
                 </Text>
               </View>
             </View>
+            </Animated.View>
           </>
         ) : (
           /* ══════════════════════════════════════════════════════════
-               OPAY / MONIEPOINT STYLE EMPTY STATE & CARD SHOWCASE
+               FLAGSHIP 3D INTERACTIVE SHOWCASE (EMPTY STATE)
                ══════════════════════════════════════════════════════════ */
           <View style={s.emptyStateContainer}>
-            {/* High-Resolution 3D Cards Hero Banner */}
-            <View style={s.emptyHeroVisualBox}>
-              <Image
-                source={require('../../assets/images/vc_card_choice_stack.png')}
-                style={s.emptyHeroImg}
-                resizeMode="contain"
-              />
-            </View>
+            {/* Interactive 3D Flippable Showcase Card */}
+            <Animated.View
+              ref={guide.registerTarget('cardHero')}
+              collapsable={false}
+              onLayout={guide.registerLayoutY('cardHero')}
+              style={[s.cardHeroWrap, { width: '100%' }, guide.getSpotlightAnimStyle('cardHero')]}
+            >
+              <View style={s.flipStage}>
+                <Animated.View
+                  pointerEvents={cardFlipped ? 'none' : 'auto'}
+                  style={[
+                    s.flipFace,
+                    {
+                      opacity: cardFrontOpacity,
+                      transform: [{ perspective: 1100 }, { rotateY: cardFrontRotate }],
+                    },
+                  ]}
+                >
+                  <Animated3DVirtualCard
+                    cardNumber="4532  ••••  ••••  2026"
+                    cardHolder={userName}
+                    expiry="08/31"
+                    cvv="•••"
+                    currency="USD"
+                    brand="VISA"
+                    balanceText="$0.00"
+                    showDetails={false}
+                    themeId={cardThemeId}
+                    onPress={handleToggleCardFlip}
+                  />
+                </Animated.View>
+
+                <Animated.View
+                  pointerEvents={cardFlipped ? 'auto' : 'none'}
+                  style={[
+                    s.flipFace,
+                    s.flipFaceBack,
+                    {
+                      opacity: cardBackOpacity,
+                      transform: [{ perspective: 1100 }, { rotateY: cardBackRotate }],
+                    },
+                  ]}
+                >
+                  <TouchableOpacity activeOpacity={0.95} onPress={handleToggleCardFlip} style={{ flex: 1 }}>
+                    <LinearGradient
+                      colors={['#07122B', '#0F2352', '#064E3B']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={s.cardBackShell}
+                    >
+                      <View style={s.cardBackMagStripe} />
+                      <View style={s.cardBackBody}>
+                        <View style={s.cardBackCvvStrip}>
+                          <Text style={s.cardBackSigLabel}>3D SECURE 2.0 • GLOBAL USD</Text>
+                          <View style={s.cardBackCvvBox}>
+                            <Text style={s.cardBackCvvTxt}>CVV: •••</Text>
+                          </View>
+                        </View>
+                        <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '700', marginTop: 8 }}>
+                          🇺🇸 Official Delaware US Billing Address Included
+                        </Text>
+                        <View style={s.cardBackFooter}>
+                          <Text style={s.cardBackFootTxt}>Works on Amazon, Apple, Netflix &amp; Ads</Text>
+                          <Text style={[s.cardBackFootTxt, { color: '#FDE68A' }]}>Tap to Return ↻</Text>
+                        </View>
+                      </View>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </Animated.View>
+              </View>
+
+              {/* Interactive 7-Skin Theme Selector */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingTop: 12, paddingHorizontal: 2 }}
+              >
+                {CARD_THEMES.map(th => {
+                  const active = cardThemeId === th.id;
+                  return (
+                    <TouchableOpacity
+                      key={th.id}
+                      onPress={() => setCardThemeId(th.id)}
+                      activeOpacity={0.8}
+                      style={[s.skinSwatchPill, active && s.skinSwatchPillActive]}
+                    >
+                      <View
+                        style={{
+                          width: 12,
+                          height: 12,
+                          borderRadius: 6,
+                          backgroundColor: th.colors[0],
+                          borderWidth: th.id === 'clean' ? 1 : 0,
+                          borderColor: '#CBD5E1',
+                        }}
+                      />
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: active ? '#FDE68A' : '#334155' }}>
+                        {th.name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <TouchableOpacity
+                onPress={handleToggleCardFlip}
+                style={[s.cardRevealPill, { marginTop: 10, backgroundColor: '#0D1B3E', borderColor: '#0D1B3E', borderBottomColor: '#F5A623' }]}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="sync" size={14} color="#FDE68A" />
+                <Text style={[s.cardRevealPillTxt, { color: '#FFFFFF' }]}>
+                  {cardFlipped ? 'Show Front of 3D Card' : 'Tap to Flip 3D Card Preview'}
+                </Text>
+              </TouchableOpacity>
+            </Animated.View>
 
             <Text style={s.emptyMainTitle}>Global USD Virtual Card</Text>
             <Text style={s.emptyMainSub}>
-              Pay for Netflix, Amazon, Apple, Google Play, ChatGPT, Facebook Ads & international websites without bank restrictions.
+              Pay for Netflix, Amazon, Apple, Google Play, ChatGPT, Facebook Ads &amp; international websites without bank restrictions.
             </Text>
 
-            {/* Live Payvessel API Pricing & Exchange Rate Card */}
+            {/* Live Pricing & CTA Section (Spotlight Target: controls) */}
+            <Animated.View
+              ref={guide.registerTarget('controls')}
+              collapsable={false}
+              onLayout={guide.registerLayoutY('controls')}
+              style={[{ width: '100%' }, guide.getSpotlightAnimStyle('controls')]}
+            >
             <View style={s.pvLiveCard}>
               <View style={s.pvLiveHeader}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -928,7 +1276,7 @@ export default function VirtualCardsScreen() {
               </View>
             </View>
 
-            {/* High-Impact Primary CTA */}
+            {/* High-Impact 3D Primary CTA */}
             <TouchableOpacity
               onPress={() => {
                 setCreateStep(1);
@@ -941,8 +1289,15 @@ export default function VirtualCardsScreen() {
               <Text style={s.bigCtaBtnTxt}>Create Virtual Card Now</Text>
               <Ionicons name="arrow-forward" size={18} color="#070D1E" />
             </TouchableOpacity>
+            </Animated.View>
 
-            {/* Global Merchant Showcase */}
+            {/* Global Merchant Showcase & Trust Pillars (Spotlight Target: benefits) */}
+            <Animated.View
+              ref={guide.registerTarget('benefits')}
+              collapsable={false}
+              onLayout={guide.registerLayoutY('benefits')}
+              style={[{ width: '100%' }, guide.getSpotlightAnimStyle('benefits')]}
+            >
             <View style={s.merchantsShowcaseCard}>
               <Text style={s.merchantsTitle}>ACCEPTED ON OVER 50M+ PLATFORMS</Text>
               <View style={s.merchantsGrid}>
@@ -979,9 +1334,10 @@ export default function VirtualCardsScreen() {
               <View style={s.trustPillarItem}>
                 <Ionicons name="lock-closed" size={20} color="#2563EB" />
                 <Text style={s.trustPillarTitle}>Full Control</Text>
-                <Text style={s.trustPillarSub}>Freeze & set spend limits</Text>
+                <Text style={s.trustPillarSub}>Freeze &amp; set spend limits</Text>
               </View>
             </View>
+            </Animated.View>
 
           </View>
         )}
@@ -2076,6 +2432,9 @@ export default function VirtualCardsScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* ── LUMINOUS 3D FROSTED LIGHT-GLASS SPOTLIGHT GUIDE ── */}
+      <NinSpotlightGuideOverlay {...guide.overlayProps} />
     </View>
   );
 }
@@ -2163,8 +2522,180 @@ const s = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 40,
+    paddingTop: 12,
+    paddingBottom: 120,
+  },
+  webContainer: {
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 680,
+  },
+  headerSubStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  headerRatePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(16, 185, 129, 0.18)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: 'rgba(52, 211, 153, 0.35)',
+  },
+  headerRateTxt: {
+    color: '#A7F3D0',
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  headerActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.11)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderBottomWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  headerActionPillTxt: {
+    color: '#F8FAFC',
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  cardHeroWrap: {
+    marginBottom: 8,
+  },
+  flipStage: {
+    width: '100%',
+    minHeight: 205,
+    position: 'relative',
+  },
+  flipFace: {
+    width: '100%',
+    backfaceVisibility: 'hidden',
+  },
+  flipFaceBack: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  cardBackShell: {
+    flex: 1,
+    minHeight: 205,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderBottomWidth: 4,
+    borderColor: 'rgba(245, 166, 35, 0.55)',
+    overflow: 'hidden',
+    paddingBottom: 14,
+  },
+  cardBackMagStripe: {
+    height: 36,
+    backgroundColor: '#020617',
+    marginTop: 18,
+    width: '100%',
+  },
+  cardBackBody: {
+    flex: 1,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    justifyContent: 'space-between',
+  },
+  cardBackCvvStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  cardBackSigLabel: {
+    color: '#CBD5E1',
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  cardBackCvvBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#FDE68A',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 7,
+  },
+  cardBackCvvTxt: {
+    color: '#0D1B3E',
+    fontSize: 11.5,
+    fontWeight: '900',
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+  },
+  cardBackMetaRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  cardBackMiniPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  cardBackMiniPillTxt: {
+    color: '#FDE68A',
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  cardBackFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  cardBackFootTxt: {
+    color: '#94A3B8',
+    fontSize: 9.5,
+    fontWeight: '700',
+  },
+  skinSwatchPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderBottomWidth: 3,
+    borderColor: '#CBD5E1',
+  },
+  skinSwatchPillActive: {
+    backgroundColor: '#0D1B3E',
+    borderColor: '#0D1B3E',
+    borderBottomColor: '#F5A623',
+  },
+  cardActionPillsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 8,
   },
 
   // Multi-Card Switcher
@@ -2364,36 +2895,36 @@ const s = StyleSheet.create({
     gap: 6,
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
+    paddingVertical: 8,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderBottomWidth: 3.5,
+    borderColor: '#CBD5E1',
     alignSelf: 'center',
-    marginTop: 8,
-    marginBottom: 4,
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
-    elevation: 1,
+    shadowColor: '#0D1B3E',
+    shadowOpacity: 0.05,
+    shadowRadius: 5,
+    elevation: 2,
   },
   cardRevealPillTxt: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '800',
     color: '#0F172A',
   },
 
-  // ── Balance Card (OPay / Moniepoint High-Contrast Card) ──
+  // ── 3D Beveled Balance Card ──
   balanceCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
+    borderRadius: 20,
     padding: 16,
     marginVertical: 10,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.04,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
+    shadowColor: '#0D1B3E',
+    shadowOpacity: 0.06,
     shadowRadius: 8,
-    elevation: 2,
+    elevation: 3,
   },
   balanceLabel: {
     fontSize: 12,
@@ -2445,20 +2976,22 @@ const s = StyleSheet.create({
     backgroundColor: '#F59E0B',
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 22,
+    borderRadius: 16,
     gap: 5,
+    borderBottomWidth: 3.5,
+    borderBottomColor: '#B45309',
     shadowColor: '#F59E0B',
-    shadowOpacity: 0.25,
+    shadowOpacity: 0.28,
     shadowRadius: 6,
-    elevation: 2,
+    elevation: 3,
   },
   topUpBtnTxt: {
     fontSize: 12.5,
-    fontWeight: '800',
+    fontWeight: '900',
     color: '#070D1E',
   },
 
-  // ── 4 Action Tiles Grid (OPay / Moniepoint Touch Targets) ──
+  // ── 4 Action Tiles Grid (3D Beveled Touch Targets) ──
   actionsGrid: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -2468,43 +3001,48 @@ const s = StyleSheet.create({
   actionTile: {
     flex: 1,
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    borderRadius: 18,
     paddingVertical: 14,
     paddingHorizontal: 4,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.03,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
+    shadowColor: '#0D1B3E',
+    shadowOpacity: 0.05,
     shadowRadius: 6,
     elevation: 2,
   },
   actionTileIconBox: {
     width: 44,
     height: 44,
-    borderRadius: 22,
-    backgroundColor: '#F8FAFC',
+    borderRadius: 15,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderBottomWidth: 2.5,
+    borderColor: '#CBD5E1',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 6,
   },
   actionTileTxt: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
     color: '#0F172A',
     textAlign: 'center',
   },
 
-  // ── US Billing Address Card ──
+  // ── 3D Beveled US Billing Address Card ──
   billingAddressCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
+    borderRadius: 20,
     padding: 16,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.03,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
+    shadowColor: '#0D1B3E',
+    shadowOpacity: 0.05,
     shadowRadius: 6,
     elevation: 2,
   },
@@ -2566,16 +3104,17 @@ const s = StyleSheet.create({
     marginTop: 2,
   },
 
-  // ── Card Transactions Section ──
+  // ── 3D Beveled Card Transactions Section ──
   txSectionCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
+    borderRadius: 20,
     padding: 16,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.03,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
+    shadowColor: '#0D1B3E',
+    shadowOpacity: 0.05,
     shadowRadius: 6,
     elevation: 2,
   },
@@ -2749,14 +3288,15 @@ const s = StyleSheet.create({
   pvLiveCard: {
     width: '100%',
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
+    borderRadius: 20,
     padding: 16,
-    marginTop: 16,
+    marginTop: 14,
     marginBottom: 14,
     borderWidth: 1.5,
-    borderColor: '#FEF3C7',
+    borderBottomWidth: 4,
+    borderColor: '#FCD34D',
     shadowColor: '#D97706',
-    shadowOpacity: 0.08,
+    shadowOpacity: 0.09,
     shadowRadius: 10,
     elevation: 3,
   },
@@ -2836,11 +3376,13 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#F59E0B',
-    borderRadius: 24,
-    height: 50,
+    borderRadius: 18,
+    height: 52,
     width: '100%',
     marginBottom: 18,
     gap: 8,
+    borderBottomWidth: 4,
+    borderBottomColor: '#B45309',
     shadowColor: '#F59E0B',
     shadowOpacity: 0.35,
     shadowRadius: 10,
@@ -2854,11 +3396,12 @@ const s = StyleSheet.create({
   merchantsShowcaseCard: {
     width: '100%',
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 14,
+    borderRadius: 20,
+    padding: 15,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
   },
   merchantsTitle: {
     fontSize: 11,
@@ -2900,11 +3443,12 @@ const s = StyleSheet.create({
   trustPillarItem: {
     flex: 1,
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    borderRadius: 18,
     padding: 12,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
   },
   trustPillarTitle: {
     fontSize: 11.5,
