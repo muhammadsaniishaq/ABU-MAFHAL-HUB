@@ -1258,7 +1258,6 @@ function AirtimeScreenContent() {
                                     <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#FDE68A', letterSpacing: 0.2 }}>
                                         ₦{formatCurrency(balance)}
                                     </Text>
-                                    <Ionicons name="add-circle" size={12.5} color="#FDE047" style={{ marginLeft: 5 }} />
                                 </TouchableOpacity>
                             )}
                         </Animated.View>
