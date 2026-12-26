@@ -184,7 +184,7 @@ export default function AppLayout() {
             <Tabs.Screen name="kyc" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="virtual-cards" options={{ href: null }} />
             <Tabs.Screen name="esim" options={{ href: null }} />
-            <Tabs.Screen name="transfer" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+            <Tabs.Screen name="transfer" options={{ href: null }} />
             <Tabs.Screen name="saved-cards" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="beneficiaries" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="support" options={{ href: null, tabBarStyle: { display: 'none' } }} />

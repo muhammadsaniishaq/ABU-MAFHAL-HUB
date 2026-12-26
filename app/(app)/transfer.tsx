@@ -15,6 +15,8 @@ import {
     Image,
     FlatList,
     Linking,
+    Animated,
+    RefreshControl,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -39,6 +41,52 @@ import ReceiptExportModal from '../../components/ReceiptExportModal';
 import { ratingService } from '../../services/ratingService';
 import ViewShot from 'react-native-view-shot';
 import { ABU_MAFHAL_LOGO_B64 } from '../../assets/images/logoB64';
+import NinFlagshipHeader from '../../components/nin/NinFlagshipHeader';
+import {
+    useNinSpotlightGuide,
+    NinSpotlightGuideOverlay,
+    NinTourStep,
+} from '../../components/nin/NinSpotlightGuide';
+
+const TRANSFER_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#0D1B3E', '#1E3A8A'],
+        accentColor: '#F59E0B',
+        tag: 'STEP 1 • LIVE WALLET SYNC',
+        title: 'Live Transferable Balance',
+        desc: 'Your ABU MAFHAL wallet balance updates automatically before and after every Bank or Member transfer. Tap anytime to fund your wallet.',
+    },
+    {
+        key: 'pass',
+        icon: 'shield-checkmark',
+        accent: ['#065F46', '#059669'],
+        accentColor: '#10B981',
+        tag: 'STEP 2 • 3D FLIPPABLE PASS',
+        title: 'Tap to Flip Your 3D Transfer Pass',
+        desc: 'View your security clearance and live transfer summary on the front. Tap Flip 3D to check NIBSS bank fees, ₦0 Member transfer rates & limits.',
+    },
+    {
+        key: 'modeTabs',
+        icon: 'swap-horizontal',
+        accent: ['#1E3A8A', '#2563EB'],
+        accentColor: '#3B82F6',
+        tag: 'STEP 3 • DUAL TRANSFER CHANNELS',
+        title: 'Bank Account or ₦0 Member',
+        desc: 'Choose "To Bank Account" for instant NIBSS transfers to any Nigerian bank, or "To Member" for 100% FREE instant wallet-to-wallet transfers.',
+    },
+    {
+        key: 'form',
+        icon: 'paper-plane',
+        accent: ['#92400E', '#D97706'],
+        accentColor: '#F59E0B',
+        tag: 'STEP 4 • AUTO-VERIFY & RECEIPTS',
+        title: 'Auto Name Lookup & PDF Receipts',
+        desc: 'Paste or type any 10-digit account number to verify the recipient automatically, then download or share official PDF & PNG receipts on WhatsApp.',
+        finishLabel: 'Start Transfer 🚀',
+    },
+];
 
 export interface BankItem {
     id: string;
@@ -331,6 +379,31 @@ export default function TransferScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const { settings } = useAppSettings();
+
+    // Flagship Spotlight Guide & 3D Flippable Transfer Pass (must stay above all early returns)
+    const guide = useNinSpotlightGuide('@transfer_hub_spotlight_v1', TRANSFER_TOUR_STEPS);
+    const [passFlipped, setPassFlipped] = useState(false);
+    const passFlipAnim = useRef(new Animated.Value(0)).current;
+    const [refreshing, setRefreshing] = useState(false);
+
+    const handleTogglePassFlip = useCallback(() => {
+        if (Platform.OS !== 'web') {
+            try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+        }
+        const next = !passFlipped;
+        setPassFlipped(next);
+        Animated.spring(passFlipAnim, {
+            toValue: next ? 1 : 0,
+            friction: 7,
+            tension: 58,
+            useNativeDriver: true,
+        }).start();
+    }, [passFlipped, passFlipAnim]);
+
+    const passFrontRotate = passFlipAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
+    const passBackRotate = passFlipAnim.interpolate({ inputRange: [0, 1], outputRange: ['180deg', '360deg'] });
+    const passFrontOpacity = passFlipAnim.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [1, 1, 0, 0] });
+    const passBackOpacity = passFlipAnim.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [0, 0, 1, 1] });
 
     // Mode: 'bank' = Bank Account Settlement | 'p2p' = Member-to-Member
     const [activeTab, setActiveTab] = useState<'bank' | 'p2p'>('bank');
@@ -1685,145 +1758,293 @@ export default function TransferScreen() {
         );
     }
 
+    const recipientReady = activeTab === 'bank' ? Boolean(selectedBank && accountName) : Boolean(matchedUser);
+    const amountReady = numAmount >= MIN_TRANSFER_AMOUNT && totalDebit <= userBalance;
+    const headerProgressRatio = isFormValid ? 1 : amountReady ? 0.72 : recipientReady ? 0.5 : 0.25;
+
     return (
         <View style={s.container}>
-            <StatusBar style="dark" />
+            <StatusBar style="light" />
 
-            {/* Top Gold Accent Line */}
-            <View style={s.goldTopLine} />
-
-            {/* Compact Header */}
-            <View style={[s.headerContainer, { paddingTop: Math.max(insets.top + 4, 28) }]}>
-                <View style={s.headerNavRow}>
-                    <TouchableOpacity
-                        onPress={() => router.back()}
-                        style={s.backBtn}
-                        activeOpacity={0.7}
-                    >
-                        <Ionicons name="arrow-back" size={17} color="#0F172A" />
-                    </TouchableOpacity>
-
-                    <View style={s.headerTitleCol}>
-                        <Text style={s.headerTitle}>Transfer Funds</Text>
-                        <View style={s.paystackPoweredRow}>
-                            <Ionicons name="shield-checkmark" size={11} color="#10B981" />
-                            <Text style={s.headerSubtitle}>256-Bit Encrypted Bank Network</Text>
+            {/* ── FLAGSHIP 3D MOTION ROYAL NAVY & GOLD HEADER ── */}
+            <NinFlagshipHeader
+                title="Transfer Funds"
+                badge={activeTab === 'p2p' ? '₦0 P2P' : 'NIBSS LIVE'}
+                badgeColor="#4ADE80"
+                icon="paper-plane"
+                balance={userBalance}
+                onBack={() => router.back()}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(bottomY) => {
+                    guide.headerBottomRef.current = bottomY;
+                }}
+                steps={[
+                    { n: '1', label: 'Recipient', done: recipientReady, active: !recipientReady },
+                    { n: '2', label: 'Amount', done: amountReady, active: recipientReady && !amountReady },
+                    { n: '3', label: 'Authorize', done: isFormValid, active: recipientReady && amountReady },
+                ]}
+                progressRatio={headerProgressRatio}
+                progressComplete={isFormValid}
+                subBar={
+                    <View style={s.headerSubRow}>
+                        <View style={s.headerSubLeft}>
+                            <Ionicons name="shield-checkmark" size={12} color="#4ADE80" />
+                            <Text style={s.headerSubText}>256-Bit Encrypted Bank Network</Text>
                         </View>
-                    </View>
-
-                    <TouchableOpacity
-                        onPress={fetchUserData}
-                        style={s.refreshBtn}
-                        activeOpacity={0.7}
-                    >
-                        <Ionicons
-                            name="sync-outline"
-                            size={15}
-                            color="#0F172A"
-                            style={loadingBalance ? { transform: [{ rotate: '45deg' }] } : undefined}
-                        />
-                    </TouchableOpacity>
-                </View>
-
-                {/* Compact Balance Card */}
-                <View style={s.balanceCard}>
-                    <View style={s.balanceLeft}>
-                        <View style={s.walletIconCircle}>
-                            <Ionicons name="wallet" size={14} color="#F59E0B" />
-                        </View>
-                        <View>
-                            <Text style={s.balanceLabel}>WALLET BALANCE</Text>
-                            <Text style={s.balanceAmount}>
-                                {showBalance ? `₦${userBalance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}` : '₦ ••••••••'}
-                            </Text>
-                        </View>
-                    </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        {userBalance > 0 && (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            {userBalance > 0 && isTransferUnlocked && (
+                                <TouchableOpacity
+                                    onPress={() => handleQuickAmountSelect('max')}
+                                    style={s.headerMaxPill}
+                                    activeOpacity={0.8}
+                                >
+                                    <Text style={s.headerMaxPillTxt}>MAX</Text>
+                                </TouchableOpacity>
+                            )}
                             <TouchableOpacity
-                                onPress={() => {
-                                    const maxTransfer = Math.max(0, userBalance - (activeTab === 'p2p' ? 0 : feeThreshold <= userBalance ? feeAbove10k : feeBelow10k));
-                                    if (maxTransfer > 0) {
-                                        setAmount(String(Math.floor(maxTransfer)));
-                                        if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                                    }
-                                }}
-                                style={s.useMaxChip}
-                                activeOpacity={0.7}
+                                onPress={fetchUserData}
+                                style={s.headerSyncPill}
+                                activeOpacity={0.8}
                             >
-                                <Text style={s.useMaxChipText}>MAX</Text>
+                                <Ionicons
+                                    name="sync-outline"
+                                    size={12.5}
+                                    color="#FDE68A"
+                                    style={loadingBalance ? { transform: [{ rotate: '45deg' }] } : undefined}
+                                />
+                                <Text style={s.headerSyncPillTxt}>Sync</Text>
                             </TouchableOpacity>
-                        )}
-                        <TouchableOpacity
-                            onPress={() => setShowBalance(!showBalance)}
-                            style={s.eyeToggleBtn}
-                            activeOpacity={0.7}
-                        >
-                            <Ionicons
-                                name={showBalance ? 'eye-outline' : 'eye-off-outline'}
-                                size={15}
-                                color="#D97706"
-                            />
-                        </TouchableOpacity>
+                        </View>
                     </View>
-                </View>
-            </View>
+                }
+            />
 
-            {/* Clean Segmented Tabs */}
-            <View style={s.tabsContainer}>
-                <TouchableOpacity
-                    onPress={() => {
-                        setActiveTab('bank');
-                        setTransferError(null);
-                        if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    }}
-                    style={[s.tabButton, activeTab === 'bank' && s.tabButtonActive]}
-                    activeOpacity={0.8}
-                >
-                    <Ionicons
-                        name="business"
-                        size={14}
-                        color={activeTab === 'bank' ? '#F59E0B' : '#64748B'}
-                    />
-                    <Text style={[s.tabButtonText, activeTab === 'bank' && s.tabButtonTextActive]}>
-                        To Bank Account
-                    </Text>
-                    <View style={[s.liveBadge, activeTab === 'bank' && s.liveBadgeActive]}>
-                        <Text style={[s.liveBadgeText, activeTab === 'bank' && s.liveBadgeTextActive]}>Direct</Text>
-                    </View>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                    onPress={() => {
-                        setActiveTab('p2p');
-                        setTransferError(null);
-                        if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    }}
-                    style={[s.tabButton, activeTab === 'p2p' && s.tabButtonActive]}
-                    activeOpacity={0.8}
-                >
-                    <Ionicons
-                        name="people"
-                        size={14}
-                        color={activeTab === 'p2p' ? '#F59E0B' : '#64748B'}
-                    />
-                    <Text style={[s.tabButtonText, activeTab === 'p2p' && s.tabButtonTextActive]}>
-                        To Member
-                    </Text>
-                    <View style={[s.freeTag, activeTab === 'p2p' && s.freeTagActive]}>
-                        <Text style={[s.freeTagText, activeTab === 'p2p' && s.freeTagTextActive]}>₦0 Fee</Text>
-                    </View>
-                </TouchableOpacity>
-            </View>
-
-            {/* Main Form Body with comfortable clearance above bottom tab bar */}
+            {/* Main Form Body with comfortable clearance above restored bottom tab bar */}
             <ScrollView
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={16}
                 style={s.scrollArea}
-                contentContainerStyle={[s.scrollContent, { paddingBottom: Math.max(insets.bottom + 95, 115) }]}
+                contentContainerStyle={[
+                    s.scrollContent,
+                    Platform.OS === 'web' && s.webContainer,
+                    { paddingBottom: Math.max(insets.bottom + 110, 125) },
+                ]}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={async () => {
+                            setRefreshing(true);
+                            await fetchUserData();
+                            setRefreshing(false);
+                        }}
+                        tintColor="#0D1B3E"
+                    />
+                }
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
             >
+                {/* ── 3D FLIPPABLE METALLIC NIBSS TRANSFER PASS ── */}
+                <Animated.View
+                    ref={guide.registerTarget('pass')}
+                    collapsable={false}
+                    onLayout={guide.registerLayoutY('pass')}
+                    style={[s.transferPassOuter, guide.getSpotlightAnimStyle('pass')]}
+                >
+                    {/* FRONT FACE: METALLIC ROYAL NAVY & GOLD */}
+                    <Animated.View
+                        pointerEvents={passFlipped ? 'none' : 'auto'}
+                        style={[
+                            s.transferPassFace,
+                            {
+                                opacity: passFrontOpacity,
+                                transform: [{ perspective: 1100 }, { rotateY: passFrontRotate }],
+                            },
+                        ]}
+                    >
+                        <TouchableOpacity activeOpacity={0.95} onPress={handleTogglePassFlip} style={{ flex: 1 }}>
+                            <LinearGradient
+                                colors={['#050C1F', '#0F2254', '#1A367A']}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 1 }}
+                                style={s.transferPassFrontGrad}
+                            >
+                                <View pointerEvents="none" style={s.passOrbTopRight} />
+                                <View pointerEvents="none" style={s.passOrbBottomLeft} />
+
+                                <View style={s.passTopRow}>
+                                    <View style={s.passStatusPill}>
+                                        <View style={[s.passStatusDot, { backgroundColor: isTransferUnlocked ? '#4ADE80' : '#F59E0B' }]} />
+                                        <Text style={s.passStatusText}>
+                                            {isTransferUnlocked
+                                                ? 'NIBSS INSTANT ACTIVE'
+                                                : isTransferCooldownActive
+                                                ? '24H COOLDOWN'
+                                                : isTransferPending
+                                                ? 'UNDER REVIEW'
+                                                : `TIER ${userKycTier || 1} GATE`}
+                                        </Text>
+                                    </View>
+
+                                    <TouchableOpacity
+                                        onPress={() => setShowBalance(!showBalance)}
+                                        style={s.passEyeBtn}
+                                        activeOpacity={0.75}
+                                    >
+                                        <Ionicons
+                                            name={showBalance ? 'eye-outline' : 'eye-off-outline'}
+                                            size={14}
+                                            color="#FDE68A"
+                                        />
+                                    </TouchableOpacity>
+                                </View>
+
+                                <View style={{ marginVertical: 4 }}>
+                                    <Text style={s.passLabel}>AVAILABLE TRANSFER WALLET</Text>
+                                    <Text style={s.passBalanceMain}>
+                                        {showBalance
+                                            ? `₦${userBalance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
+                                            : '₦ ••••••••'}
+                                    </Text>
+                                </View>
+
+                                <View style={s.passBottomRow}>
+                                    <Text style={s.passLivePreview} numberOfLines={1}>
+                                        {activeTab === 'bank' && accountName
+                                            ? `→ ${accountName} (${selectedBank?.name?.split(' ')[0] || 'Bank'})`
+                                            : activeTab === 'p2p' && matchedUser
+                                            ? `→ ${matchedUser.full_name} (₦0 Fee)`
+                                            : 'Instant Bank (<15s) • ₦0 P2P Member'}
+                                    </Text>
+                                    <View style={s.passFlipChip}>
+                                        <Ionicons name="sync" size={11} color="#FDE68A" />
+                                        <Text style={s.passFlipChipTxt}>Fees 3D</Text>
+                                    </View>
+                                </View>
+                            </LinearGradient>
+                        </TouchableOpacity>
+                    </Animated.View>
+
+                    {/* BACK FACE: LIVE FEE SCHEDULE & SECURITY GUARANTEE */}
+                    <Animated.View
+                        pointerEvents={passFlipped ? 'auto' : 'none'}
+                        style={[
+                            s.transferPassFace,
+                            s.transferPassFaceBack,
+                            {
+                                opacity: passBackOpacity,
+                                transform: [{ perspective: 1100 }, { rotateY: passBackRotate }],
+                            },
+                        ]}
+                    >
+                        <TouchableOpacity activeOpacity={0.95} onPress={handleTogglePassFlip} style={{ flex: 1 }}>
+                            <LinearGradient
+                                colors={['#061A2C', '#0A2E47', '#064E3B']}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 1 }}
+                                style={s.transferPassBackGrad}
+                            >
+                                <View style={s.passTopRow}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                                        <Ionicons name="pricetag" size={13} color="#34D399" />
+                                        <Text style={[s.passStatusText, { color: '#A7F3D0' }]}>LIVE TRANSFER FEE SCHEDULE</Text>
+                                    </View>
+                                    <View style={s.passFlipChip}>
+                                        <Ionicons name="return-up-back" size={11} color="#A7F3D0" />
+                                        <Text style={[s.passFlipChipTxt, { color: '#A7F3D0' }]}>Return</Text>
+                                    </View>
+                                </View>
+
+                                <View style={s.passFeesGrid}>
+                                    <View style={s.passFeeTile}>
+                                        <Text style={s.passFeeTileLbl}>&lt; ₦{feeThreshold.toLocaleString()}</Text>
+                                        <Text style={s.passFeeTileVal}>₦{feeBelow10k}</Text>
+                                    </View>
+                                    <View style={s.passFeeTile}>
+                                        <Text style={s.passFeeTileLbl}>₦{feeThreshold.toLocaleString()}+</Text>
+                                        <Text style={s.passFeeTileVal}>₦{feeAbove10k}</Text>
+                                    </View>
+                                    <View style={[s.passFeeTile, { borderColor: 'rgba(52, 211, 153, 0.45)' }]}>
+                                        <Text style={s.passFeeTileLbl}>P2P Member</Text>
+                                        <Text style={[s.passFeeTileVal, { color: '#6EE7B7' }]}>₦0 FREE</Text>
+                                    </View>
+                                </View>
+
+                                <View style={s.passBottomRow}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                                        <Ionicons name="shield-checkmark" size={12} color="#34D399" />
+                                        <Text style={s.passLivePreview}>
+                                            Device 2FA + PIN + 100% Auto-Refund Guard
+                                        </Text>
+                                    </View>
+                                </View>
+                            </LinearGradient>
+                        </TouchableOpacity>
+                    </Animated.View>
+                </Animated.View>
+
+                {/* ── CLEAN 3D BEVELED SEGMENTED TABS ── */}
+                <Animated.View
+                    ref={guide.registerTarget('modeTabs')}
+                    collapsable={false}
+                    onLayout={guide.registerLayoutY('modeTabs')}
+                    style={[s.tabsContainer, guide.getSpotlightAnimStyle('modeTabs')]}
+                >
+                    <TouchableOpacity
+                        onPress={() => {
+                            setActiveTab('bank');
+                            setTransferError(null);
+                            if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        }}
+                        style={[s.tabButton, activeTab === 'bank' && s.tabButtonActive]}
+                        activeOpacity={0.8}
+                    >
+                        <Ionicons
+                            name="business"
+                            size={14}
+                            color={activeTab === 'bank' ? '#F59E0B' : '#64748B'}
+                        />
+                        <Text style={[s.tabButtonText, activeTab === 'bank' && s.tabButtonTextActive]}>
+                            To Bank Account
+                        </Text>
+                        <View style={[s.liveBadge, activeTab === 'bank' && s.liveBadgeActive]}>
+                            <Text style={[s.liveBadgeText, activeTab === 'bank' && s.liveBadgeTextActive]}>Direct</Text>
+                        </View>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        onPress={() => {
+                            setActiveTab('p2p');
+                            setTransferError(null);
+                            if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        }}
+                        style={[s.tabButton, activeTab === 'p2p' && s.tabButtonActive]}
+                        activeOpacity={0.8}
+                    >
+                        <Ionicons
+                            name="people"
+                            size={14}
+                            color={activeTab === 'p2p' ? '#F59E0B' : '#64748B'}
+                        />
+                        <Text style={[s.tabButtonText, activeTab === 'p2p' && s.tabButtonTextActive]}>
+                            To Member
+                        </Text>
+                        <View style={[s.freeTag, activeTab === 'p2p' && s.freeTagActive]}>
+                            <Text style={[s.freeTagText, activeTab === 'p2p' && s.freeTagTextActive]}>₦0 Fee</Text>
+                        </View>
+                    </TouchableOpacity>
+                </Animated.View>
+
                 <DynamicBanners placement="transfer" />
+
+                <Animated.View
+                    ref={guide.registerTarget('form')}
+                    collapsable={false}
+                    onLayout={guide.registerLayoutY('form')}
+                    style={guide.getSpotlightAnimStyle('form')}
+                >
 
                 {activeTab === 'bank' ? (
                     // ── MODE 1: NIGERIAN BANK TRANSFER ─────
@@ -1958,12 +2179,32 @@ export default function TransferScreen() {
                                 keyboardType="number-pad"
                                 maxLength={10}
                             />
-                            {isResolvingAccount && (
+                            {isResolvingAccount ? (
                                 <ActivityIndicator size="small" color="#F59E0B" style={{ marginLeft: 4 }} />
-                            )}
-                            {!isResolvingAccount && accountName ? (
+                            ) : accountName ? (
                                 <Ionicons name="checkmark-circle" size={16} color="#10B981" />
-                            ) : null}
+                            ) : (
+                                <TouchableOpacity
+                                    onPress={async () => {
+                                        try {
+                                            const raw = await Clipboard.getStringAsync();
+                                            if (raw) {
+                                                const match10 = raw.replace(/[\s\-().]/g, '').match(/\d{10}/);
+                                                const cleaned = match10 ? match10[0] : raw.replace(/\D/g, '').slice(0, 10);
+                                                if (cleaned) {
+                                                    setAccountNumber(cleaned);
+                                                    if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                                                }
+                                            }
+                                        } catch (_) {}
+                                    }}
+                                    style={s.smartPastePill}
+                                    activeOpacity={0.75}
+                                >
+                                    <Ionicons name="clipboard-outline" size={11} color="#0D1B3E" />
+                                    <Text style={s.smartPasteTxt}>Paste</Text>
+                                </TouchableOpacity>
+                            )}
                         </View>
 
                         {/* Prompt to select bank if 10 digits entered without bank */}
@@ -2706,6 +2947,7 @@ export default function TransferScreen() {
                         )}
                     </View>
                 )}
+                </Animated.View>
 
                 {/* ── RECENT TRANSFER HISTORY (SECURE & AUDITED) ───── */}
                 <View style={[s.card, { marginTop: 14 }]}>
@@ -3296,6 +3538,9 @@ export default function TransferScreen() {
                     fetchUserData();
                 }}
             />
+
+            {/* ── LUMINOUS 3D FROSTED LIGHT-GLASS SPOTLIGHT GUIDE ── */}
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
         </View>
     );
 }
@@ -3423,8 +3668,7 @@ const s = StyleSheet.create({
     },
     tabsContainer: {
         flexDirection: 'row',
-        paddingHorizontal: 12,
-        marginTop: 8,
+        marginBottom: 10,
         gap: 8,
     },
     tabButton: {
@@ -3432,23 +3676,26 @@ const s = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        paddingVertical: 8,
+        paddingVertical: 10,
         paddingHorizontal: 10,
         backgroundColor: '#FFFFFF',
-        borderRadius: 10,
+        borderRadius: 15,
         borderWidth: 1,
-        borderColor: '#E2E8F0',
+        borderBottomWidth: 3.5,
+        borderColor: '#CBD5E1',
         gap: 5,
     },
     tabButtonActive: {
-        backgroundColor: '#0F172A',
-        borderColor: '#D97706',
-        borderWidth: 1.5,
-        shadowColor: '#0F172A',
-        shadowOffset: { width: 0, height: 2 },
+        backgroundColor: '#0D1B3E',
+        borderColor: '#0D1B3E',
+        borderBottomColor: '#F5A623',
+        borderWidth: 1,
+        borderBottomWidth: 4,
+        shadowColor: '#0D1B3E',
+        shadowOffset: { width: 0, height: 3 },
         shadowOpacity: 0.2,
-        shadowRadius: 4,
-        elevation: 2,
+        shadowRadius: 6,
+        elevation: 3,
     },
     tabButtonText: {
         color: '#64748B',
@@ -3503,19 +3750,256 @@ const s = StyleSheet.create({
         flex: 1,
     },
     scrollContent: {
-        padding: 12,
+        paddingHorizontal: 14,
+        paddingTop: 12,
+    },
+    webContainer: {
+        alignSelf: 'center',
+        width: '100%',
+        maxWidth: 680,
+    },
+    headerSubRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+    headerSubLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+    },
+    headerSubText: {
+        color: '#CBD5E1',
+        fontSize: 10.5,
+        fontWeight: '700',
+    },
+    headerMaxPill: {
+        backgroundColor: 'rgba(245, 166, 35, 0.22)',
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 9,
+        borderWidth: 1,
+        borderColor: 'rgba(245, 166, 35, 0.5)',
+    },
+    headerMaxPillTxt: {
+        color: '#FDE68A',
+        fontSize: 9.5,
+        fontWeight: '900',
+    },
+    headerSyncPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        backgroundColor: 'rgba(255, 255, 255, 0.11)',
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        borderRadius: 9,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.20)',
+    },
+    headerSyncPillTxt: {
+        color: '#F8FAFC',
+        fontSize: 10,
+        fontWeight: '800',
+    },
+    transferPassOuter: {
+        height: 156,
+        marginBottom: 12,
+        position: 'relative',
+    },
+    transferPassFace: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backfaceVisibility: 'hidden',
+    },
+    transferPassFaceBack: {
+        zIndex: 2,
+    },
+    transferPassFrontGrad: {
+        flex: 1,
+        borderRadius: 22,
+        padding: 15,
+        borderWidth: 1.5,
+        borderBottomWidth: 4,
+        borderColor: 'rgba(245, 166, 35, 0.55)',
+        justifyContent: 'space-between',
+        overflow: 'hidden',
+        shadowColor: '#050C1F',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.22,
+        shadowRadius: 12,
+        elevation: 7,
+    },
+    transferPassBackGrad: {
+        flex: 1,
+        borderRadius: 22,
+        padding: 15,
+        borderWidth: 1.5,
+        borderBottomWidth: 4,
+        borderColor: 'rgba(52, 211, 153, 0.52)',
+        justifyContent: 'space-between',
+        overflow: 'hidden',
+        shadowColor: '#061A2C',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.22,
+        shadowRadius: 12,
+        elevation: 7,
+    },
+    passOrbTopRight: {
+        position: 'absolute',
+        right: -28,
+        top: -28,
+        width: 112,
+        height: 112,
+        borderRadius: 56,
+        borderWidth: 12,
+        borderColor: 'rgba(245, 166, 35, 0.14)',
+    },
+    passOrbBottomLeft: {
+        position: 'absolute',
+        left: -26,
+        bottom: -32,
+        width: 90,
+        height: 90,
+        borderRadius: 45,
+        backgroundColor: 'rgba(16, 185, 129, 0.11)',
+    },
+    passTopRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+    passStatusPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        backgroundColor: 'rgba(255, 255, 255, 0.11)',
+        paddingHorizontal: 8,
+        paddingVertical: 3.5,
+        borderRadius: 9,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.18)',
+    },
+    passStatusDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 3,
+    },
+    passStatusText: {
+        color: '#E2E8F0',
+        fontSize: 8.5,
+        fontWeight: '900',
+        letterSpacing: 0.6,
+    },
+    passEyeBtn: {
+        width: 28,
+        height: 28,
+        borderRadius: 10,
+        backgroundColor: 'rgba(255, 255, 255, 0.12)',
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.18)',
+    },
+    passLabel: {
+        color: '#CBD5E1',
+        fontSize: 9,
+        fontWeight: '800',
+        letterSpacing: 0.8,
+    },
+    passBalanceMain: {
+        color: '#FFFFFF',
+        fontSize: 25,
+        fontWeight: '900',
+        letterSpacing: -0.5,
+        marginTop: 2,
+    },
+    passBottomRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+    },
+    passLivePreview: {
+        flex: 1,
+        color: '#CBD5E1',
+        fontSize: 10.5,
+        fontWeight: '700',
+    },
+    passFlipChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        backgroundColor: 'rgba(245, 166, 35, 0.18)',
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 9,
+        borderWidth: 1,
+        borderColor: 'rgba(245, 166, 35, 0.42)',
+    },
+    passFlipChipTxt: {
+        color: '#FDE68A',
+        fontSize: 9.5,
+        fontWeight: '900',
+    },
+    passFeesGrid: {
+        flexDirection: 'row',
+        gap: 8,
+    },
+    passFeeTile: {
+        flex: 1,
+        backgroundColor: 'rgba(255, 255, 255, 0.09)',
+        borderRadius: 11,
+        paddingVertical: 7,
+        paddingHorizontal: 8,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.16)',
+        alignItems: 'center',
+    },
+    passFeeTileLbl: {
+        color: '#94A3B8',
+        fontSize: 8.5,
+        fontWeight: '800',
+    },
+    passFeeTileVal: {
+        color: '#FDE68A',
+        fontSize: 13,
+        fontWeight: '900',
+        marginTop: 2,
+    },
+    smartPastePill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 3,
+        backgroundColor: '#FEF3C7',
+        borderWidth: 1,
+        borderBottomWidth: 2,
+        borderColor: '#F59E0B',
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 8,
+        marginLeft: 4,
+    },
+    smartPasteTxt: {
+        color: '#0D1B3E',
+        fontSize: 10,
+        fontWeight: '900',
     },
     card: {
         backgroundColor: '#FFFFFF',
-        borderRadius: 14,
-        padding: 12,
+        borderRadius: 20,
+        padding: 15,
         borderWidth: 1,
-        borderColor: '#E2E8F0',
-        shadowColor: '#64748B',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.05,
-        shadowRadius: 4,
-        elevation: 1,
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
+        shadowColor: '#0D1B3E',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.06,
+        shadowRadius: 8,
+        elevation: 3,
     },
     cardHeaderRow: {
         flexDirection: 'row',
@@ -4242,19 +4726,21 @@ const s = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        height: 46,
-        borderRadius: 12,
-        marginTop: 12,
+        height: 50,
+        borderRadius: 16,
+        marginTop: 14,
     },
     submitBtnActive: {
-        backgroundColor: '#D97706',
+        backgroundColor: '#0D1B3E',
         borderWidth: 1,
-        borderColor: '#B45309',
-        shadowColor: '#D97706',
-        shadowOffset: { width: 0, height: 3 },
-        shadowOpacity: 0.25,
-        shadowRadius: 6,
-        elevation: 4,
+        borderBottomWidth: 4,
+        borderColor: '#0D1B3E',
+        borderBottomColor: '#F5A623',
+        shadowColor: '#0D1B3E',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.24,
+        shadowRadius: 8,
+        elevation: 5,
     },
     submitBtnDisabled: {
         backgroundColor: '#F1F5F9',
