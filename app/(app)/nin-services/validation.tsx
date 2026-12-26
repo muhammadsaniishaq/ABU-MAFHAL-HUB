@@ -1,15 +1,58 @@
-import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Dimensions, Image, Platform, Modal, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Dimensions, Image, Platform, Modal, StyleSheet, Animated } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as ExpoClipboard from 'expo-clipboard';
 import { supabase } from '../../../services/supabase';
 import { api } from '../../../services/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusResult } from '../../../components/StatusResult';
 import { verificationHistory, extractFullName } from '../../../services/verificationHistory';
+import NinFlagshipHeader from '../../../components/nin/NinFlagshipHeader';
+import { useNinSpotlightGuide, NinSpotlightGuideOverlay, NinTourStep } from '../../../components/nin/NinSpotlightGuide';
+
+const VALIDATION_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#F5A623', '#D97706'],
+        accentColor: '#F5A623',
+        tag: 'STEP 1 • WALLET BALANCE',
+        title: 'Live Verification Balance',
+        desc: 'Your balance appears live at the top. Tap it anytime to fund your wallet before submitting a NIMC validation.',
+    },
+    {
+        key: 'status',
+        icon: 'construct',
+        accent: ['#2563EB', '#1D4ED8'],
+        accentColor: '#2563EB',
+        tag: 'STEP 2 • ISSUE TYPE',
+        title: 'Select Validation Reason',
+        desc: 'Pick the exact issue to resolve — No Record Found, Update Record, Modification Validation, V-NIN, or Photo Error.',
+    },
+    {
+        key: 'slip',
+        icon: 'document-text',
+        accent: ['#8B5CF6', '#6D28D9'],
+        accentColor: '#8B5CF6',
+        tag: 'STEP 3 • OPTIONAL SLIP',
+        title: 'Include Premium Slip',
+        desc: 'Choose whether to request validation only or attach an official Premium NIMC slip once completed.',
+    },
+    {
+        key: 'input',
+        icon: 'shield-checkmark',
+        accent: ['#10B981', '#059669'],
+        accentColor: '#10B981',
+        tag: 'STEP 4 • SUBMIT & TRACK',
+        title: 'Paste NIN / Tracking ID',
+        desc: 'Paste your 11-digit NIN or Tracking ID in one tap, confirm consent, and submit. Track every request below in History.',
+        finishLabel: 'Start Validation',
+    },
+];
 
 const DEFAULT_STATUS_TYPES = [
     { id: 'val_no_record', db_id: 'val_no_record', name: 'No Record Found', price: 900 },
@@ -28,6 +71,7 @@ const DEFAULT_SLIP_TYPES = [
 export default function ValidationScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
+    const guide = useNinSpotlightGuide('@nin_validation_spotlight_v1', VALIDATION_TOUR_STEPS);
     
     // Selection States
     const [selectedStatus, setSelectedStatus] = useState('val_no_record');
@@ -269,59 +313,47 @@ export default function ValidationScreen() {
 
     if (result) {
         return (
-            <View style={{ flex: 1, backgroundColor: '#f8fafc' }}>
-                <Stack.Screen options={{ 
-                    title: 'Validation Status', 
-                    headerStyle: { backgroundColor: '#060d21' }, 
-                    headerTintColor: '#fff', 
-                    headerShadowVisible: false,
-                    headerRight: () => (
-                        <TouchableOpacity onPress={() => router.push('/nin-services/history?tab=validation')} style={{ marginRight: 8 }}>
-                            <Ionicons name="time-outline" size={22} color="#fff" />
-                        </TouchableOpacity>
-                    )
-                }} />
-                
-                {/* Header Banner */}
-                <LinearGradient colors={['#060d21', '#121F42']} style={{ paddingTop: insets.top > 0 ? insets.top + 12 : 24, paddingBottom: 48, paddingHorizontal: 16, alignItems: 'center' }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                        <Ionicons name="shield-checkmark" size={16} color="#f5a623" />
-                        <Text style={{ color: '#fff', fontWeight: '900', fontSize: 13, marginLeft: 6, textTransform: 'uppercase', letterSpacing: 0.5 }}>Validation Details</Text>
-                    </View>
-                    <Text style={{ color: '#94a3b8', fontSize: 10, letterSpacing: 1, textTransform: 'uppercase', marginTop: 2 }}>NIN Validation Completed</Text>
-                </LinearGradient>
+            <View style={{ flex: 1, backgroundColor: '#F1F5F9' }}>
+                <Stack.Screen options={{ headerShown: false }} />
+                <StatusBar style="light" />
+                <NinFlagshipHeader
+                    title="Validation Status"
+                    badge="COMPLETED"
+                    icon="shield-checkmark"
+                    balance={userBalance}
+                    onBack={() => setResult(null)}
+                />
 
-                <ScrollView style={{ flex: 1, paddingHorizontal: 12, marginTop: -32 }} contentContainerStyle={{ paddingBottom: 80 }}>
-                    <View style={{ backgroundColor: '#fff', borderRadius: 16, padding: 16, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 6, elevation: 2, marginBottom: 16 }}>
+                <ScrollView
+                    style={{ flex: 1, paddingHorizontal: 14 }}
+                    contentContainerStyle={{ paddingTop: 16, paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 80 }}
+                >
+                    <View style={{ backgroundColor: '#fff', borderRadius: 20, padding: 16, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1', shadowColor: '#0F172A', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.08, shadowRadius: 12, elevation: 4, marginBottom: 16 }}>
                         <StatusResult result={result} title="Validation Status Report" />
                     </View>
 
-                    {/* Back Button */}
-                    <TouchableOpacity 
-                        onPress={() => setResult(null)} 
-                        style={{ height: 48, borderRadius: 12, backgroundColor: '#060d21', alignItems: 'center', justifyContent: 'center', width: '100%', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 2, elevation: 1 }}
-                        activeOpacity={0.8}
+                    <TouchableOpacity
+                        onPress={() => setResult(null)}
+                        activeOpacity={0.86}
+                        style={{ borderRadius: 16, overflow: 'hidden', borderBottomWidth: 4, borderBottomColor: '#F5A623' }}
                     >
-                        <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13, letterSpacing: 0.5 }}>RUN ANOTHER VALIDATION</Text>
+                        <LinearGradient colors={['#060F29', '#0D1B3E', '#1D3E8A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ height: 52, alignItems: 'center', justifyContent: 'center' }}>
+                            <Text style={{ color: '#fff', fontWeight: '900', fontSize: 13.5, letterSpacing: 0.5 }}>RUN ANOTHER VALIDATION</Text>
+                        </LinearGradient>
                     </TouchableOpacity>
                 </ScrollView>
             </View>
         );
     }
 
+    const totalFee =
+        (statusTypes.find((s) => s.id === selectedStatus)?.price || 0) +
+        (slipTypes.find((s) => s.id === selectedSlip)?.price || 0);
+    const hasInput = nin.trim().length >= 8;
+
     return (
         <View style={styles.container}>
-            <Stack.Screen options={{ 
-                title: 'Validation', 
-                headerStyle: { backgroundColor: '#060d21' }, 
-                headerTintColor: '#fff', 
-                headerShadowVisible: false,
-                headerRight: () => (
-                    <TouchableOpacity onPress={() => router.push('/nin-services/history')} style={{ marginRight: 8 }}>
-                        <Ionicons name="time-outline" size={22} color="#fff" />
-                    </TouchableOpacity>
-                )
-            }} />
+            <Stack.Screen options={{ headerShown: false }} />
             <StatusBar style="light" />
 
             {/* Premium Loader Modal */}
@@ -488,52 +520,60 @@ export default function ValidationScreen() {
                 </View>
             </Modal>
 
-            {/* Main Header Row */}
-            <View style={[styles.customHeader, { paddingTop: insets.top > 0 ? insets.top + 8 : 16 }]}>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <View style={styles.headerIconContainer}>
-                        <Ionicons name="shield-checkmark" size={22} color="#ffffff" />
-                    </View>
-                    <View style={{ marginLeft: 12 }}>
-                        <Text style={styles.headerMainTitle}>Validation</Text>
-                        <Text style={styles.headerSubTitle}>NIN validation request</Text>
-                    </View>
-                </View>
-            </View>
+            {/* Flagship 3D Motion Navy Header */}
+            <NinFlagshipHeader
+                title="NIN Validation"
+                badge="24-48H"
+                icon="shield-checkmark"
+                balance={userBalance}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+                steps={[
+                    { n: '1', label: 'Reason', done: true },
+                    { n: '2', label: 'Slip', done: true },
+                    { n: '3', label: 'Submit', done: hasInput && isAgreed, active: !hasInput },
+                ]}
+                progressRatio={hasInput && isAgreed ? 1 : 0.66}
+                progressComplete={hasInput && isAgreed}
+            />
 
-            <ScrollView style={{ flex: 1, paddingHorizontal: 12 }} contentContainerStyle={styles.scrollContent}>
-                
-                {/* Processing time badge */}
-                <View style={styles.processingTimeBadge}>
-                    <Ionicons name="time-outline" size={14} color="#d97706" style={{ marginRight: 6 }} />
-                    <Text style={styles.processingTimeText}>
-                        Processing time: <Text style={{ fontWeight: '800' }}>24h to 48h</Text>
-                    </Text>
-                </View>
-
-                {/* Wallet Balance widget */}
-                <View style={styles.walletBar}>
-                    <View style={styles.walletLeft}>
-                        <Ionicons name="wallet-outline" size={20} color="#060d21" />
-                        <View style={{ marginLeft: 8 }}>
-                            <Text style={styles.walletLabel}>Verification Balance</Text>
-                            <Text style={styles.walletVal}>
-                                {userBalance !== null ? `₦${userBalance.toLocaleString()}` : 'Loading...'}
-                            </Text>
-                        </View>
+            <ScrollView
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={16}
+                showsVerticalScrollIndicator={false}
+                style={{ flex: 1, paddingHorizontal: 12 }}
+                contentContainerStyle={[
+                    styles.scrollContent,
+                    { paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 80 },
+                ]}
+            >
+                {/* Processing time & History Shortcut Pill */}
+                <View style={[styles.processingTimeBadge, { justifyContent: 'space-between' }]}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <Ionicons name="time-outline" size={14} color="#d97706" style={{ marginRight: 6 }} />
+                        <Text style={styles.processingTimeText}>
+                            Processing time: <Text style={{ fontWeight: '800' }}>24h to 48h</Text>
+                        </Text>
                     </View>
-                    <TouchableOpacity 
-                        style={styles.fundBtn}
-                        onPress={() => router.push('/(app)/wallet')}
-                        activeOpacity={0.8}
+                    <TouchableOpacity
+                        onPress={() => router.push('/(app)/nin-services/history?tab=validation' as any)}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#0D1B3E', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10 }}
                     >
-                        <Ionicons name="add-circle" size={14} color="#ffffff" />
-                        <Text style={styles.fundBtnText}>Fund</Text>
+                        <Ionicons name="time-outline" size={11} color="#FDE68A" />
+                        <Text style={{ color: '#FDE68A', fontSize: 10, fontWeight: '800' }}>All Logs</Text>
                     </TouchableOpacity>
                 </View>
 
                 {/* 1. DETAILS NEEDED */}
-                <View style={styles.card}>
+                <Animated.View
+                    ref={guide.registerTarget('status')}
+                    onLayout={guide.registerLayoutY('status')}
+                    collapsable={false}
+                    style={[styles.card, guide.getSpotlightAnimStyle('status')]}
+                >
                     <View style={styles.cardHeader}>
                         <View style={styles.stepBadge}>
                             <Text style={styles.stepBadgeText}>1</Text>
@@ -564,10 +604,15 @@ export default function ValidationScreen() {
                             )
                         })}
                     </View>
-                </View>
+                </Animated.View>
 
                 {/* 2. SLIP TYPE */}
-                <View style={styles.card}>
+                <Animated.View
+                    ref={guide.registerTarget('slip')}
+                    onLayout={guide.registerLayoutY('slip')}
+                    collapsable={false}
+                    style={[styles.card, guide.getSpotlightAnimStyle('slip')]}
+                >
                     <View style={styles.cardHeader}>
                         <View style={styles.stepBadge}>
                             <Text style={styles.stepBadgeText}>2</Text>
@@ -605,10 +650,15 @@ export default function ValidationScreen() {
                             )
                         })}
                     </View>
-                </View>
+                </Animated.View>
 
                 {/* 3. SUPPLY TRACKING / NIN */}
-                <View style={styles.card}>
+                <Animated.View
+                    ref={guide.registerTarget('input')}
+                    onLayout={guide.registerLayoutY('input')}
+                    collapsable={false}
+                    style={[styles.card, guide.getSpotlightAnimStyle('input')]}
+                >
                     <View style={styles.cardHeader}>
                         <View style={styles.stepBadge}>
                             <Text style={styles.stepBadgeText}>3</Text>
@@ -617,9 +667,23 @@ export default function ValidationScreen() {
                     </View>
                     
                     <View style={{ marginBottom: 12 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
-                            <Ionicons name="card-outline" size={14} color="#64748b" style={{ marginRight: 6 }} />
-                            <Text style={styles.labelHeader}>Tracking ID / NIN</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                <Ionicons name="card-outline" size={14} color="#64748b" style={{ marginRight: 6 }} />
+                                <Text style={styles.labelHeader}>Tracking ID / NIN</Text>
+                            </View>
+                            <TouchableOpacity
+                                onPress={async () => {
+                                    try {
+                                        const txt = await ExpoClipboard.getStringAsync();
+                                        if (txt && txt.trim()) setNin(txt.trim().replace(/\s+/g, ''));
+                                    } catch (_) {}
+                                }}
+                                style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 }}
+                            >
+                                <Ionicons name="clipboard-outline" size={12} color="#1D4ED8" />
+                                <Text style={{ fontSize: 11, fontWeight: '800', color: '#1D4ED8' }}>Paste</Text>
+                            </TouchableOpacity>
                         </View>
                         <View style={styles.inputContainer}>
                             <TextInput
@@ -627,7 +691,7 @@ export default function ValidationScreen() {
                                 placeholderTextColor="#94a3b8"
                                 style={styles.inputStyleCentered}
                                 value={nin} 
-                                onChangeText={setNin} 
+                                onChangeText={(t) => setNin(t.replace(/\s+/g, ''))} 
                                 editable={!loading}
                             />
                         </View>
@@ -650,24 +714,34 @@ export default function ValidationScreen() {
                         </Text>
                     </TouchableOpacity>
 
-                    {/* Submit Button */}
+                    {/* 3D Navy & Gold Submit Button */}
                     <TouchableOpacity 
                         onPress={handleVerify} 
                         disabled={loading || !nin.trim() || !isAgreed} 
-                        style={[
-                            styles.verifyButton,
-                            (loading || !nin.trim() || !isAgreed) ? styles.verifyButtonDisabled : styles.verifyButtonActive
-                        ]}
-                        activeOpacity={0.8}
+                        activeOpacity={0.86}
+                        style={{
+                            borderRadius: 16,
+                            overflow: 'hidden',
+                            borderBottomWidth: 4,
+                            borderBottomColor: (loading || !nin.trim() || !isAgreed) ? '#94A3B8' : '#F5A623',
+                            opacity: (loading || !nin.trim() || !isAgreed) ? 0.65 : 1,
+                        }}
                     >
-                        {loading ? <ActivityIndicator color="#ffffff" size="small" /> : (
-                            <>
-                                <Ionicons name="shield-checkmark" size={16} color="#ffffff" style={{ marginRight: 6 }} />
-                                <Text style={styles.verifyButtonText}>Submit</Text>
-                            </>
-                        )}
+                        <LinearGradient
+                            colors={(loading || !nin.trim() || !isAgreed) ? ['#94A3B8', '#64748B'] : ['#060F29', '#0D1B3E', '#1D3E8A']}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 0 }}
+                            style={{ height: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+                        >
+                            {loading ? <ActivityIndicator color="#F5A623" size="small" /> : (
+                                <>
+                                    <Ionicons name="shield-checkmark" size={17} color="#F5A623" />
+                                    <Text style={styles.verifyButtonText}>SUBMIT VALIDATION • ₦{totalFee.toLocaleString()}</Text>
+                                </>
+                            )}
+                        </LinearGradient>
                     </TouchableOpacity>
-                </View>
+                </Animated.View>
 
                 {/* FAQ / Guidelines Section */}
                 <View style={styles.card}>
@@ -799,6 +873,8 @@ export default function ValidationScreen() {
                     )}
                 </View>
             </ScrollView>
+
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
         </View>
     );
 }
@@ -1027,16 +1103,17 @@ const styles = StyleSheet.create({
     },
     card: {
         backgroundColor: '#ffffff',
-        borderRadius: 20,
+        borderRadius: 22,
         padding: 16,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.04,
-        shadowRadius: 8,
-        elevation: 1,
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.07,
+        shadowRadius: 12,
+        elevation: 4,
         marginBottom: 16,
         borderWidth: 1,
-        borderColor: '#e2e8f0',
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
         marginHorizontal: 4,
     },
     cardHeader: {

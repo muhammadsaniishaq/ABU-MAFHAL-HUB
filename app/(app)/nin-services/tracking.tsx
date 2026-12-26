@@ -1,10 +1,11 @@
-import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Dimensions, Image, Platform, Modal, StyleSheet, Clipboard } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Dimensions, Image, Platform, Modal, StyleSheet, Animated } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as ExpoClipboard from 'expo-clipboard';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { supabase } from '../../../services/supabase';
@@ -12,6 +13,39 @@ import { api } from '../../../services/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusResult } from '../../../components/StatusResult';
 import { verificationHistory, extractFullName } from '../../../services/verificationHistory';
+import NinFlagshipHeader from '../../../components/nin/NinFlagshipHeader';
+import { useNinSpotlightGuide, NinSpotlightGuideOverlay, NinTourStep } from '../../../components/nin/NinSpotlightGuide';
+
+const TRACKING_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#F5A623', '#D97706'],
+        accentColor: '#F5A623',
+        tag: 'STEP 1 • WALLET BALANCE',
+        title: 'Live Tracking Balance',
+        desc: 'Check your wallet balance at the top before querying an enrollment Tracking ID. Tap to fund anytime.',
+    },
+    {
+        key: 'slip',
+        icon: 'sparkles',
+        accent: ['#8B5CF6', '#6D28D9'],
+        accentColor: '#8B5CF6',
+        tag: 'STEP 2 • PERSONALIZATION SLIP',
+        title: 'Select Slip Layout',
+        desc: 'Confirm the NIMC Personalization layout and live service fee before checking the enrollment status.',
+    },
+    {
+        key: 'input',
+        icon: 'card',
+        accent: ['#10B981', '#059669'],
+        accentColor: '#10B981',
+        tag: 'STEP 3 • PASTE TRACKING ID',
+        title: 'Paste Tracking ID & Check',
+        desc: 'Tap Paste to insert the NIMC Tracking ID cleanly, tick consent, and run instant Personalization status lookup.',
+        finishLabel: 'Start Tracking',
+    },
+];
 
 const DEFAULT_SLIP_TYPES = [
     { id: 'pers_status', db_id: 'pers_status', name: 'Personalization', price: 250, image: require('../../../assets/images/premium.png') }
@@ -20,6 +54,7 @@ const DEFAULT_SLIP_TYPES = [
 export default function TrackingScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
+    const guide = useNinSpotlightGuide('@nin_tracking_spotlight_v1', TRACKING_TOUR_STEPS);
     
     // Selection States
     const [selectedSlip, setSelectedSlip] = useState('pers_status');
@@ -347,7 +382,7 @@ export default function TrackingScreen() {
                 if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
                     await navigator.clipboard.writeText(textToCopy);
                 } else {
-                    Clipboard.setString(textToCopy);
+                    await ExpoClipboard.setStringAsync(textToCopy);
                 }
                 showAlert('Copied!', `${label} copied to clipboard.`, 'success');
             } catch (e) {
@@ -357,30 +392,22 @@ export default function TrackingScreen() {
 
         return (
             <View style={{ flex: 1, backgroundColor: '#f1f5f9' }}>
-                <Stack.Screen options={{ 
-                    title: 'Personalization Details', 
-                    headerStyle: { backgroundColor: '#060d21' }, 
-                    headerTintColor: '#fff', 
-                    headerShadowVisible: false,
-                    headerRight: () => (
-                        <TouchableOpacity onPress={() => router.push('/nin-services/history?tab=personalization')} style={{ marginRight: 8 }}>
-                            <Ionicons name="time-outline" size={22} color="#fff" />
-                        </TouchableOpacity>
-                    )
-                }} />
+                <Stack.Screen options={{ headerShown: false }} />
                 <StatusBar style="light" />
 
-                {/* Hero Top Header */}
-                <LinearGradient colors={['#060d21', '#0f2347']} style={{ paddingTop: insets.top > 0 ? insets.top + 8 : 20, paddingBottom: 54, paddingHorizontal: 16, alignItems: 'center' }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.08)', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 20, marginBottom: 8, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }}>
-                        <Ionicons name="shield-checkmark" size={14} color="#f5a623" />
-                        <Text style={{ color: '#f8fafc', fontWeight: '800', fontSize: 11, marginLeft: 6, textTransform: 'uppercase', letterSpacing: 0.8 }}>National Identity Registry</Text>
-                    </View>
-                    <Text style={{ color: '#ffffff', fontSize: 18, fontWeight: '900', letterSpacing: -0.3, textAlign: 'center' }}>NIMC Personalization Dossier</Text>
-                    <Text style={{ color: '#94a3b8', fontSize: 11, letterSpacing: 0.4, marginTop: 3 }}>Official Verification & Card Production Track</Text>
-                </LinearGradient>
+                <NinFlagshipHeader
+                    title="Personalization Dossier"
+                    badge="NIMC LIVE"
+                    icon="sparkles"
+                    balance={userBalance}
+                    onBack={() => setResult(null)}
+                />
 
-                <ScrollView style={{ flex: 1, paddingHorizontal: 14, marginTop: -36 }} contentContainerStyle={{ paddingBottom: 90 }} showsVerticalScrollIndicator={false}>
+                <ScrollView
+                    style={{ flex: 1, paddingHorizontal: 14 }}
+                    contentContainerStyle={{ paddingTop: 14, paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 90 }}
+                    showsVerticalScrollIndicator={false}
+                >
                     
                     {/* Status Badge Card */}
                     <View style={{ backgroundColor: '#ffffff', borderRadius: 18, padding: 16, marginBottom: 14, shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.08, shadowRadius: 10, elevation: 3, borderWidth: 1, borderColor: '#e2e8f0' }}>
@@ -581,19 +608,12 @@ export default function TrackingScreen() {
         );
     }
 
+    const persFee = slipTypes.find((s) => s.id === selectedSlip)?.price || 250;
+    const hasTrack = trackingID.trim().length >= 6;
+
     return (
         <View style={styles.container}>
-            <Stack.Screen options={{ 
-                title: 'Personalization', 
-                headerStyle: { backgroundColor: '#060d21' }, 
-                headerTintColor: '#fff', 
-                headerShadowVisible: false,
-                headerRight: () => (
-                    <TouchableOpacity onPress={() => router.push('/nin-services/history')} style={{ marginRight: 8 }}>
-                        <Ionicons name="time-outline" size={22} color="#fff" />
-                    </TouchableOpacity>
-                )
-            }} />
+            <Stack.Screen options={{ headerShown: false }} />
             <StatusBar style="light" />
 
             {/* Premium Loader Modal */}
@@ -760,52 +780,60 @@ export default function TrackingScreen() {
                 </View>
             </Modal>
 
-            {/* Main Header Row */}
-            <View style={[styles.customHeader, { paddingTop: insets.top > 0 ? insets.top + 8 : 16 }]}>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <View style={styles.headerIconContainer}>
-                        <Ionicons name="sparkles" size={22} color="#ffffff" />
-                    </View>
-                    <View style={{ marginLeft: 12 }}>
-                        <Text style={styles.headerMainTitle}>Personalization</Text>
-                        <Text style={styles.headerSubTitle}>Enter the Tracking ID — we check its status, like IPE</Text>
-                    </View>
-                </View>
-            </View>
+            {/* Flagship 3D Motion Navy Header */}
+            <NinFlagshipHeader
+                title="Tracking & Status"
+                badge="NIMC LIVE"
+                icon="sparkles"
+                balance={userBalance}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+                steps={[
+                    { n: '1', label: 'Layout', done: true },
+                    { n: '2', label: 'Tracking ID', done: hasTrack, active: !hasTrack },
+                    { n: '3', label: 'Check', done: hasTrack && isAgreed, active: hasTrack },
+                ]}
+                progressRatio={hasTrack && isAgreed ? 1 : hasTrack ? 0.72 : 0.35}
+                progressComplete={hasTrack && isAgreed}
+            />
 
-            <ScrollView style={{ flex: 1, paddingHorizontal: 12 }} contentContainerStyle={styles.scrollContent}>
-                
-                {/* Processing time badge */}
-                <View style={styles.processingTimeBadge}>
-                    <Ionicons name="time-outline" size={14} color="#d97706" style={{ marginRight: 6 }} />
-                    <Text style={styles.processingTimeText}>
-                        Processing time: <Text style={{ fontWeight: '800' }}>10 minutes to 24 hours</Text>
-                    </Text>
-                </View>
-
-                {/* Wallet Balance widget */}
-                <View style={styles.walletBar}>
-                    <View style={styles.walletLeft}>
-                        <Ionicons name="wallet-outline" size={20} color="#060d21" />
-                        <View style={{ marginLeft: 8 }}>
-                            <Text style={styles.walletLabel}>Verification Balance</Text>
-                            <Text style={styles.walletVal}>
-                                {userBalance !== null ? `₦${userBalance.toLocaleString()}` : 'Loading...'}
-                            </Text>
-                        </View>
+            <ScrollView
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={16}
+                showsVerticalScrollIndicator={false}
+                style={{ flex: 1, paddingHorizontal: 12 }}
+                contentContainerStyle={[
+                    styles.scrollContent,
+                    { paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 80 },
+                ]}
+            >
+                {/* Processing time & History Shortcut Pill */}
+                <View style={[styles.processingTimeBadge, { justifyContent: 'space-between' }]}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <Ionicons name="time-outline" size={14} color="#d97706" style={{ marginRight: 6 }} />
+                        <Text style={styles.processingTimeText}>
+                            Processing: <Text style={{ fontWeight: '800' }}>Instant – 24h</Text>
+                        </Text>
                     </View>
-                    <TouchableOpacity 
-                        style={styles.fundBtn}
-                        onPress={() => router.push('/(app)/wallet')}
-                        activeOpacity={0.8}
+                    <TouchableOpacity
+                        onPress={() => router.push('/(app)/nin-services/history?tab=personalization' as any)}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#0D1B3E', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10 }}
                     >
-                        <Ionicons name="add-circle" size={14} color="#ffffff" />
-                        <Text style={styles.fundBtnText}>Fund</Text>
+                        <Ionicons name="time-outline" size={11} color="#FDE68A" />
+                        <Text style={{ color: '#FDE68A', fontSize: 10, fontWeight: '800' }}>All Logs</Text>
                     </TouchableOpacity>
                 </View>
 
                 {/* 1. SLIP LAYOUT */}
-                <View style={styles.card}>
+                <Animated.View
+                    ref={guide.registerTarget('slip')}
+                    onLayout={guide.registerLayoutY('slip')}
+                    collapsable={false}
+                    style={[styles.card, guide.getSpotlightAnimStyle('slip')]}
+                >
                     <View style={styles.cardHeader}>
                         <View style={styles.stepBadge}>
                             <Text style={styles.stepBadgeText}>1</Text>
@@ -843,10 +871,15 @@ export default function TrackingScreen() {
                             )
                         })}
                     </View>
-                </View>
+                </Animated.View>
 
                 {/* 2. SUPPLY TRACKING ID */}
-                <View style={styles.card}>
+                <Animated.View
+                    ref={guide.registerTarget('input')}
+                    onLayout={guide.registerLayoutY('input')}
+                    collapsable={false}
+                    style={[styles.card, guide.getSpotlightAnimStyle('input')]}
+                >
                     <View style={styles.cardHeader}>
                         <View style={styles.stepBadge}>
                             <Text style={styles.stepBadgeText}>2</Text>
@@ -855,9 +888,23 @@ export default function TrackingScreen() {
                     </View>
                     
                     <View style={{ marginBottom: 12 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
-                            <Ionicons name="card-outline" size={14} color="#64748b" style={{ marginRight: 6 }} />
-                            <Text style={styles.labelHeader}>Tracking ID</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                <Ionicons name="card-outline" size={14} color="#64748b" style={{ marginRight: 6 }} />
+                                <Text style={styles.labelHeader}>Tracking ID</Text>
+                            </View>
+                            <TouchableOpacity
+                                onPress={async () => {
+                                    try {
+                                        const txt = await ExpoClipboard.getStringAsync();
+                                        if (txt && txt.trim()) setTrackingID(txt.trim().replace(/\s+/g, ''));
+                                    } catch (_) {}
+                                }}
+                                style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 }}
+                            >
+                                <Ionicons name="clipboard-outline" size={12} color="#1D4ED8" />
+                                <Text style={{ fontSize: 11, fontWeight: '800', color: '#1D4ED8' }}>Paste</Text>
+                            </TouchableOpacity>
                         </View>
                         <View style={styles.inputContainer}>
                             <TextInput
@@ -865,7 +912,7 @@ export default function TrackingScreen() {
                                 placeholderTextColor="#94a3b8"
                                 style={styles.inputStyleCentered}
                                 value={trackingID} 
-                                onChangeText={setTrackingID} 
+                                onChangeText={(t) => setTrackingID(t.replace(/\s+/g, ''))} 
                                 editable={!loading}
                             />
                         </View>
@@ -891,24 +938,34 @@ export default function TrackingScreen() {
                         </Text>
                     </TouchableOpacity>
 
-                    {/* Submit Button */}
+                    {/* 3D Navy & Gold Submit Button */}
                     <TouchableOpacity 
                         onPress={handleVerify} 
                         disabled={loading || !trackingID.trim() || !isAgreed} 
-                        style={[
-                            styles.verifyButton,
-                            (loading || !trackingID.trim() || !isAgreed) ? styles.verifyButtonDisabled : styles.verifyButtonActive
-                        ]}
-                        activeOpacity={0.8}
+                        activeOpacity={0.86}
+                        style={{
+                            borderRadius: 16,
+                            overflow: 'hidden',
+                            borderBottomWidth: 4,
+                            borderBottomColor: (loading || !trackingID.trim() || !isAgreed) ? '#94A3B8' : '#F5A623',
+                            opacity: (loading || !trackingID.trim() || !isAgreed) ? 0.65 : 1,
+                        }}
                     >
-                        {loading ? <ActivityIndicator color="#ffffff" size="small" /> : (
-                            <>
-                                <Ionicons name="sparkles" size={16} color="#ffffff" style={{ marginRight: 6 }} />
-                                <Text style={styles.verifyButtonText}>Personalize</Text>
-                            </>
-                        )}
+                        <LinearGradient
+                            colors={(loading || !trackingID.trim() || !isAgreed) ? ['#94A3B8', '#64748B'] : ['#060F29', '#0D1B3E', '#1D3E8A']}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 0 }}
+                            style={{ height: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+                        >
+                            {loading ? <ActivityIndicator color="#F5A623" size="small" /> : (
+                                <>
+                                    <Ionicons name="sparkles" size={17} color="#F5A623" />
+                                    <Text style={styles.verifyButtonText}>CHECK STATUS • ₦{persFee.toLocaleString()}</Text>
+                                </>
+                            )}
+                        </LinearGradient>
                     </TouchableOpacity>
-                </View>
+                </Animated.View>
 
                 {/* FAQ / Guidelines Section */}
                 <View style={styles.card}>
@@ -942,6 +999,8 @@ export default function TrackingScreen() {
 
 
             </ScrollView>
+
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
         </View>
     );
 }
@@ -1158,16 +1217,17 @@ const styles = StyleSheet.create({
     },
     card: {
         backgroundColor: '#ffffff',
-        borderRadius: 20,
+        borderRadius: 22,
         padding: 16,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.04,
-        shadowRadius: 8,
-        elevation: 1,
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.07,
+        shadowRadius: 12,
+        elevation: 4,
         marginBottom: 16,
         borderWidth: 1,
-        borderColor: '#e2e8f0',
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
         marginHorizontal: 4,
     },
     cardHeader: {

@@ -1,4 +1,4 @@
-import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Image, Modal, StyleSheet, Platform, KeyboardAvoidingView, Linking } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Image, Modal, StyleSheet, Platform, KeyboardAvoidingView, Linking, Animated } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
@@ -9,6 +9,39 @@ import { supabase } from '../../../services/supabase';
 import { api } from '../../../services/api';
 import { verificationHistory } from '../../../services/verificationHistory';
 import * as Clipboard from 'expo-clipboard';
+import NinFlagshipHeader from '../../../components/nin/NinFlagshipHeader';
+import { useNinSpotlightGuide, NinSpotlightGuideOverlay, NinTourStep, cleanNigerianDigits } from '../../../components/nin/NinSpotlightGuide';
+
+const MODIFICATION_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#F5A623', '#D97706'],
+        accentColor: '#F5A623',
+        tag: 'STEP 1 • WALLET BALANCE',
+        title: 'Live Modification Balance',
+        desc: 'Check your wallet balance right here before submitting a NIMC record modification. Tap to fund anytime.',
+    },
+    {
+        key: 'service',
+        icon: 'create',
+        accent: ['#2563EB', '#1D4ED8'],
+        accentColor: '#2563EB',
+        tag: 'STEP 2 • MODIFICATION TYPE',
+        title: 'Pick Change Type & Mode',
+        desc: 'Switch between Submit Request and free Real-Time Status Tracking, or pick Change of Name, Phone, or Address.',
+    },
+    {
+        key: 'form',
+        icon: 'shield-checkmark',
+        accent: ['#10B981', '#059669'],
+        accentColor: '#10B981',
+        tag: 'STEP 3 • SMART PASTE & SUBMIT',
+        title: 'Fill Details & Submit',
+        desc: 'Paste the 11-digit NIN or +234 phone number — our cleaner formats it automatically. Tap Submit when ready.',
+        finishLabel: 'Start Modification',
+    },
+];
 
 const MODIFICATION_SERVICES = [
     { id: 'nin_mod_name', name: 'Change of Name', code: '501', fee: 6000, icon: 'person-outline' },
@@ -19,6 +52,7 @@ const MODIFICATION_SERVICES = [
 export default function NINModificationScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
+    const guide = useNinSpotlightGuide('@nin_modification_spotlight_v1', MODIFICATION_TOUR_STEPS);
 
     // Page View Mode: 'submit' | 'track'
     const [pageTab, setPageTab] = useState<'submit' | 'track'>('submit');
@@ -130,10 +164,12 @@ export default function NINModificationScreen() {
         });
     };
 
-    const handlePaste = async (setter: (val: string) => void) => {
+    const handlePaste = async (setter: (val: string) => void, mode?: 'nin' | 'phone') => {
         try {
             const text = await Clipboard.getStringAsync();
-            if (text) setter(text.trim());
+            if (text) {
+                setter(mode ? cleanNigerianDigits(text, mode) : text.trim());
+            }
         } catch (e) {
             console.warn('Clipboard paste error', e);
         }
@@ -303,22 +339,7 @@ export default function NINModificationScreen() {
 
     return (
         <View style={styles.container}>
-            <Stack.Screen options={{ 
-                title: 'NIN Modification Hub', 
-                headerStyle: { backgroundColor: '#060d21' }, 
-                headerTintColor: '#f5a623', 
-                headerShadowVisible: false,
-                headerRight: () => (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                        <TouchableOpacity onPress={() => setShowTermsModal(true)} style={styles.navHeaderBtn}>
-                            <Ionicons name="shield-checkmark" size={18} color="#f5a623" />
-                        </TouchableOpacity>
-                        <TouchableOpacity onPress={() => router.push('/nin-services/history')} style={styles.navHeaderBtn}>
-                            <Ionicons name="time-outline" size={18} color="#f5a623" />
-                        </TouchableOpacity>
-                    </View>
-                )
-            }} />
+            <Stack.Screen options={{ headerShown: false }} />
             <StatusBar style="light" />
 
             {/* Ultra-Clean Compact Navy & Gold Terms of Agreement Modal */}
@@ -453,16 +474,23 @@ export default function NINModificationScreen() {
 
             {result ? (
                 /* Submission Confirmation View */
-                <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 50 }}>
-                    <LinearGradient colors={['#060d21', '#0d1b3e']} style={{ paddingTop: insets.top > 0 ? insets.top + 8 : 16, paddingBottom: 44, paddingHorizontal: 16, alignItems: 'center' }}>
-                        <Ionicons name="shield-checkmark" size={18} color="#f5a623" />
-                        <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 15, marginTop: 4 }}>Modification Submitted</Text>
-                        <Text style={{ color: '#f5a623', fontSize: 10, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', marginTop: 2 }}>
-                            {result.serviceName}
-                        </Text>
-                    </LinearGradient>
+                <View style={{ flex: 1 }}>
+                    <NinFlagshipHeader
+                        title="Modification Submitted"
+                        badge="RECEIVED"
+                        icon="shield-checkmark"
+                        balance={userBalance}
+                        onBack={() => setResult(null)}
+                    />
+                    <ScrollView
+                        style={{ flex: 1 }}
+                        contentContainerStyle={{
+                            paddingTop: 14,
+                            paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 60,
+                        }}
+                    >
 
-                    <View style={{ alignItems: 'center', marginTop: -34, paddingHorizontal: 16, width: '100%', maxWidth: 440, alignSelf: 'center' }}>
+                    <View style={{ alignItems: 'center', marginTop: 6, paddingHorizontal: 16, width: '100%', maxWidth: 440, alignSelf: 'center' }}>
                         <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.12, shadowRadius: 6, elevation: 4, borderWidth: 2, borderColor: '#10b981' }}>
                             <Ionicons name="checkmark-done" size={38} color="#059669" />
                         </View>
@@ -539,95 +567,77 @@ export default function NINModificationScreen() {
                         </TouchableOpacity>
                     </View>
                 </ScrollView>
+                </View>
             ) : (
                 /* Main Form View */
                 <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-                    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 50 }}>
-                        
-                        {/* Header Banner - Ultra Modern Navy & Gold */}
-                        <LinearGradient colors={['#060d21', '#0c183a', '#10224d']} style={{ paddingTop: insets.top > 0 ? insets.top + 6 : 14, paddingBottom: 18, paddingHorizontal: 16 }}>
-                            <View style={{ maxWidth: 460, alignSelf: 'center', width: '100%' }}>
-                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                        <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(245, 166, 35, 0.15)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.3)', marginRight: 8 }}>
-                                            <Ionicons name="create-outline" size={18} color="#f5a623" />
-                                        </View>
-                                        <View>
-                                            <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 16 }}>NIN Modification Hub</Text>
-                                            <Text style={{ color: '#f5a623', fontSize: 10, fontWeight: '600' }}>Direct NIMC Record Update</Text>
-                                        </View>
-                                    </View>
-                                    {userBalance !== null && (
-                                        <View style={{ backgroundColor: 'rgba(245, 166, 35, 0.15)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.35)' }}>
-                                            <Text style={{ color: '#f5a623', fontWeight: '800', fontSize: 11 }}>₦{userBalance.toLocaleString()}</Text>
-                                        </View>
-                                    )}
-                                </View>
+                    <NinFlagshipHeader
+                        title="NIN Modification"
+                        badge="NIMC HUB"
+                        icon="create"
+                        balance={userBalance}
+                        onGuidePress={guide.openGuide}
+                        walletRef={guide.registerTarget('wallet')}
+                        walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                        onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+                        steps={
+                            pageTab === 'submit'
+                                ? [
+                                      { n: '1', label: 'Type', done: true },
+                                      { n: '2', label: 'Details', done: targetNin.length === 11, active: targetNin.length !== 11 },
+                                      { n: '3', label: 'Submit', done: false, active: targetNin.length === 11 },
+                                  ]
+                                : undefined
+                        }
+                        progressRatio={targetNin.length === 11 ? 0.85 : 0.35}
+                        progressComplete={targetNin.length === 11}
+                        subBar={
+                            <View style={{ flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.10)', borderRadius: 12, padding: 3, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }}>
+                                <TouchableOpacity
+                                    onPress={() => setPageTab('submit')}
+                                    style={{
+                                        flex: 1,
+                                        paddingVertical: 8,
+                                        alignItems: 'center',
+                                        borderRadius: 9,
+                                        backgroundColor: pageTab === 'submit' ? '#F5A623' : 'transparent',
+                                    }}
+                                    activeOpacity={0.8}
+                                >
+                                    <Text style={{ fontSize: 12, fontWeight: '900', color: pageTab === 'submit' ? '#060D21' : '#FFFFFF' }}>
+                                        Submit Request
+                                    </Text>
+                                </TouchableOpacity>
 
-                                {/* Mode Selector: Submit Modification vs Track Status */}
-                                <View style={{ flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 10, padding: 3, marginTop: 12 }}>
-                                    <TouchableOpacity
-                                        onPress={() => setPageTab('submit')}
-                                        style={{
-                                            flex: 1,
-                                            paddingVertical: 7,
-                                            alignItems: 'center',
-                                            borderRadius: 8,
-                                            backgroundColor: pageTab === 'submit' ? '#f5a623' : 'transparent',
-                                        }}
-                                        activeOpacity={0.8}
-                                    >
-                                        <Text style={{
-                                            fontSize: 12,
-                                            fontWeight: '800',
-                                            color: pageTab === 'submit' ? '#060d21' : '#ffffff',
-                                        }}>
-                                            Submit Request
-                                        </Text>
-                                    </TouchableOpacity>
-
-                                    <TouchableOpacity
-                                        onPress={() => setPageTab('track')}
-                                        style={{
-                                            flex: 1,
-                                            paddingVertical: 7,
-                                            alignItems: 'center',
-                                            borderRadius: 8,
-                                            backgroundColor: pageTab === 'track' ? '#f5a623' : 'transparent',
-                                        }}
-                                        activeOpacity={0.8}
-                                    >
-                                        <Text style={{
-                                            fontSize: 12,
-                                            fontWeight: '800',
-                                            color: pageTab === 'track' ? '#060d21' : '#ffffff',
-                                        }}>
-                                            Track Status (Free)
-                                        </Text>
-                                    </TouchableOpacity>
-                                </View>
-
-                                {/* Step Tracker Bar (Shown only in Submit Mode) */}
-                                {pageTab === 'submit' && (
-                                    <View style={styles.stepProgressRow}>
-                                        <View style={styles.stepItem}>
-                                            <View style={[styles.stepDot, styles.stepDotActive]}><Text style={styles.stepDotNum}>1</Text></View>
-                                            <Text style={[styles.stepText, styles.stepTextActive]}>Select Type</Text>
-                                        </View>
-                                        <View style={styles.stepLineActive} />
-                                        <View style={styles.stepItem}>
-                                            <View style={[styles.stepDot, targetNin.length === 11 && styles.stepDotActive]}><Text style={styles.stepDotNum}>2</Text></View>
-                                            <Text style={[styles.stepText, targetNin.length === 11 && styles.stepTextActive]}>Fill Details</Text>
-                                        </View>
-                                        <View style={styles.stepLine} />
-                                        <View style={styles.stepItem}>
-                                            <View style={styles.stepDot}><Text style={styles.stepDotNum}>3</Text></View>
-                                            <Text style={styles.stepText}>Submit</Text>
-                                        </View>
-                                    </View>
-                                )}
+                                <TouchableOpacity
+                                    onPress={() => setPageTab('track')}
+                                    style={{
+                                        flex: 1,
+                                        paddingVertical: 8,
+                                        alignItems: 'center',
+                                        borderRadius: 9,
+                                        backgroundColor: pageTab === 'track' ? '#F5A623' : 'transparent',
+                                    }}
+                                    activeOpacity={0.8}
+                                >
+                                    <Text style={{ fontSize: 12, fontWeight: '900', color: pageTab === 'track' ? '#060D21' : '#FFFFFF' }}>
+                                        Track Status (Free)
+                                    </Text>
+                                </TouchableOpacity>
                             </View>
-                        </LinearGradient>
+                        }
+                    />
+
+                    <ScrollView
+                        ref={guide.scrollViewRef}
+                        onScroll={guide.handleScroll}
+                        scrollEventThrottle={16}
+                        showsVerticalScrollIndicator={false}
+                        style={{ flex: 1 }}
+                        contentContainerStyle={{
+                            paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 60,
+                        }}
+                    >
 
                         {pageTab === 'track' ? (
                             <View style={{ paddingHorizontal: 14, marginTop: 14, maxWidth: 460, width: '100%', alignSelf: 'center' }}>
@@ -812,7 +822,12 @@ export default function NINModificationScreen() {
                                 ) : null}
                             </View>
 
-                            <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
+                            <Animated.View
+                                ref={guide.registerTarget('service')}
+                                onLayout={guide.registerLayoutY('service')}
+                                collapsable={false}
+                                style={[{ flexDirection: 'row', gap: 6, marginBottom: 12 }, guide.getSpotlightAnimStyle('service')]}
+                            >
                                 {servicesList.map((serv) => {
                                     const isSel = selectedServiceId === serv.id;
                                     return (
@@ -832,10 +847,15 @@ export default function NINModificationScreen() {
                                         </TouchableOpacity>
                                     );
                                 })}
-                            </View>
+                            </Animated.View>
 
                             {/* Main Form Container Card */}
-                            <View style={styles.mainFormCard}>
+                            <Animated.View
+                                ref={guide.registerTarget('form')}
+                                onLayout={guide.registerLayoutY('form')}
+                                collapsable={false}
+                                style={[styles.mainFormCard, guide.getSpotlightAnimStyle('form')]}
+                            >
                                 
                                 {/* Target NIN */}
                                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4, marginTop: 4 }}>
@@ -852,11 +872,10 @@ export default function NINModificationScreen() {
                                         placeholder="11-digit NIN"
                                         placeholderTextColor="#94a3b8"
                                         keyboardType="number-pad"
-                                        maxLength={11}
                                         value={targetNin}
-                                        onChangeText={setTargetNin}
+                                        onChangeText={(t) => setTargetNin(cleanNigerianDigits(t, 'nin'))}
                                     />
-                                    <TouchableOpacity onPress={() => handlePaste(setTargetNin)} style={styles.pasteTag}>
+                                    <TouchableOpacity onPress={() => handlePaste(setTargetNin, 'nin')} style={styles.pasteTag}>
                                         <Text style={styles.pasteTagText}>PASTE</Text>
                                     </TouchableOpacity>
                                 </View>
@@ -873,11 +892,13 @@ export default function NINModificationScreen() {
                                                 style={styles.fieldTextInput} 
                                                 placeholder="08012345678" 
                                                 placeholderTextColor="#94a3b8" 
-                                                keyboardType="number-pad"
-                                                maxLength={11}
+                                                keyboardType="phone-pad"
                                                 value={currentPhone} 
-                                                onChangeText={setCurrentPhone} 
+                                                onChangeText={(t) => setCurrentPhone(cleanNigerianDigits(t, 'phone'))} 
                                             />
+                                            <TouchableOpacity onPress={() => handlePaste(setCurrentPhone, 'phone')} style={styles.pasteTag}>
+                                                <Text style={styles.pasteTagText}>PASTE</Text>
+                                            </TouchableOpacity>
                                         </View>
 
                                         <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -924,11 +945,13 @@ export default function NINModificationScreen() {
                                                 style={styles.fieldTextInput} 
                                                 placeholder="08012345678" 
                                                 placeholderTextColor="#94a3b8" 
-                                                keyboardType="number-pad"
-                                                maxLength={11}
+                                                keyboardType="phone-pad"
                                                 value={newPhoneToLink} 
-                                                onChangeText={setNewPhoneToLink} 
+                                                onChangeText={(t) => setNewPhoneToLink(cleanNigerianDigits(t, 'phone'))} 
                                             />
+                                            <TouchableOpacity onPress={() => handlePaste(setNewPhoneToLink, 'phone')} style={styles.pasteTag}>
+                                                <Text style={styles.pasteTagText}>PASTE</Text>
+                                            </TouchableOpacity>
                                         </View>
                                     </>
                                 )}
@@ -946,7 +969,7 @@ export default function NINModificationScreen() {
                                             <View style={{ flex: 1 }}>
                                                 <Text style={styles.fieldLabel}>Current Phone Number</Text>
                                                 <View style={styles.fieldInputBox}>
-                                                    <TextInput style={styles.fieldTextInput} placeholder="08012345678" placeholderTextColor="#94a3b8" keyboardType="number-pad" maxLength={11} value={currentPhone} onChangeText={setCurrentPhone} />
+                                                    <TextInput style={styles.fieldTextInput} placeholder="08012345678" placeholderTextColor="#94a3b8" keyboardType="phone-pad" value={currentPhone} onChangeText={(t) => setCurrentPhone(cleanNigerianDigits(t, 'phone'))} />
                                                 </View>
                                             </View>
                                         </View>
@@ -967,21 +990,28 @@ export default function NINModificationScreen() {
                                     <Text style={{ color: '#d97706', fontWeight: '800', fontSize: 18 }}>₦{(activeService.fee || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
                                 </View>
 
-                                {/* Primary Submit Button */}
+                                {/* 3D Navy & Gold Primary Submit Button */}
                                 <TouchableOpacity 
                                     onPress={handleFormSubmit}
                                     disabled={loading}
-                                    style={styles.submitBtn}
-                                    activeOpacity={0.85}
+                                    activeOpacity={0.86}
+                                    style={{ borderRadius: 14, overflow: 'hidden', borderBottomWidth: 4, borderBottomColor: '#F5A623', opacity: loading ? 0.7 : 1 }}
                                 >
-                                    {loading ? <ActivityIndicator color="#f5a623" size="small" /> : (
-                                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                            <Ionicons name="send" size={15} color="#f5a623" style={{ marginRight: 6 }} />
-                                            <Text style={styles.submitBtnText}>Submit Modification Request</Text>
-                                        </View>
-                                    )}
+                                    <LinearGradient
+                                        colors={['#060F29', '#0D1B3E', '#1D3E8A']}
+                                        start={{ x: 0, y: 0 }}
+                                        end={{ x: 1, y: 0 }}
+                                        style={{ height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 }}
+                                    >
+                                        {loading ? <ActivityIndicator color="#f5a623" size="small" /> : (
+                                            <>
+                                                <Ionicons name="send" size={15} color="#f5a623" />
+                                                <Text style={styles.submitBtnText}>Submit Modification Request</Text>
+                                            </>
+                                        )}
+                                    </LinearGradient>
                                 </TouchableOpacity>
-                            </View>
+                            </Animated.View>
 
                             {/* Track Your Status Card */}
                             <View style={styles.sideInfoCard}>
@@ -1025,6 +1055,8 @@ export default function NINModificationScreen() {
                     </ScrollView>
                 </KeyboardAvoidingView>
             )}
+
+            <NinSpotlightGuideOverlay {...guide.overlayProps} visible={guide.overlayProps.visible && !showTermsModal} />
         </View>
     );
 }
@@ -1134,16 +1166,17 @@ const styles = StyleSheet.create({
     },
     mainFormCard: {
         backgroundColor: '#ffffff',
-        borderRadius: 14,
-        padding: 14,
+        borderRadius: 20,
+        padding: 16,
         borderWidth: 1,
-        borderColor: '#e2e8f0',
-        marginBottom: 12,
-        shadowColor: '#64748b',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.04,
-        shadowRadius: 4,
-        elevation: 1,
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
+        marginBottom: 14,
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.07,
+        shadowRadius: 12,
+        elevation: 4,
     },
     fieldLabel: {
         color: '#475569',

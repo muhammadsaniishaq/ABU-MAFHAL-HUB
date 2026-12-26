@@ -1,10 +1,13 @@
-import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Dimensions, Image, Platform, Modal, StyleSheet, Clipboard } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Dimensions, Image, Platform, Modal, StyleSheet, Animated } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as ExpoClipboard from 'expo-clipboard';
+import NinFlagshipHeader from '../../../components/nin/NinFlagshipHeader';
+import { useNinSpotlightGuide, NinSpotlightGuideOverlay, cleanNigerianDigits } from '../../../components/nin/NinSpotlightGuide';
 import { supabase } from '../../../services/supabase';
 import { api } from '../../../services/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -77,6 +80,41 @@ export default function VerifyPhoneScreen() {
     const [expandedFaq, setExpandedFaq] = useState<number | null>(null);
     const [historyList, setHistoryList] = useState<any[]>([]);
     const [searchQuery, setSearchQuery] = useState('');
+
+    const phoneTourSteps = useMemo(
+        () => [
+            {
+                key: 'wallet',
+                icon: 'wallet' as const,
+                accent: ['#F5A623', '#D4890E'] as [string, string],
+                accentColor: '#D97706',
+                tag: 'LIVE WALLET',
+                title: 'Balance & Lookup Progress',
+                desc: 'Check your live wallet balance and track your 3-step NIN-by-Phone verification progress right at the top.',
+            },
+            {
+                key: 'format',
+                icon: 'id-card' as const,
+                accent: ['#8B5CF6', '#6D28D9'] as [string, string],
+                accentColor: '#7C3AED',
+                tag: 'STEP 1 • SLIP FORMAT',
+                title: 'Choose Official Slip Card',
+                desc: 'Select Premium Digital ID Card, Standard Card, Regular Slip, or Full Info Sheet to print immediately after lookup.',
+            },
+            {
+                key: 'input',
+                icon: 'call' as const,
+                accent: ['#10B981', '#047857'] as [string, string],
+                accentColor: '#059669',
+                tag: 'STEP 2 • PHONE LOOKUP',
+                title: 'Paste Phone & Lookup NIN',
+                desc: 'Enter or paste any Nigerian mobile number (+234 & spaces auto-cleaned to 11 digits!), confirm consent, and tap Lookup Phone!',
+                finishLabel: 'Start Lookup',
+            },
+        ],
+        []
+    );
+    const guide = useNinSpotlightGuide('@nin_verify_phone_spotlight_v1', phoneTourSteps);
 
     // Custom Smooth Alert State
     const [customAlert, setCustomAlert] = useState<{
@@ -206,10 +244,12 @@ export default function VerifyPhoneScreen() {
 
     const handlePaste = async () => {
         try {
-            const text = await Clipboard.getString();
-            const clean = text.replace(/\D/g, '').slice(0, 15);
+            const text = await ExpoClipboard.getStringAsync();
+            const clean = cleanNigerianDigits(text, 'phone');
             setPhone(clean);
-            showAlert('Pasted Successfully', 'Phone number copied from your clipboard has been pasted.', 'success');
+            if (clean) {
+                showAlert('Pasted Successfully', 'Phone number copied from your clipboard has been cleaned and pasted.', 'success');
+            }
         } catch (e) {
             console.warn('Failed to paste from clipboard', e);
         }
@@ -1307,7 +1347,7 @@ export default function VerifyPhoneScreen() {
                                     <TouchableOpacity 
                                         onPress={async () => {
                                             try {
-                                                await Clipboard.setString(cleanNin);
+                                                await ExpoClipboard.setStringAsync(cleanNin);
                                                 showAlert('NIN Copied', `${cleanNin} copied to clipboard.`, 'success');
                                             } catch (_) {}
                                         }}
@@ -1438,19 +1478,9 @@ export default function VerifyPhoneScreen() {
     }
 
     return (
-        <View style={styles.container}>
-            <Stack.Screen options={{ 
-                title: 'Verify by Phone', 
-                headerStyle: { backgroundColor: '#ffffff' }, 
-                headerTintColor: '#0f172a', 
-                headerShadowVisible: false,
-                headerRight: () => (
-                    <TouchableOpacity onPress={() => router.push('/nin-services/history')} style={{ marginRight: 8 }}>
-                        <Ionicons name="time-outline" size={22} color="#0f172a" />
-                    </TouchableOpacity>
-                )
-            }} />
-            <StatusBar style="dark" />
+        <View style={[styles.container, { backgroundColor: '#F4F7FC' }]}>
+            <Stack.Screen options={{ headerShown: false }} />
+            <StatusBar style="light" />
 
             {/* Premium Loader Modal */}
             {loading && (
@@ -1514,35 +1544,39 @@ export default function VerifyPhoneScreen() {
                 </View>
             </Modal>
 
-            <LinearGradient colors={['#ffffff', '#f1f5f9']} style={[styles.headerGradient, { paddingTop: insets.top > 0 ? insets.top + 10 : 24, borderBottomWidth: 1, borderColor: '#e2e8f0' }]}>
-                <Text style={[styles.headerTitle, { color: '#0f172a' }]}>Verify by Phone</Text>
-            </LinearGradient>
+            <NinFlagshipHeader
+                title="Verify by Phone"
+                badge="INSTANT"
+                icon="call"
+                balance={userBalance}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+                steps={[
+                    { n: '1', label: 'Format', done: Boolean(selectedLayout), active: !selectedLayout },
+                    { n: '2', label: 'Phone', done: phone.length === 11, active: phone.length < 11 },
+                    { n: '3', label: 'Lookup', done: Boolean(result), active: phone.length === 11 && !result },
+                ]}
+                progressRatio={result ? 1 : phone.length === 11 ? 0.72 : 0.36}
+                progressComplete={phone.length === 11 && isAgreed}
+            />
 
-            <ScrollView style={{ flex: 1, paddingHorizontal: 12, marginTop: 12 }} contentContainerStyle={styles.scrollContent}>
-                
-                {/* Wallet Balance widget */}
-                <View style={styles.walletBar}>
-                    <View style={styles.walletLeft}>
-                        <Ionicons name="wallet-outline" size={20} color="#060d21" />
-                        <View style={{ marginLeft: 8 }}>
-                            <Text style={styles.walletLabel}>Verification Balance</Text>
-                            <Text style={styles.walletVal}>
-                                {userBalance !== null ? `₦${userBalance.toLocaleString()}` : 'Loading...'}
-                            </Text>
-                        </View>
-                    </View>
-                    <TouchableOpacity 
-                        style={styles.fundBtn}
-                        onPress={() => router.push('/(app)/wallet')}
-                        activeOpacity={0.8}
-                    >
-                        <Ionicons name="add-circle" size={14} color="#ffffff" />
-                        <Text style={styles.fundBtnText}>Fund</Text>
-                    </TouchableOpacity>
-                </View>
-
+            <ScrollView
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={32}
+                style={{ flex: 1, paddingHorizontal: 14, marginTop: 12 }}
+                contentContainerStyle={[styles.scrollContent, { paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 60 }]}
+                showsVerticalScrollIndicator={false}
+            >
                 {/* 1. CHOOSE SLIP LAYOUT */}
-                <View style={styles.card}>
+                <Animated.View
+                    ref={guide.registerTarget('format')}
+                    collapsable={false}
+                    onLayout={guide.registerLayoutY('format')}
+                    style={[styles.card, { borderRadius: 20, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1' }, guide.getSpotlightAnimStyle('format')]}
+                >
                     <View style={styles.cardHeader}>
                         <View style={styles.stepBadge}>
                             <Text style={styles.stepBadgeText}>1</Text>
@@ -1604,10 +1638,15 @@ export default function VerifyPhoneScreen() {
                             )
                         })}
                     </View>
-                </View>
+                </Animated.View>
 
                 {/* 2. SUPPLY PHONE */}
-                <View style={styles.card}>
+                <Animated.View
+                    ref={guide.registerTarget('input')}
+                    collapsable={false}
+                    onLayout={guide.registerLayoutY('input')}
+                    style={[styles.card, { borderRadius: 20, borderWidth: 1, borderBottomWidth: 4, borderColor: phone.length === 11 ? '#86EFAC' : '#CBD5E1' }, guide.getSpotlightAnimStyle('input')]}
+                >
                     <View style={styles.cardHeader}>
                         <View style={styles.stepBadge}>
                             <Text style={styles.stepBadgeText}>2</Text>
@@ -1624,9 +1663,8 @@ export default function VerifyPhoneScreen() {
                                 placeholderTextColor="#94a3b8"
                                 style={styles.inputStyle}
                                 keyboardType="phone-pad" 
-                                maxLength={15} 
                                 value={phone} 
-                                onChangeText={setPhone} 
+                                onChangeText={(txt) => setPhone(cleanNigerianDigits(txt, 'phone'))} 
                                 editable={!loading}
                             />
                             {phone.length > 0 && (
@@ -1670,17 +1708,24 @@ export default function VerifyPhoneScreen() {
                     <TouchableOpacity 
                         onPress={handleVerify} 
                         disabled={loading || phone.length < 10 || !isAgreed} 
-                        style={[
-                            styles.verifyButton,
-                            (loading || phone.length < 10 || !isAgreed) ? styles.verifyButtonDisabled : styles.verifyButtonActive
-                        ]}
-                        activeOpacity={0.8}
+                        style={{ borderRadius: 16, overflow: 'hidden', borderWidth: !(loading || phone.length < 10 || !isAgreed) ? 1.5 : 0, borderBottomWidth: !(loading || phone.length < 10 || !isAgreed) ? 4 : 0, borderColor: '#F5A623' }}
+                        activeOpacity={0.85}
                     >
-                        {loading ? <ActivityIndicator color="#f5a623" size="small" /> : (
-                            <Text style={styles.verifyButtonText}>LOOKUP PHONE</Text>
-                        )}
+                        <LinearGradient
+                            colors={!(loading || phone.length < 10 || !isAgreed) ? ['#060F29', '#0D1B3E', '#1D3E8A'] : ['#cbd5e1', '#cbd5e1']}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 0 }}
+                            style={{ height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                        >
+                            {loading ? <ActivityIndicator color="#FDE047" size="small" /> : (
+                                <>
+                                    <Ionicons name="search" size={16} color={!(loading || phone.length < 10 || !isAgreed) ? '#FDE047' : '#64748b'} />
+                                    <Text style={[styles.verifyButtonText, { color: !(loading || phone.length < 10 || !isAgreed) ? '#FFFFFF' : '#475569' }]}>LOOKUP PHONE</Text>
+                                </>
+                            )}
+                        </LinearGradient>
                     </TouchableOpacity>
-                </View>
+                </Animated.View>
 
                 {/* FAQ / Guidelines Section */}
                 <View style={styles.card}>
@@ -1813,6 +1858,8 @@ export default function VerifyPhoneScreen() {
                     </View>
                 )}
             </ScrollView>
+
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
         </View>
     );
 }

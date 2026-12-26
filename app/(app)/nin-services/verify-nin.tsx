@@ -1,9 +1,11 @@
-  import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Dimensions, Image, Platform, Modal, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Dimensions, Image, Platform, Modal, StyleSheet, Animated } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Clipboard } from 'react-native';
+import * as ExpoClipboard from 'expo-clipboard';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
+import NinFlagshipHeader from '../../../components/nin/NinFlagshipHeader';
+import { useNinSpotlightGuide, NinSpotlightGuideOverlay, cleanNigerianDigits } from '../../../components/nin/NinSpotlightGuide';
 import BouncyCheckbox from "react-native-bouncy-checkbox";
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -78,6 +80,50 @@ export default function VerifyNINScreen() {
     const [showNin, setShowNin] = useState(true);
     const [lastChargedFee, setLastChargedFee] = useState<number>(100);
 
+    const ninVerifyTourSteps = useMemo(
+        () => [
+            {
+                key: 'wallet',
+                icon: 'wallet' as const,
+                accent: ['#F5A623', '#D4890E'] as [string, string],
+                accentColor: '#D97706',
+                tag: 'LIVE WALLET',
+                title: 'NIMC Balance & Progress',
+                desc: 'Check your live wallet balance and 3-step slip generation progress right at the top. Tap your balance pill anytime to top up.',
+            },
+            {
+                key: 'tabs',
+                icon: 'albums' as const,
+                accent: ['#0EA5E9', '#0369A1'] as [string, string],
+                accentColor: '#0284C7',
+                tag: 'FREE REPRINTS',
+                title: 'Verify or Reprint Past Slips',
+                desc: 'Switch between verifying a new NIN and viewing your History tab where previously verified slips can be reprinted anytime for free!',
+            },
+            {
+                key: 'format',
+                icon: 'id-card' as const,
+                accent: ['#8B5CF6', '#6D28D9'] as [string, string],
+                accentColor: '#7C3AED',
+                tag: 'STEP 1 • SLIP FORMAT',
+                title: 'Choose Official Slip Style',
+                desc: 'Pick Premium Digital ID Card, Standard Color Card, Regular B&W Slip, or Full Information Sheet — each shows its exact live price.',
+            },
+            {
+                key: 'input',
+                icon: 'finger-print' as const,
+                accent: ['#10B981', '#047857'] as [string, string],
+                accentColor: '#059669',
+                tag: 'STEP 2 • VERIFY NIN',
+                title: 'Paste 11-Digit NIN & Generate',
+                desc: 'Type or paste any 11-digit NIN (spaces auto-cleaned!), confirm owner consent, and tap Verify & Generate Slip for instant HD PDF & PNG.',
+                finishLabel: 'Start Verifying',
+            },
+        ],
+        []
+    );
+    const guide = useNinSpotlightGuide('@nin_verify_spotlight_v1', ninVerifyTourSteps);
+
     const fetchWalletBalance = async () => {
         try {
             const { data: { user } } = await supabase.auth.getUser();
@@ -94,10 +140,12 @@ export default function VerifyNINScreen() {
 
     const handlePaste = async () => {
         try {
-            const text = await Clipboard.getString();
-            const clean = text.replace(/\D/g, '').slice(0, 11);
+            const text = await ExpoClipboard.getStringAsync();
+            const clean = cleanNigerianDigits(text, 'nin');
             setNin(clean);
-            showAlert('Pasted Successfully', 'NIN copied from your clipboard has been pasted.', 'success');
+            if (clean) {
+                showAlert('Pasted Successfully', 'NIN copied from your clipboard has been pasted.', 'success');
+            }
         } catch (e) {
             console.warn('Failed to paste from clipboard', e);
         }
@@ -2299,7 +2347,7 @@ export default function VerifyNINScreen() {
             if (await Sharing.isAvailableAsync()) {
                 await Sharing.shareAsync('data:text/plain;charset=utf-8,' + encodeURIComponent(shareText), { dialogTitle: 'Share Identity Record' });
             } else {
-                await Clipboard.setString(shareText);
+                await ExpoClipboard.setStringAsync(shareText);
                 showAlert('Copied to Clipboard', 'Full citizen identity summary copied to clipboard.', 'success');
             }
         } catch (_) {}
@@ -2477,7 +2525,7 @@ export default function VerifyNINScreen() {
                                     <TouchableOpacity 
                                         onPress={async () => {
                                             try {
-                                                await Clipboard.setString(cleanNin);
+                                                await ExpoClipboard.setStringAsync(cleanNin);
                                                 showAlert('NIN Copied', `${cleanNin} copied to clipboard.`, 'success');
                                             } catch (_) {}
                                         }}
@@ -2620,9 +2668,9 @@ export default function VerifyNINScreen() {
     });
 
     return (
-        <View style={styles.container}>
-            <Stack.Screen options={{ title: 'Verify NIN', headerStyle: { backgroundColor: '#ffffff' }, headerTintColor: '#0f172a', headerShadowVisible: false }} />
-            <StatusBar style="dark" />
+        <View style={[styles.container, { backgroundColor: '#F4F7FC' }]}>
+            <Stack.Screen options={{ headerShown: false }} />
+            <StatusBar style="light" />
 
             {/* Premium Loader Modal with Workflow & Fee Transparency */}
             {loading && (
@@ -2704,37 +2752,32 @@ export default function VerifyNINScreen() {
                 </View>
             </Modal>
 
-            {/* Executive Top Navigation Header */}
-            <View style={[styles.customHeader, { paddingTop: Math.max(insets.top, 12) + 8 }]}>
-                <TouchableOpacity 
-                    onPress={() => router.back()} 
-                    style={styles.headerBackBtn}
-                    activeOpacity={0.7}
-                >
-                    <Ionicons name="arrow-back" size={18} color="#0f172a" />
-                </TouchableOpacity>
-
-                <View style={{ flex: 1, marginHorizontal: 10 }}>
-                    <Text style={styles.headerTitleText}>Verify NIN</Text>
-                </View>
-
-                <TouchableOpacity 
-                    style={styles.headerWalletPill}
-                    onPress={() => router.push('/(app)/wallet')}
-                    activeOpacity={0.8}
-                >
-                    <Ionicons name="wallet-outline" size={13} color="#059669" />
-                    <Text style={styles.headerWalletText}>
-                        {userBalance !== null ? `₦${userBalance.toLocaleString()}` : '...'}
-                    </Text>
-                    <View style={styles.headerWalletPlus}>
-                        <Ionicons name="add" size={11} color="#ffffff" />
-                    </View>
-                </TouchableOpacity>
-            </View>
+            {/* Flagship 3D Motion Navy Header */}
+            <NinFlagshipHeader
+                title="Verify NIN"
+                badge="INSTANT"
+                icon="finger-print"
+                balance={userBalance}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+                steps={[
+                    { n: '1', label: 'Format', done: Boolean(selectedLayout), active: !selectedLayout },
+                    { n: '2', label: '11-Digit NIN', done: nin.length === 11, active: nin.length < 11 },
+                    { n: '3', label: 'Print Slip', done: Boolean(result), active: nin.length === 11 && !result },
+                ]}
+                progressRatio={result ? 1 : nin.length === 11 ? 0.72 : 0.36}
+                progressComplete={nin.length === 11 && consent}
+            />
 
             {/* Segmented Mode Tabs */}
-            <View style={styles.tabContainer}>
+            <Animated.View
+                ref={guide.registerTarget('tabs')}
+                collapsable={false}
+                onLayout={guide.registerLayoutY('tabs')}
+                style={[styles.tabContainer, { marginTop: 12, marginHorizontal: 14, borderRadius: 15, borderBottomWidth: 3, borderColor: '#CBD5E1' }, guide.getSpotlightAnimStyle('tabs')]}
+            >
                 <TouchableOpacity 
                     style={[styles.tabButton, activeTab === 'verify' && styles.tabButtonActive]}
                     onPress={() => setActiveTab('verify')}
@@ -2764,17 +2807,25 @@ export default function VerifyNINScreen() {
                         History {historyList.length > 0 ? `(${historyList.length})` : ''}
                     </Text>
                 </TouchableOpacity>
-            </View>
+            </Animated.View>
 
             <ScrollView 
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={32}
                 style={{ flex: 1, paddingHorizontal: 14 }} 
-                contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, 24) + 60 }]}
+                contentContainerStyle={[styles.scrollContent, { paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 60 }]}
                 showsVerticalScrollIndicator={false}
             >
                 {activeTab === 'verify' ? (
                     <>
                         {/* 1. SLIP LAYOUT SELECTION */}
-                        <View style={styles.card}>
+                        <Animated.View
+                            ref={guide.registerTarget('format')}
+                            collapsable={false}
+                            onLayout={guide.registerLayoutY('format')}
+                            style={[styles.card, { borderRadius: 20, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1' }, guide.getSpotlightAnimStyle('format')]}
+                        >
                             <View style={styles.cardHeader}>
                                 <View style={styles.stepBadge}>
                                     <Text style={styles.stepBadgeText}>1</Text>
@@ -2850,10 +2901,15 @@ export default function VerifyNINScreen() {
                                     );
                                 })}
                             </View>
-                        </View>
+                        </Animated.View>
 
                         {/* 2. SUPPLY ID & VERIFY */}
-                        <View style={styles.card}>
+                        <Animated.View
+                            ref={guide.registerTarget('input')}
+                            collapsable={false}
+                            onLayout={guide.registerLayoutY('input')}
+                            style={[styles.card, { borderRadius: 20, borderWidth: 1, borderBottomWidth: 4, borderColor: nin.length === 11 ? '#86EFAC' : '#CBD5E1' }, guide.getSpotlightAnimStyle('input')]}
+                        >
                             <View style={styles.cardHeader}>
                                 <View style={styles.stepBadge}>
                                     <Text style={styles.stepBadgeText}>2</Text>
@@ -2869,9 +2925,8 @@ export default function VerifyNINScreen() {
                                         placeholderTextColor="#94a3b8"
                                         style={styles.input}
                                         keyboardType="number-pad" 
-                                        maxLength={11} 
                                         value={nin} 
-                                        onChangeText={setNin} 
+                                        onChangeText={(txt) => setNin(cleanNigerianDigits(txt, 'nin'))} 
                                         editable={!loading}
                                     />
                                     {nin.length > 0 && (
@@ -2926,22 +2981,22 @@ export default function VerifyNINScreen() {
                                         onPress={handleVerify} 
                                         disabled={!isValid} 
                                         activeOpacity={0.85}
-                                        style={styles.verifyBtnWrapper}
+                                        style={[styles.verifyBtnWrapper, { borderRadius: 16, overflow: 'hidden', borderWidth: isValid ? 1.5 : 0, borderBottomWidth: isValid ? 4 : 0, borderColor: '#F5A623' }]}
                                     >
                                         <LinearGradient
-                                            colors={isValid ? ['#059669', '#047857'] : ['#e2e8f0', '#cbd5e1']}
+                                            colors={isValid ? ['#060F29', '#0D1B3E', '#1D3E8A'] : ['#e2e8f0', '#cbd5e1']}
                                             start={{ x: 0, y: 0 }}
                                             end={{ x: 1, y: 0 }}
                                             style={styles.verifyButton}
                                         >
                                             {loading ? (
                                                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                                    <ActivityIndicator color="#ffffff" size="small" />
+                                                    <ActivityIndicator color="#FDE047" size="small" />
                                                     <Text style={[styles.verifyButtonText, { marginLeft: 8 }]}>Verifying...</Text>
                                                 </View>
                                             ) : (
                                                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-                                                    <Ionicons name="shield-checkmark" size={16} color={isValid ? '#ffffff' : '#64748b'} style={{ marginRight: 6 }} />
+                                                    <Ionicons name="shield-checkmark" size={16} color={isValid ? '#FDE047' : '#64748b'} style={{ marginRight: 6 }} />
                                                     <Text style={[styles.verifyButtonText, !isValid && { color: '#64748b' }]}>
                                                         Verify & Generate Slip • ₦{currentPrice.toLocaleString()}
                                                     </Text>
@@ -2951,7 +3006,7 @@ export default function VerifyNINScreen() {
                                     </TouchableOpacity>
                                 );
                             })()}
-                        </View>
+                        </Animated.View>
 
                         {/* Sleek Trust Badge */}
                         <View style={styles.trustBadge}>
@@ -3098,6 +3153,8 @@ export default function VerifyNINScreen() {
                     </>
                 )}
             </ScrollView>
+
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
         </View>
     );
 }

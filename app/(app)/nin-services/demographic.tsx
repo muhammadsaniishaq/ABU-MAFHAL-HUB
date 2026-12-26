@@ -1,4 +1,4 @@
-import { View, Text, TouchableOpacity, ScrollView, TextInput, ActivityIndicator, Alert, Platform, Modal, Image, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, TextInput, ActivityIndicator, Alert, Platform, Modal, Image, StyleSheet, Animated } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
@@ -15,6 +15,39 @@ import { supabase } from '../../../services/supabase';
 import { verificationHistory, extractFullName } from '../../../services/verificationHistory';
 import { IDCardMockup } from '../../../components/IDCardMockup';
 import BrandAlertModal, { AlertType } from '../../../components/BrandAlertModal';
+import NinFlagshipHeader from '../../../components/nin/NinFlagshipHeader';
+import { useNinSpotlightGuide, NinSpotlightGuideOverlay, NinTourStep } from '../../../components/nin/NinSpotlightGuide';
+
+const DEMOGRAPHIC_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#F5A623', '#D97706'],
+        accentColor: '#F5A623',
+        tag: 'STEP 1 • WALLET BALANCE',
+        title: 'Live NIMC Wallet Balance',
+        desc: 'Check your live balance right here before running a demographic lookup. Tap the pill anytime to fund your wallet.',
+    },
+    {
+        key: 'form',
+        icon: 'people',
+        accent: ['#2563EB', '#1D4ED8'],
+        accentColor: '#2563EB',
+        tag: 'STEP 2 • CITIZEN DETAILS',
+        title: 'Enter Name, DOB & Gender',
+        desc: 'Type the exact First Name, Surname, Date of Birth (DD-MM-YYYY), and select Male or Female as registered with NIMC.',
+    },
+    {
+        key: 'submit',
+        icon: 'shield-checkmark',
+        accent: ['#10B981', '#059669'],
+        accentColor: '#10B981',
+        tag: 'STEP 3 • RETRIEVE & DOWNLOAD',
+        title: 'Retrieve Official NIN Record',
+        desc: 'Tap Search Demographics to retrieve the citizen record instantly, then export a crisp PDF or PNG slip in one tap.',
+        finishLabel: 'Start Lookup',
+    },
+];
 
 const formatDob = (raw: string): string => {
     if (!raw || raw === 'N/A') return 'N/A';
@@ -35,6 +68,7 @@ export default function DemographicScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const viewShotRef = useRef<any>(null);
+    const guide = useNinSpotlightGuide('@nin_demographic_spotlight_v1', DEMOGRAPHIC_TOUR_STEPS);
 
     const [firstname, setFirstname] = useState('');
     const [lastname, setLastname] = useState('');
@@ -273,7 +307,7 @@ export default function DemographicScreen() {
 
         return (
             <View style={{ flex: 1, backgroundColor: '#071630' }}>
-                <Stack.Screen options={{ title: 'Demographic Details', headerStyle: { backgroundColor: '#071630' }, headerTintColor: '#F5A623', headerShadowVisible: false }} />
+                <Stack.Screen options={{ headerShown: false }} />
                 <StatusBar style="light" />
 
                 {/* Offscreen ViewShot for PDF / PNG Slip generation */}
@@ -350,7 +384,7 @@ export default function DemographicScreen() {
                 </View>
 
                 {/* 🌟 1-PAGE MODERN COMPACT DOSSIER 🌟 */}
-                <View style={{ flex: 1, paddingHorizontal: 16, paddingBottom: insets.bottom > 0 ? insets.bottom + 8 : 16, justifyContent: 'space-between' }}>
+                <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 40, gap: 14 }} showsVerticalScrollIndicator={false}>
                     <View style={{ backgroundColor: '#FFFFFF', borderRadius: 20, padding: 16, shadowColor: '#000', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.18, shadowRadius: 14, elevation: 6 }}>
                         {/* Header: Photo + Name + NIN with Copy */}
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' }}>
@@ -468,7 +502,7 @@ export default function DemographicScreen() {
                             <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 12 }}>SEARCH ANOTHER DEMOGRAPHIC</Text>
                         </TouchableOpacity>
                     </View>
-                </View>
+                </ScrollView>
 
                 <BrandAlertModal
                     visible={alertConfig.visible}
@@ -482,42 +516,113 @@ export default function DemographicScreen() {
     }
 
     // ── Input Form View ───────────────────────────────────────────────────────
+    const hasNames = Boolean(firstname.trim() && lastname.trim());
+    const hasDob = dob.trim().length >= 8;
+    const progressRatio = hasNames && hasDob ? 1 : hasNames ? 0.66 : 0.33;
+
     return (
-        <View style={{ flex: 1, backgroundColor: '#071630' }}>
-            <Stack.Screen
-                options={{
-                    title: 'Demographic Search',
-                    headerStyle: { backgroundColor: '#071630' },
-                    headerTintColor: '#F5A623',
-                    headerShadowVisible: false,
-                    headerRight: () => (
-                        <TouchableOpacity onPress={() => router.push('/nin-services/history?tab=nin')} style={{ marginRight: 8 }}>
-                            <Ionicons name="time-outline" size={22} color="#F5A623" />
-                        </TouchableOpacity>
-                    ),
-                }}
-            />
+        <View style={{ flex: 1, backgroundColor: '#F1F5F9' }}>
+            <Stack.Screen options={{ headerShown: false }} />
             <StatusBar style="light" />
 
-            <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
-                {/* Header Card */}
-                <View style={{ backgroundColor: '#0B2246', borderRadius: 20, padding: 20, marginBottom: 20, borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.25)' }}>
+            <NinFlagshipHeader
+                title="Demographic Lookup"
+                badge="NIMC LIVE"
+                icon="people"
+                balance={userBalance}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+                steps={[
+                    { n: '1', label: 'Names', done: hasNames, active: !hasNames },
+                    { n: '2', label: 'DOB & Sex', done: hasNames && hasDob, active: hasNames && !hasDob },
+                    { n: '3', label: 'Retrieve', done: false, active: hasNames && hasDob },
+                ]}
+                progressRatio={progressRatio}
+                progressComplete={hasNames && hasDob}
+            />
+
+            <ScrollView
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={16}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{
+                    padding: 16,
+                    paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 60,
+                }}
+            >
+                {/* 3D Navy & Gold Info Hero Card */}
+                <LinearGradient
+                    colors={['#060F29', '#0D1B3E', '#19357A']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={{
+                        borderRadius: 22,
+                        padding: 18,
+                        marginBottom: 16,
+                        borderWidth: 1,
+                        borderBottomWidth: 4,
+                        borderColor: 'rgba(245, 166, 35, 0.35)',
+                        shadowColor: '#040A1C',
+                        shadowOffset: { width: 0, height: 8 },
+                        shadowOpacity: 0.18,
+                        shadowRadius: 14,
+                        elevation: 6,
+                    }}
+                >
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(245, 166, 35, 0.15)', alignItems: 'center', justifyContent: 'center' }}>
-                            <Ionicons name="people" size={24} color="#F5A623" />
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                            <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: 'rgba(245, 166, 35, 0.18)', borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.45)', alignItems: 'center', justifyContent: 'center' }}>
+                                <Ionicons name="people" size={21} color="#F5A623" />
+                            </View>
+                            <View>
+                                <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 15.5 }}>Demographic NIN Search</Text>
+                                <Text style={{ color: '#94A3B8', fontSize: 11, fontWeight: '600', marginTop: 1 }}>Find NIN by Name, DOB & Gender</Text>
+                            </View>
                         </View>
-                        <View style={{ backgroundColor: 'rgba(245, 166, 35, 0.15)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.3)' }}>
-                            <Text style={{ color: '#F5A623', fontWeight: '800', fontSize: 11 }}>Fee: ₦{servicePrice.toLocaleString()}</Text>
+                        <View style={{ backgroundColor: 'rgba(245, 166, 35, 0.2)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.45)' }}>
+                            <Text style={{ color: '#FDE68A', fontWeight: '900', fontSize: 11.5 }}>₦{servicePrice.toLocaleString()}</Text>
                         </View>
                     </View>
-                    <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 17, marginTop: 14 }}>Demographic NIN Lookup</Text>
-                    <Text style={{ color: '#94A3B8', fontSize: 12, marginTop: 4, lineHeight: 17 }}>
-                        Search and retrieve official citizen NIN records using Full Name, Date of Birth, and Gender.
-                    </Text>
-                </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.1)' }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                            <Ionicons name="shield-checkmark" size={13} color="#4ADE80" />
+                            <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '600' }}>Instant Official Slip Export</Text>
+                        </View>
+                        <TouchableOpacity
+                            onPress={() => router.push('/(app)/nin-services/history?tab=nin' as any)}
+                            style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 9 }}
+                        >
+                            <Ionicons name="time-outline" size={12} color="#FDE68A" />
+                            <Text style={{ color: '#FDE68A', fontSize: 10.5, fontWeight: '800' }}>History</Text>
+                        </TouchableOpacity>
+                    </View>
+                </LinearGradient>
 
-                {/* Input Fields */}
-                <View style={{ backgroundColor: '#FFFFFF', borderRadius: 20, padding: 20, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 10, elevation: 4 }}>
+                {/* 3D Beveled Input Fields Card */}
+                <Animated.View
+                    ref={guide.registerTarget('form')}
+                    onLayout={guide.registerLayoutY('form')}
+                    collapsable={false}
+                    style={[
+                        {
+                            backgroundColor: '#FFFFFF',
+                            borderRadius: 22,
+                            padding: 18,
+                            borderWidth: 1,
+                            borderBottomWidth: 4,
+                            borderColor: '#CBD5E1',
+                            shadowColor: '#0F172A',
+                            shadowOffset: { width: 0, height: 6 },
+                            shadowOpacity: 0.08,
+                            shadowRadius: 12,
+                            elevation: 4,
+                        },
+                        guide.getSpotlightAnimStyle('form'),
+                    ]}
+                >
                     <Text style={{ color: '#071630', fontSize: 11, fontWeight: '800', textTransform: 'uppercase', marginBottom: 6 }}>FIRST NAME</Text>
                     <TextInput
                         placeholder="Enter first name"
@@ -553,39 +658,75 @@ export default function DemographicScreen() {
                             onPress={() => setGender('m')}
                             style={[
                                 styles.genderBtn,
-                                gender === 'm' ? { backgroundColor: '#071630', borderColor: '#F5A623' } : { backgroundColor: '#F8FAFC', borderColor: '#E2E8F0' },
+                                gender === 'm'
+                                    ? { backgroundColor: '#0D1B3E', borderColor: '#F5A623', borderBottomWidth: 4 }
+                                    : { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1', borderBottomWidth: 3 },
                             ]}
                         >
                             <Ionicons name="male" size={18} color={gender === 'm' ? '#F5A623' : '#64748B'} />
-                            <Text style={{ color: gender === 'm' ? '#FFFFFF' : '#64748B', fontWeight: '800', fontSize: 13 }}>MALE</Text>
+                            <Text style={{ color: gender === 'm' ? '#FFFFFF' : '#475569', fontWeight: '900', fontSize: 13 }}>MALE</Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity
                             onPress={() => setGender('f')}
                             style={[
                                 styles.genderBtn,
-                                gender === 'f' ? { backgroundColor: '#071630', borderColor: '#F5A623' } : { backgroundColor: '#F8FAFC', borderColor: '#E2E8F0' },
+                                gender === 'f'
+                                    ? { backgroundColor: '#0D1B3E', borderColor: '#F5A623', borderBottomWidth: 4 }
+                                    : { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1', borderBottomWidth: 3 },
                             ]}
                         >
                             <Ionicons name="female" size={18} color={gender === 'f' ? '#F5A623' : '#64748B'} />
-                            <Text style={{ color: gender === 'f' ? '#FFFFFF' : '#64748B', fontWeight: '800', fontSize: 13 }}>FEMALE</Text>
+                            <Text style={{ color: gender === 'f' ? '#FFFFFF' : '#475569', fontWeight: '900', fontSize: 13 }}>FEMALE</Text>
                         </TouchableOpacity>
                     </View>
 
-                    <TouchableOpacity
-                        onPress={handleVerify}
-                        disabled={loading}
-                        style={{ height: 52, borderRadius: 14, backgroundColor: '#F5A623', alignItems: 'center', justifyContent: 'center', shadowColor: '#F5A623', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 }}
-                        activeOpacity={0.8}
+                    <Animated.View
+                        ref={guide.registerTarget('submit')}
+                        onLayout={guide.registerLayoutY('submit')}
+                        collapsable={false}
+                        style={guide.getSpotlightAnimStyle('submit')}
                     >
-                        {loading ? (
-                            <ActivityIndicator color="#071630" />
-                        ) : (
-                            <Text style={{ color: '#071630', fontWeight: '900', fontSize: 14, letterSpacing: 0.5 }}>SEARCH DEMOGRAPHICS</Text>
-                        )}
-                    </TouchableOpacity>
-                </View>
+                        <TouchableOpacity
+                            onPress={handleVerify}
+                            disabled={loading}
+                            activeOpacity={0.86}
+                            style={{
+                                borderRadius: 16,
+                                overflow: 'hidden',
+                                borderBottomWidth: 4,
+                                borderBottomColor: '#F5A623',
+                                shadowColor: '#060F29',
+                                shadowOffset: { width: 0, height: 8 },
+                                shadowOpacity: 0.25,
+                                shadowRadius: 12,
+                                elevation: 6,
+                                opacity: loading ? 0.7 : 1,
+                            }}
+                        >
+                            <LinearGradient
+                                colors={['#060F29', '#0D1B3E', '#1D3E8A']}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 0 }}
+                                style={{ height: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+                            >
+                                {loading ? (
+                                    <ActivityIndicator color="#F5A623" />
+                                ) : (
+                                    <>
+                                        <Ionicons name="search" size={18} color="#F5A623" />
+                                        <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 14, letterSpacing: 0.5 }}>
+                                            SEARCH DEMOGRAPHICS • ₦{servicePrice.toLocaleString()}
+                                        </Text>
+                                    </>
+                                )}
+                            </LinearGradient>
+                        </TouchableOpacity>
+                    </Animated.View>
+                </Animated.View>
             </ScrollView>
+
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
 
             <BrandAlertModal
                 visible={alertConfig.visible}
