@@ -937,7 +937,7 @@ function DashboardContent() {
     } catch (e) { return ''; }
   };
 
-  const DEFAULT_PINNED_IDS = ['airtime', 'data', 'sim', 'transfer', 'recharge_pin', 'airtime_cash', 'bills', 'cable', 'electricity', 'nin', 'tickets'];
+  const DEFAULT_PINNED_IDS = ['airtime', 'data', 'sim', 'transfer', 'recharge_pin', 'airtime_cash', 'bills', 'nin', 'tickets'];
   const [pinnedActionIds, setPinnedActionIds] = useState<string[]>(DEFAULT_PINNED_IDS);
   const [showEditQuickActionsModal, setShowEditQuickActionsModal] = useState(false);
 
@@ -994,8 +994,6 @@ function DashboardContent() {
     'sim': 'feature_sim',
     'transfer': 'feature_transfer',
     'bills': 'feature_bills',
-    'cable': 'feature_bills',
-    'electricity': 'feature_bills',
     'education': 'feature_education',
     'nin': 'feature_nin',
     'bvn': 'feature_bvn',
@@ -1051,12 +1049,10 @@ function DashboardContent() {
     { id: 'transfer',     icon: 'swap-horizontal-outline',label: 'Transfer',        color: '#2563eb', route: '/transfer',       badge: null },
     { id: 'recharge_pin', icon: 'key-outline',            label: 'Recharge PIN',   color: '#10b981', route: '/recharge-pin',   badge: 'HOT' },
     { id: 'airtime_cash', icon: 'cash-outline',           label: 'Airtime ➤ Cash',color: '#16a34a', route: '/airtime-to-cash',badge: 'NEW' },
-    { id: 'bills',        icon: 'receipt-outline',        label: 'Bills',           color: '#eab308', route: '/bills',          badge: null },
+    { id: 'bills',        icon: 'receipt-outline',        label: 'Pay Bills',       color: '#eab308', route: '/bills',          badge: null },
     { id: 'nin',          icon: 'person-add-outline',     label: 'NIN',             color: '#10b981', route: '/nin-services',   badge: null },
     { id: 'tickets',      icon: 'ticket-outline',         label: 'Tickets',         color: '#e11d48', route: '/(app)/tickets', badge: null },
     { id: 'bulk_sms',     icon: 'chatbubbles-outline',    label: 'Bulk SMS',        color: '#3B82F6', route: '/bulk-sms',       badge: null },
-    { id: 'cable',        icon: 'tv-outline',             label: 'Cable TV',        color: '#8b5cf6', route: '/bills',          badge: null },
-    { id: 'electricity',  icon: 'flash-outline',          label: 'PHCN',            color: '#f5a623', route: '/bills',          badge: null },
     { id: 'smile',        icon: 'globe-outline',          label: 'Smile',           color: '#ec4899', route: '/smile',          badge: null },
     { id: 'education',    icon: 'school-outline',         label: 'Education',       color: '#06b6d4', route: '/education',      badge: null },
     { id: 'cac',          icon: 'briefcase-outline',      label: 'CAC Reg',         color: '#8b5cf6', route: '/cac-services',   badge: 'POPULAR' },
