@@ -156,7 +156,7 @@ export default function AppLayout() {
             <Tabs.Screen name="data" options={{ href: null }} />
             <Tabs.Screen name="airtime" options={{ href: null }} />
             <Tabs.Screen name="sim" options={{ href: null }} />
-            <Tabs.Screen name="airtime-to-cash" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+            <Tabs.Screen name="airtime-to-cash" options={{ href: null }} />
             <Tabs.Screen name="bills" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="education" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             {/* BVN Service screens */}

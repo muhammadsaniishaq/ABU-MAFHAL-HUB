@@ -131,74 +131,246 @@ Deno.serve(async (req: Request) => {
             else vtuVendor = 'clubkonnect';
         }
 
-        // Handle Airtime to Cash actions directly before balance deduction
+        // Handle Airtime to Cash actions directly before balance deduction (BilalSadaSub 3-Step Cash API)
         if (type === 'cash_rates' || type === 'cash_step1' || type === 'cash_step2' || type === 'cash_step3') {
             const activeCashToken = bilalToken;
-            if (!activeCashToken) {
-                console.error("[Bills] BILALSADASUB_TOKEN is missing in system_secrets table");
-                return new Response(JSON.stringify({ 
-                    success: false, 
-                    error: "Bilalsadasub API Token missing. Admin must configure API Token in Settings -> API Vault." 
-                }), {
-                    headers: { ...corsHeaders, "Content-Type": "application/json" },
-                    status: 200
-                });
-            }
-            const bilalClient = new BilalsadasubClient(activeCashToken);
+            const bilalPin = secretsMap['BILALSADASUB_PIN'] || secretsMap['BILAL_PIN'] || Deno.env.get('BILALSADASUB_PIN') || '';
+            const adminMarginPct = Math.max(0, Math.min(20, parseFloat(secretsMap['AIRTIME_CASH_MARGIN_PCT'] || '0') || 0));
+
+            // Check Tier 2 verification status on user profile (BVN or NIN verified required to credit wallet)
+            const { data: cashProfile } = await rpcClient
+                .from('profiles')
+                .select('kyc_tier, kyc_verified, bvn, nin, role')
+                .eq('id', userId)
+                .maybeSingle();
+
+            const kycTierNum = Number(cashProfile?.kyc_tier || 0);
+            const isTier2Verified =
+                kycTierNum >= 2 ||
+                cashProfile?.kyc_verified === true ||
+                Boolean(String(cashProfile?.bvn || '').trim()) ||
+                Boolean(String(cashProfile?.nin || '').trim()) ||
+                ['admin', 'super_admin', 'owner'].includes(String(cashProfile?.role || '').toLowerCase());
 
             if (type === 'cash_rates') {
-                const res = await fetch('https://bilalsadasub.com/api/v1/airtime-to-cash/rates');
-                const data = await res.json();
-                return new Response(JSON.stringify({ success: true, data }), {
+                try {
+                    const bilalClient = new BilalsadasubClient(activeCashToken || '');
+                    const liveRates = await bilalClient.getCashRates();
+                    const adjustedRates = (Array.isArray(liveRates) ? liveRates : []).map((r: any) => {
+                        const rawPct = Number(r?.buyback_pct || 0);
+                        const userPct = Math.max(50, Math.min(rawPct, Math.round((rawPct - adminMarginPct) * 100) / 100));
+                        return {
+                            ...r,
+                            provider_buyback_pct: rawPct,
+                            buyback_pct: userPct,
+                        };
+                    });
+                    return new Response(JSON.stringify({
+                        success: true,
+                        data: adjustedRates,
+                        tier2Verified: isTier2Verified,
+                        kycTier: kycTierNum,
+                    }), {
+                        headers: { ...corsHeaders, "Content-Type": "application/json" },
+                        status: 200,
+                    });
+                } catch (rateErr: any) {
+                    console.error("[Bills] cash_rates error:", rateErr?.message);
+                    return new Response(JSON.stringify({
+                        success: false,
+                        error: rateErr?.message || "Unable to fetch live buyback rates right now.",
+                        tier2Verified: isTier2Verified,
+                        kycTier: kycTierNum,
+                    }), {
+                        headers: { ...corsHeaders, "Content-Type": "application/json" },
+                        status: 200,
+                    });
+                }
+            }
+
+            // Tier 2 Mandatory Security Gate for Steps 1, 2, 3
+            if (!isTier2Verified) {
+                return new Response(JSON.stringify({
+                    success: false,
+                    code: 'TIER2_REQUIRED',
+                    error: "Tier 2 Verification Required: Please verify your BVN or NIN in KYC Hub before converting airtime to wallet cash.",
+                }), {
                     headers: { ...corsHeaders, "Content-Type": "application/json" },
-                    status: 200
+                    status: 200,
                 });
             }
 
-            if (type === 'cash_step1') {
-                const { network, amount, phone } = data;
-                const res = await bilalClient.airtimeToCashStep1(network, Number(amount), phone);
-                return new Response(JSON.stringify({ success: true, data: res }), {
+            if (!activeCashToken) {
+                console.error("[Bills] BILALSADASUB_TOKEN is missing in system_secrets table");
+                return new Response(JSON.stringify({
+                    success: false,
+                    error: "Airtime-to-Cash gateway is temporarily unconfigured. Please contact support.",
+                }), {
                     headers: { ...corsHeaders, "Content-Type": "application/json" },
-                    status: 200
+                    status: 200,
                 });
+            }
+
+            const bilalClient = new BilalsadasubClient(activeCashToken);
+            const paramsObj = (data?.providerParams && typeof data.providerParams === 'object') ? data.providerParams : data;
+
+            if (type === 'cash_step1') {
+                try {
+                    const network = paramsObj?.network;
+                    const phone = String(paramsObj?.phone || '').replace(/\D/g, '');
+                    const cleanPhone = phone.startsWith('234') ? '0' + phone.slice(3) : phone;
+                    if (!network || cleanPhone.length !== 11) {
+                        return new Response(JSON.stringify({
+                            success: false,
+                            error: "Please provide a valid 11-digit phone number and supported network.",
+                        }), {
+                            headers: { ...corsHeaders, "Content-Type": "application/json" },
+                            status: 200,
+                        });
+                    }
+                    const res = await bilalClient.requestCashOtp(network, cleanPhone);
+                    return new Response(JSON.stringify({ success: true, data: res }), {
+                        headers: { ...corsHeaders, "Content-Type": "application/json" },
+                        status: 200,
+                    });
+                } catch (err: any) {
+                    return new Response(JSON.stringify({
+                        success: false,
+                        restartRequired: true,
+                        error: err?.message || "Failed to send OTP to line.",
+                    }), {
+                        headers: { ...corsHeaders, "Content-Type": "application/json" },
+                        status: 200,
+                    });
+                }
             }
 
             if (type === 'cash_step2') {
-                const { transid, otp } = data;
-                const res = await bilalClient.airtimeToCashStep2(transid, otp);
-                return new Response(JSON.stringify({ success: true, data: res }), {
-                    headers: { ...corsHeaders, "Content-Type": "application/json" },
-                    status: 200
-                });
+                try {
+                    const network = paramsObj?.network;
+                    const phone = String(paramsObj?.phone || '').replace(/\D/g, '');
+                    const cleanPhone = phone.startsWith('234') ? '0' + phone.slice(3) : phone;
+                    const otpCode = String(paramsObj?.otp || '').replace(/\D/g, '');
+                    const blob = String(paramsObj?.sessionBlob || paramsObj?.data || '').trim();
+
+                    if (!network || cleanPhone.length !== 11 || otpCode.length < 4 || !blob) {
+                        return new Response(JSON.stringify({
+                            success: false,
+                            restartRequired: true,
+                            error: "Missing OTP or expired session. Please restart from Step 1.",
+                        }), {
+                            headers: { ...corsHeaders, "Content-Type": "application/json" },
+                            status: 200,
+                        });
+                    }
+
+                    const res = await bilalClient.verifyCashOtp(network, cleanPhone, otpCode, blob);
+                    return new Response(JSON.stringify({ success: true, data: res }), {
+                        headers: { ...corsHeaders, "Content-Type": "application/json" },
+                        status: 200,
+                    });
+                } catch (err: any) {
+                    return new Response(JSON.stringify({
+                        success: false,
+                        restartRequired: true,
+                        error: err?.message || "OTP verification failed. Session invalidated — please restart from Step 1.",
+                    }), {
+                        headers: { ...corsHeaders, "Content-Type": "application/json" },
+                        status: 200,
+                    });
+                }
             }
 
             if (type === 'cash_step3') {
-                const { network, amount, phone } = data;
-                const step3Res = await bilalClient.airtimeToCashStep3(network, Number(amount), phone);
-                
-                if (step3Res.status === 'success' || step3Res.status === 'completed') {
-                    const creditedAmount = Number(step3Res.credited_amount || amount * 0.8);
-                    // Use credit_balance (deduct_balance blocks negative numbers)
-                    await rpcClient.rpc('credit_balance', {
-                        user_id: userId,
-                        amount: creditedAmount
-                    });
+                try {
+                    const network = paramsObj?.network;
+                    const phone = String(paramsObj?.phone || '').replace(/\D/g, '');
+                    const cleanPhone = phone.startsWith('234') ? '0' + phone.slice(3) : phone;
+                    const numAmount = Number(paramsObj?.amount || 0);
+                    const sharePin = String(paramsObj?.sharePin || paramsObj?.share_pin || '').replace(/\D/g, '');
+                    const blob = String(paramsObj?.sessionBlob || paramsObj?.data || '').trim();
 
-                    await rpcClient.from('transactions').insert({
-                        user_id: userId,
-                        type: 'deposit',
-                        amount: creditedAmount,
-                        status: 'success',
-                        reference: step3Res.transid || `AC_${Date.now()}`,
-                        description: `Airtime to Cash (${phone}) -> +₦${creditedAmount.toLocaleString()}`
+                    if (!network || cleanPhone.length !== 11 || !Number.isFinite(numAmount) || numAmount < 50 || sharePin.length !== 4 || !blob) {
+                        return new Response(JSON.stringify({
+                            success: false,
+                            restartRequired: true,
+                            error: "Invalid conversion details (min ₦50, 4-digit Share PIN, active session required). Please check or restart from Step 1.",
+                        }), {
+                            headers: { ...corsHeaders, "Content-Type": "application/json" },
+                            status: 200,
+                        });
+                    }
+
+                    const step3Res = await bilalClient.finaliseCashConversion(
+                        network,
+                        cleanPhone,
+                        numAmount,
+                        sharePin,
+                        blob,
+                        bilalPin || undefined
+                    );
+
+                    const providerCredited = Number(step3Res.credited || 0);
+                    if (step3Res.status === 'success' && providerCredited > 0) {
+                        // Profit-shielded payout: never credit more than provider actually credited us!
+                        const marginDeduction = Math.round((numAmount * adminMarginPct) / 100);
+                        const creditedAmount = Math.max(1, Math.min(providerCredited, Math.round(providerCredited - marginDeduction)));
+                        const txRef = String(step3Res.transid || `AC_${Date.now()}`);
+
+                        // Idempotency guard: prevent duplicate credit if provider transid already recorded
+                        const { data: existingTx } = await rpcClient
+                            .from('transactions')
+                            .select('id')
+                            .eq('reference', txRef)
+                            .maybeSingle();
+
+                        if (!existingTx) {
+                            await rpcClient.rpc('credit_balance', {
+                                user_id: userId,
+                                amount: creditedAmount,
+                            });
+
+                            await rpcClient.from('transactions').insert({
+                                user_id: userId,
+                                type: 'deposit',
+                                amount: creditedAmount,
+                                status: 'success',
+                                reference: txRef,
+                                description: `Airtime to Cash (${cleanPhone}) • ₦${numAmount.toLocaleString()} -> +₦${creditedAmount.toLocaleString()}`,
+                            });
+                        }
+
+                        return new Response(JSON.stringify({
+                            success: true,
+                            data: {
+                                ...step3Res,
+                                credited: creditedAmount,
+                                transid: txRef,
+                            },
+                        }), {
+                            headers: { ...corsHeaders, "Content-Type": "application/json" },
+                            status: 200,
+                        });
+                    }
+
+                    return new Response(JSON.stringify({
+                        success: false,
+                        restartRequired: true,
+                        error: step3Res?.message || "Airtime conversion could not be completed. Please restart from Step 1.",
+                    }), {
+                        headers: { ...corsHeaders, "Content-Type": "application/json" },
+                        status: 200,
+                    });
+                } catch (err: any) {
+                    return new Response(JSON.stringify({
+                        success: false,
+                        restartRequired: true,
+                        error: err?.message || "Airtime conversion failed. Session invalidated — please restart from Step 1.",
+                    }), {
+                        headers: { ...corsHeaders, "Content-Type": "application/json" },
+                        status: 200,
                     });
                 }
-
-                return new Response(JSON.stringify({ success: true, data: step3Res }), {
-                    headers: { ...corsHeaders, "Content-Type": "application/json" },
-                    status: 200
-                });
             }
         }
 
