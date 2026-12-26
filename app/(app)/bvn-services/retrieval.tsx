@@ -1,4 +1,4 @@
-import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, Modal, Image, StyleSheet, Linking } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, Modal, Image, StyleSheet, Linking, Animated } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,9 +12,43 @@ import { api } from '../../../services/api';
 import { verificationHistory } from '../../../services/verificationHistory';
 
 import BrandAlertModal, { AlertType } from '../../../components/BrandAlertModal';
+import NinFlagshipHeader from '../../../components/nin/NinFlagshipHeader';
+import { useNinSpotlightGuide, NinSpotlightGuideOverlay, NinTourStep, cleanNigerianDigits } from '../../../components/nin/NinSpotlightGuide';
+
+const BVN_RETRIEVAL_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#F5A623', '#D97706'],
+        accentColor: '#F5A623',
+        tag: 'STEP 1 • WALLET BALANCE',
+        title: 'Live Retrieval Balance',
+        desc: 'Check your balance right at the top before submitting a CRM or Phone BVN retrieval request.',
+    },
+    {
+        key: 'tabs',
+        icon: 'layers',
+        accent: ['#2563EB', '#1D4ED8'],
+        accentColor: '#2563EB',
+        tag: 'STEP 2 • RETRIEVAL MODE',
+        title: 'CRM, Phone or Free Track',
+        desc: 'Switch effortlessly between CRM Ticket retrieval, Registered Phone lookup, or free Real-Time Status tracking.',
+    },
+    {
+        key: 'form',
+        icon: 'shield-checkmark',
+        accent: ['#10B981', '#059669'],
+        accentColor: '#10B981',
+        tag: 'STEP 3 • SUBMIT & RECOVER',
+        title: 'Smart Paste & Auto-Refund',
+        desc: 'Fill your CRM ticket or paste any +234 phone number (auto-cleaned to 11 digits). Unsuccessful lookups are auto-refunded.',
+        finishLabel: 'Start Retrieval',
+    },
+];
 
 export default function BVNRetrievalScreen() {
     const insets = useSafeAreaInsets();
+    const guide = useNinSpotlightGuide('@bvn_retrieval_spotlight_v1', BVN_RETRIEVAL_TOUR_STEPS);
     const [activeTab, setActiveTab] = useState<'crm' | 'phone' | 'track'>('crm');
     
     // Method 1: By Phone (Code: 630)
@@ -291,30 +325,49 @@ export default function BVNRetrievalScreen() {
             <Stack.Screen options={{ headerShown: false }} />
             <StatusBar style="light" />
 
-            <LinearGradient
-                colors={['#0B192C', '#06101E']}
-                style={[styles.headerGradient, { paddingTop: Math.max(insets.top, 20) + 6, paddingBottom: 22 }]}
-            >
-                <View style={styles.headerTop}>
-                    <TouchableOpacity onPress={() => router.back()} style={styles.backButton} activeOpacity={0.7}>
-                        <Ionicons name="chevron-back" size={18} color="#ffffff" />
-                    </TouchableOpacity>
-                    <TouchableOpacity 
-                        style={styles.noticeBadge}
-                        onPress={() => setShowTermsModal(true)}
-                        activeOpacity={0.8}
-                    >
-                        <Ionicons name="information-circle-outline" size={13} color="#D4AF37" style={{ marginRight: 3 }} />
-                        <Text style={styles.noticeBadgeText}>Guidelines</Text>
-                    </TouchableOpacity>
-                </View>
-                <Text style={styles.titleText}>BVN Retrieval</Text>
-                <Text style={styles.subText}>Recover lost or forgotten BVN via Phone or CRM</Text>
-            </LinearGradient>
+            <NinFlagshipHeader
+                title="BVN Retrieval"
+                badge="CRM & PHONE"
+                icon="search"
+                balance={userBalance}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+                subBar={
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 }}>
+                        <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '700' }}>
+                            Recover BVN via CRM, Phone or Track
+                        </Text>
+                        <TouchableOpacity 
+                            style={styles.noticeBadge}
+                            onPress={() => setShowTermsModal(true)}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="information-circle-outline" size={13} color="#FDE68A" style={{ marginRight: 3 }} />
+                            <Text style={styles.noticeBadgeText}>Guidelines</Text>
+                        </TouchableOpacity>
+                    </View>
+                }
+            />
 
-            <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 30 }}>
+            <ScrollView
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={16}
+                showsVerticalScrollIndicator={false}
+                style={styles.content}
+                contentContainerStyle={{
+                    paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 60,
+                }}
+            >
                 {/* Method Selector */}
-                <View style={styles.tabBar}>
+                <Animated.View
+                    ref={guide.registerTarget('tabs')}
+                    onLayout={guide.registerLayoutY('tabs')}
+                    collapsable={false}
+                    style={[styles.tabBar, guide.getSpotlightAnimStyle('tabs')]}
+                >
                     <TouchableOpacity
                         style={[styles.tabItem, activeTab === 'crm' && styles.tabItemActive]}
                         onPress={() => setActiveTab('crm')}
@@ -336,11 +389,17 @@ export default function BVNRetrievalScreen() {
                         onPress={() => setActiveTab('track')}
                         activeOpacity={0.8}
                     >
-                        <Ionicons name="time-outline" size={12} color={activeTab === 'track' ? '#0B192C' : '#64748b'} style={{ marginRight: 3 }} />
+                        <Ionicons name="time-outline" size={12} color={activeTab === 'track' ? '#F5A623' : '#64748b'} style={{ marginRight: 3 }} />
                         <Text style={[styles.tabItemText, activeTab === 'track' && styles.tabItemTextActive]}>Track Status</Text>
                     </TouchableOpacity>
-                </View>
+                </Animated.View>
 
+                <Animated.View
+                    ref={guide.registerTarget('form')}
+                    onLayout={guide.registerLayoutY('form')}
+                    collapsable={false}
+                    style={guide.getSpotlightAnimStyle('form')}
+                >
                 {/* TAB 1: BY CRM (Code: 631) */}
                 {activeTab === 'crm' && (
                     <View style={styles.formCard}>
@@ -401,16 +460,21 @@ export default function BVNRetrievalScreen() {
                         )}
 
                         <TouchableOpacity
-                            style={[styles.submitBtn, loading && { opacity: 0.7 }]}
                             onPress={handleSubmitRetrieval}
                             disabled={loading}
-                            activeOpacity={0.8}
+                            activeOpacity={0.86}
+                            style={{ marginTop: 14, borderRadius: 16, overflow: 'hidden', borderBottomWidth: 4, borderBottomColor: '#F5A623', opacity: loading ? 0.7 : 1 }}
                         >
-                            {loading ? (
-                                <ActivityIndicator color="#0B192C" size="small" />
-                            ) : (
-                                <Text style={styles.submitBtnText}>Submit CRM Request (₦{servicePrice.toLocaleString()})</Text>
-                            )}
+                            <LinearGradient colors={['#060F29', '#0D1B3E', '#1D3E8A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                                {loading ? (
+                                    <ActivityIndicator color="#F5A623" size="small" />
+                                ) : (
+                                    <>
+                                        <Ionicons name="shield-checkmark" size={17} color="#F5A623" />
+                                        <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' }}>SUBMIT CRM • ₦{servicePrice.toLocaleString()}</Text>
+                                    </>
+                                )}
+                            </LinearGradient>
                         </TouchableOpacity>
                     </View>
                 )}
@@ -419,19 +483,33 @@ export default function BVNRetrievalScreen() {
                 {activeTab === 'phone' && (
                     <View style={styles.formCard}>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                            <Text style={styles.inputLabel}>Registered Phone Number</Text>
-                            <View style={{ backgroundColor: '#FEF9E7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, borderWidth: 1, borderColor: 'rgba(212,175,55,0.4)' }}>
-                                <Text style={{ fontSize: 9, fontWeight: '800', color: '#B45309' }}>Fee: ₦{servicePrice.toLocaleString()}</Text>
+                            <Text style={styles.inputLabel}>Registered Phone ({phoneNumber.length}/11)</Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                <TouchableOpacity
+                                    onPress={async () => {
+                                        try {
+                                            const txt = await Clipboard.getStringAsync();
+                                            const cleaned = cleanNigerianDigits(txt, 'phone');
+                                            if (cleaned) setPhoneNumber(cleaned);
+                                        } catch (_) {}
+                                    }}
+                                    style={{ flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 }}
+                                >
+                                    <Ionicons name="clipboard-outline" size={11} color="#1D4ED8" />
+                                    <Text style={{ fontSize: 10, fontWeight: '800', color: '#1D4ED8' }}>Smart Paste</Text>
+                                </TouchableOpacity>
+                                <View style={{ backgroundColor: '#FEF9E7', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7, borderWidth: 1, borderColor: 'rgba(212,175,55,0.45)' }}>
+                                    <Text style={{ fontSize: 10, fontWeight: '900', color: '#B45309' }}>₦{servicePrice.toLocaleString()}</Text>
+                                </View>
                             </View>
                         </View>
                         <TextInput
                             style={styles.input}
-                            placeholder="08012345678"
+                            placeholder="08012345678 or +234..."
                             placeholderTextColor="#94a3b8"
-                            keyboardType="numeric"
-                            maxLength={11}
+                            keyboardType="phone-pad"
                             value={phoneNumber}
-                            onChangeText={(t) => setPhoneNumber(t.replace(/\D/g, ''))}
+                            onChangeText={(t) => setPhoneNumber(cleanNigerianDigits(t, 'phone'))}
                         />
 
                         <Text style={[styles.inputLabel, { marginTop: 10 }]}>Full Name (As on record)</Text>
@@ -445,16 +523,21 @@ export default function BVNRetrievalScreen() {
                         />
 
                         <TouchableOpacity
-                            style={[styles.submitBtn, loading && { opacity: 0.7 }]}
                             onPress={handleSubmitRetrieval}
                             disabled={loading}
-                            activeOpacity={0.8}
+                            activeOpacity={0.86}
+                            style={{ marginTop: 14, borderRadius: 16, overflow: 'hidden', borderBottomWidth: 4, borderBottomColor: '#F5A623', opacity: loading ? 0.7 : 1 }}
                         >
-                            {loading ? (
-                                <ActivityIndicator color="#0B192C" size="small" />
-                            ) : (
-                                <Text style={styles.submitBtnText}>Retrieve BVN Now (₦{servicePrice.toLocaleString()})</Text>
-                            )}
+                            <LinearGradient colors={['#060F29', '#0D1B3E', '#1D3E8A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                                {loading ? (
+                                    <ActivityIndicator color="#F5A623" size="small" />
+                                ) : (
+                                    <>
+                                        <Ionicons name="call" size={17} color="#F5A623" />
+                                        <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' }}>RETRIEVE BVN • ₦{servicePrice.toLocaleString()}</Text>
+                                    </>
+                                )}
+                            </LinearGradient>
                         </TouchableOpacity>
                     </View>
                 )}
@@ -462,7 +545,21 @@ export default function BVNRetrievalScreen() {
                 {/* TAB 3: TRACK STATUS */}
                 {activeTab === 'track' && (
                     <View style={styles.formCard}>
-                        <Text style={styles.inputLabel}>Request ID or Reference</Text>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                            <Text style={styles.inputLabel}>Request ID or Reference</Text>
+                            <TouchableOpacity
+                                onPress={async () => {
+                                    try {
+                                        const txt = await Clipboard.getStringAsync();
+                                        if (txt && txt.trim()) setTrackQuery(txt.trim());
+                                    } catch (_) {}
+                                }}
+                                style={{ flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 }}
+                            >
+                                <Ionicons name="clipboard-outline" size={11} color="#1D4ED8" />
+                                <Text style={{ fontSize: 10, fontWeight: '800', color: '#1D4ED8' }}>Paste</Text>
+                            </TouchableOpacity>
+                        </View>
                         <View style={styles.trackInputRow}>
                             <TextInput
                                 style={[styles.input, { flex: 1, marginRight: 8 }]}
@@ -479,7 +576,7 @@ export default function BVNRetrievalScreen() {
                                 activeOpacity={0.8}
                             >
                                 {trackLoading ? (
-                                    <ActivityIndicator size="small" color="#0B192C" />
+                                    <ActivityIndicator size="small" color="#F5A623" />
                                 ) : (
                                     <Text style={styles.trackBtnText}>Check</Text>
                                 )}
@@ -571,6 +668,7 @@ export default function BVNRetrievalScreen() {
                         )}
                     </View>
                 )}
+                </Animated.View>
 
                 {/* Successful Submission Card */}
                 {submittedData && (
@@ -687,6 +785,8 @@ export default function BVNRetrievalScreen() {
                 </View>
             </Modal>
 
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
+
             <BrandAlertModal
                 visible={alertConfig.visible}
                 title={alertConfig.title}
@@ -699,35 +799,35 @@ export default function BVNRetrievalScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#f8fafc' },
+    container: { flex: 1, backgroundColor: '#F1F5F9' },
     headerGradient: { paddingHorizontal: 16, borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
     headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
     backButton: { width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
-    noticeBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(212,175,55,0.12)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(212,175,55,0.3)' },
-    noticeBadgeText: { color: '#D4AF37', fontSize: 10, fontWeight: '700' },
+    noticeBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(245, 166, 35, 0.2)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.45)' },
+    noticeBadgeText: { color: '#FDE68A', fontSize: 10.5, fontWeight: '800' },
     titleText: { color: '#ffffff', fontSize: 18, fontWeight: '900' },
     subText: { color: '#94a3b8', fontSize: 11, marginTop: 1 },
-    content: { flex: 1, paddingHorizontal: 14, paddingTop: 12 },
-    tabBar: { flexDirection: 'row', backgroundColor: '#f1f5f9', borderRadius: 10, padding: 3, marginBottom: 12 },
-    tabItem: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 8, borderRadius: 8 },
-    tabItemActive: { backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#D4AF37' },
-    tabItemText: { fontSize: 11, fontWeight: '700', color: '#64748b' },
-    tabItemTextActive: { color: '#0B192C', fontWeight: '800' },
-    formCard: { backgroundColor: '#ffffff', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 12 },
+    content: { flex: 1, paddingHorizontal: 14, paddingTop: 14 },
+    tabBar: { flexDirection: 'row', backgroundColor: '#FFFFFF', borderRadius: 16, padding: 4, marginBottom: 14, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1' },
+    tabItem: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 9, borderRadius: 11 },
+    tabItemActive: { backgroundColor: '#0D1B3E', borderWidth: 1, borderColor: '#F5A623' },
+    tabItemText: { fontSize: 11.5, fontWeight: '800', color: '#64748b' },
+    tabItemTextActive: { color: '#FFFFFF', fontWeight: '900' },
+    formCard: { backgroundColor: '#ffffff', borderRadius: 22, padding: 16, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1', marginBottom: 14, shadowColor: '#0F172A', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.07, shadowRadius: 12, elevation: 4 },
     rowTwo: { flexDirection: 'row', alignItems: 'center' },
-    inputLabel: { fontSize: 10, fontWeight: '800', color: '#475569', marginBottom: 5 },
-    input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 10, height: 42, fontSize: 13, color: '#0B192C', backgroundColor: '#ffffff' },
-    uploadBox: { borderWidth: 1, borderColor: 'rgba(212,175,55,0.4)', borderStyle: 'dashed', borderRadius: 10, padding: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FEF9E7', marginVertical: 6 },
-    uploadText: { fontSize: 11, fontWeight: '700', color: '#B45309', marginTop: 4 },
+    inputLabel: { fontSize: 10.5, fontWeight: '900', color: '#334155', marginBottom: 6 },
+    input: { borderWidth: 1.5, borderColor: '#CBD5E1', borderRadius: 12, paddingHorizontal: 12, height: 46, fontSize: 13.5, fontWeight: '700', color: '#0B192C', backgroundColor: '#F8FAFC' },
+    uploadBox: { borderWidth: 1.5, borderColor: 'rgba(212,175,55,0.5)', borderStyle: 'dashed', borderRadius: 14, padding: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FEF9E7', marginVertical: 6 },
+    uploadText: { fontSize: 11.5, fontWeight: '800', color: '#B45309', marginTop: 4 },
     uploadPreviewContainer: { marginVertical: 6, alignItems: 'center' },
-    uploadPreviewImage: { width: '100%', height: 130, borderRadius: 8, resizeMode: 'cover' },
+    uploadPreviewImage: { width: '100%', height: 130, borderRadius: 12, resizeMode: 'cover' },
     removeImageBtn: { flexDirection: 'row', alignItems: 'center', marginTop: 4, paddingVertical: 2 },
     removeImageText: { fontSize: 11, color: '#ef4444', fontWeight: '700', marginLeft: 4 },
-    submitBtn: { backgroundColor: '#D4AF37', height: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
+    submitBtn: { backgroundColor: '#D4AF37', height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
     submitBtnText: { color: '#0B192C', fontSize: 13, fontWeight: '800' },
     trackInputRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
-    trackBtn: { backgroundColor: '#D4AF37', height: 42, paddingHorizontal: 14, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-    trackBtnText: { color: '#0B192C', fontSize: 11, fontWeight: '800' },
+    trackBtn: { backgroundColor: '#0D1B3E', height: 46, paddingHorizontal: 16, borderRadius: 12, borderBottomWidth: 3, borderBottomColor: '#F5A623', alignItems: 'center', justifyContent: 'center' },
+    trackBtnText: { color: '#FDE68A', fontSize: 12, fontWeight: '900' },
     trackResultCard: { backgroundColor: '#FEF9E7', borderRadius: 10, padding: 12, borderWidth: 1, borderColor: 'rgba(212,175,55,0.3)' },
     trackStatusHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
     trackStatusLabel: { fontSize: 11, fontWeight: '700', color: '#475569' },
@@ -759,7 +859,7 @@ const styles = StyleSheet.create({
     copyReqBtnText: { fontSize: 11, fontWeight: '700', color: '#0B192C', marginLeft: 3 },
     trackNowBtn: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0B192C', paddingVertical: 8, borderRadius: 6, marginLeft: 4 },
     trackNowBtnText: { fontSize: 11, fontWeight: '800', color: '#D4AF37' },
-    sideCard: { backgroundColor: '#ffffff', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 12 },
+    sideCard: { backgroundColor: '#ffffff', borderRadius: 20, padding: 14, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1', marginBottom: 14 },
     sideCardHeader: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 },
     sideIconBox: { width: 30, height: 30, borderRadius: 8, backgroundColor: '#FEF9E7', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(212,175,55,0.25)' },
     sideTitle: { fontSize: 12, fontWeight: '800', color: '#0B192C' },

@@ -10,7 +10,8 @@ import {
     Modal,
     StyleSheet,
     Dimensions,
-    Linking
+    Linking,
+    Animated
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, router } from 'expo-router';
@@ -18,10 +19,53 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect, useMemo } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as ExpoClipboard from 'expo-clipboard';
 import { supabase } from '../../../services/supabase';
 import { api } from '../../../services/api';
 import { verificationHistory } from '../../../services/verificationHistory';
 import BrandAlertModal, { AlertType } from '../../../components/BrandAlertModal';
+import NinFlagshipHeader from '../../../components/nin/NinFlagshipHeader';
+import { useNinSpotlightGuide, NinSpotlightGuideOverlay, NinTourStep, cleanNigerianDigits } from '../../../components/nin/NinSpotlightGuide';
+
+const BVN_MOD_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#F5A623', '#D97706'],
+        accentColor: '#F5A623',
+        tag: 'STEP 1 • WALLET BALANCE',
+        title: 'Live Modification Balance',
+        desc: 'Check your wallet balance right at the top and switch between Submit Correction and live Track Status anytime.',
+    },
+    {
+        key: 'bank',
+        icon: 'business',
+        accent: ['#2563EB', '#1D4ED8'],
+        accentColor: '#2563EB',
+        tag: 'STEP 2 • ENROLLING BANK',
+        title: 'Choose Enrolling Institution',
+        desc: 'Select the bank or MFB where the BVN was originally enrolled using our fast searchable bank directory.',
+    },
+    {
+        key: 'type',
+        icon: 'create',
+        accent: ['#8B5CF6', '#6D28D9'],
+        accentColor: '#8B5CF6',
+        tag: 'STEP 3 • CORRECTION TYPE',
+        title: 'Pick Modification Category',
+        desc: 'Select Name, DOB, Phone, or Combined modification with transparent live pricing before filling the details.',
+    },
+    {
+        key: 'details',
+        icon: 'shield-checkmark',
+        accent: ['#10B981', '#059669'],
+        accentColor: '#10B981',
+        tag: 'STEP 4 • SMART PASTE & SUBMIT',
+        title: 'Fill Current & New Details',
+        desc: 'Paste 11-digit NIN, BVN, or +234 phone numbers (auto-cleaned) and submit directly to the official correction pipeline.',
+        finishLabel: 'Start Modification',
+    },
+];
 
 const { width } = Dimensions.get('window');
 
@@ -76,6 +120,7 @@ const DEFAULT_PRICES: Record<string, number> = {
 
 export default function BVNModificationScreen() {
     const insets = useSafeAreaInsets();
+    const guide = useNinSpotlightGuide('@bvn_modification_spotlight_v1', BVN_MOD_TOUR_STEPS);
     const [activeTab, setActiveTab] = useState<'submit' | 'status'>('submit');
 
     // Selected Bank and Modification Type
@@ -406,59 +451,64 @@ export default function BVNModificationScreen() {
             <Stack.Screen options={{ headerShown: false }} />
             <StatusBar style="light" />
 
-            {/* Header Hero */}
-            <LinearGradient
-                colors={['#070D1E', '#0A1128', '#0F172A']}
-                style={[styles.headerGradient, { paddingTop: Math.max(insets.top, 20) + 6, paddingBottom: 16 }]}
-            >
-                <View style={styles.headerTop}>
-                    <TouchableOpacity onPress={() => router.back()} style={styles.backButton} activeOpacity={0.7}>
-                        <Ionicons name="chevron-back" size={18} color="#ffffff" />
-                    </TouchableOpacity>
-                    <View style={styles.headerTitleWrap}>
-                        <Text style={styles.titleText}>BVN Modification</Text>
-                        <Text style={styles.subText}>Official Government Identity Correction</Text>
+            {/* Flagship 3D Motion Navy & Gold Header */}
+            <NinFlagshipHeader
+                title="BVN Modification"
+                badge="OFFICIAL"
+                icon="create"
+                balance={userBalance}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+                subBar={
+                    <View style={{ gap: 8 }}>
+                        <View style={styles.tabContainer}>
+                            <TouchableOpacity 
+                                style={[styles.tabButton, activeTab === 'submit' && styles.tabButtonActive]}
+                                onPress={() => setActiveTab('submit')}
+                                activeOpacity={0.8}
+                            >
+                                <Ionicons name="create-outline" size={14} color={activeTab === 'submit' ? '#060D21' : '#FFFFFF'} style={{ marginRight: 4 }} />
+                                <Text style={[styles.tabButtonText, activeTab === 'submit' && styles.tabButtonTextActive]}>Submit Correction</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity 
+                                style={[styles.tabButton, activeTab === 'status' && styles.tabButtonActive]}
+                                onPress={() => setActiveTab('status')}
+                                activeOpacity={0.8}
+                            >
+                                <Ionicons name="time-outline" size={14} color={activeTab === 'status' ? '#060D21' : '#FFFFFF'} style={{ marginRight: 4 }} />
+                                <Text style={[styles.tabButtonText, activeTab === 'status' && styles.tabButtonTextActive]}>Track Status</Text>
+                            </TouchableOpacity>
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 }}>
+                            <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' }}>Official Government Identity Correction</Text>
+                            <TouchableOpacity onPress={() => setShowTermsModal(true)} style={styles.noticeBadge} activeOpacity={0.7}>
+                                <Ionicons name="shield-checkmark" size={12.5} color="#FDE68A" style={{ marginRight: 3 }} />
+                                <Text style={styles.noticeBadgeText}>Rules</Text>
+                            </TouchableOpacity>
+                        </View>
                     </View>
-                    <TouchableOpacity
-                        onPress={() => setShowTermsModal(true)}
-                        style={styles.noticeBadge}
-                        activeOpacity={0.7}
-                    >
-                        <Ionicons name="shield-checkmark" size={13} color="#D4AF37" style={{ marginRight: 3 }} />
-                        <Text style={styles.noticeBadgeText}>Rules</Text>
-                    </TouchableOpacity>
-                </View>
-
-                {/* Sub Navigation Segment */}
-                <View style={styles.tabContainer}>
-                    <TouchableOpacity 
-                        style={[styles.tabButton, activeTab === 'submit' && styles.tabButtonActive]}
-                        onPress={() => setActiveTab('submit')}
-                        activeOpacity={0.8}
-                    >
-                        <Ionicons name="create-outline" size={14} color={activeTab === 'submit' ? '#070D1E' : '#94A3B8'} style={{ marginRight: 4 }} />
-                        <Text style={[styles.tabButtonText, activeTab === 'submit' && styles.tabButtonTextActive]}>Submit Correction</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity 
-                        style={[styles.tabButton, activeTab === 'status' && styles.tabButtonActive]}
-                        onPress={() => setActiveTab('status')}
-                        activeOpacity={0.8}
-                    >
-                        <Ionicons name="time-outline" size={14} color={activeTab === 'status' ? '#070D1E' : '#94A3B8'} style={{ marginRight: 4 }} />
-                        <Text style={[styles.tabButtonText, activeTab === 'status' && styles.tabButtonTextActive]}>Track Status</Text>
-                    </TouchableOpacity>
-                </View>
-            </LinearGradient>
+                }
+            />
 
             <ScrollView 
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={16}
                 style={styles.content} 
-                contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 24) + 140 }} 
+                contentContainerStyle={{ paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 80 }} 
                 showsVerticalScrollIndicator={false}
             >
                 {activeTab === 'submit' ? (
                     <View>
                         {/* STEP 1: SELECT ENROLLING BANK */}
-                        <View style={styles.sectionCard}>
+                        <Animated.View
+                            ref={guide.registerTarget('bank')}
+                            onLayout={guide.registerLayoutY('bank')}
+                            collapsable={false}
+                            style={[styles.sectionCard, guide.getSpotlightAnimStyle('bank')]}
+                        >
                             <View style={styles.cardHeaderRow}>
                                 <View style={styles.stepNumberBadge}>
                                     <Text style={styles.stepNumberText}>1</Text>
@@ -480,10 +530,15 @@ export default function BVNModificationScreen() {
                                 </View>
                                 <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
                             </TouchableOpacity>
-                        </View>
+                        </Animated.View>
 
                         {/* STEP 2: SELECT MODIFICATION TYPE */}
-                        <View style={styles.sectionCard}>
+                        <Animated.View
+                            ref={guide.registerTarget('type')}
+                            onLayout={guide.registerLayoutY('type')}
+                            collapsable={false}
+                            style={[styles.sectionCard, guide.getSpotlightAnimStyle('type')]}
+                        >
                             <View style={styles.cardHeaderRow}>
                                 <View style={styles.stepNumberBadge}>
                                     <Text style={styles.stepNumberText}>2</Text>
@@ -529,10 +584,15 @@ export default function BVNModificationScreen() {
                                     );
                                 })}
                             </View>
-                        </View>
+                        </Animated.View>
 
                         {/* STEP 3: CURRENT BVN IDENTIFIERS */}
-                        <View style={styles.sectionCard}>
+                        <Animated.View
+                            ref={guide.registerTarget('details')}
+                            onLayout={guide.registerLayoutY('details')}
+                            collapsable={false}
+                            style={[styles.sectionCard, guide.getSpotlightAnimStyle('details')]}
+                        >
                             <View style={styles.cardHeaderRow}>
                                 <View style={styles.stepNumberBadge}>
                                     <Text style={styles.stepNumberText}>3</Text>
@@ -542,12 +602,38 @@ export default function BVNModificationScreen() {
 
                             <View style={styles.grid2}>
                                 <View style={{ flex: 1 }}>
-                                    <Text style={styles.inputLabel}>NIN (11 Digits)</Text>
-                                    <TextInput style={styles.input} placeholder="National NIN" placeholderTextColor="#94a3b8" keyboardType="numeric" maxLength={11} value={nin} onChangeText={setNin} />
+                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3 }}>
+                                        <Text style={[styles.inputLabel, { marginBottom: 0 }]}>NIN ({nin.length}/11)</Text>
+                                        <TouchableOpacity
+                                            onPress={async () => {
+                                                try {
+                                                    const txt = await ExpoClipboard.getStringAsync();
+                                                    const c = cleanNigerianDigits(txt, 'nin');
+                                                    if (c) setNin(c);
+                                                } catch (_) {}
+                                            }}
+                                        >
+                                            <Text style={{ fontSize: 9.5, fontWeight: '800', color: '#1D4ED8' }}>Paste</Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                    <TextInput style={styles.input} placeholder="National NIN" placeholderTextColor="#94a3b8" keyboardType="numeric" value={nin} onChangeText={(t) => setNin(cleanNigerianDigits(t, 'nin'))} />
                                 </View>
                                 <View style={{ flex: 1 }}>
-                                    <Text style={styles.inputLabel}>BVN (11 Digits)</Text>
-                                    <TextInput style={styles.input} placeholder="Current BVN" placeholderTextColor="#94a3b8" keyboardType="numeric" maxLength={11} value={bvn} onChangeText={setBvn} />
+                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3 }}>
+                                        <Text style={[styles.inputLabel, { marginBottom: 0 }]}>BVN ({bvn.length}/11)</Text>
+                                        <TouchableOpacity
+                                            onPress={async () => {
+                                                try {
+                                                    const txt = await ExpoClipboard.getStringAsync();
+                                                    const c = cleanNigerianDigits(txt, 'nin');
+                                                    if (c) setBvn(c);
+                                                } catch (_) {}
+                                            }}
+                                        >
+                                            <Text style={{ fontSize: 9.5, fontWeight: '800', color: '#1D4ED8' }}>Paste</Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                    <TextInput style={styles.input} placeholder="Current BVN" placeholderTextColor="#94a3b8" keyboardType="numeric" value={bvn} onChangeText={(t) => setBvn(cleanNigerianDigits(t, 'nin'))} />
                                 </View>
                             </View>
 
@@ -564,7 +650,7 @@ export default function BVNModificationScreen() {
 
                             <Text style={[styles.inputLabel, { marginTop: 10 }]}>Old Middle Name (Optional)</Text>
                             <TextInput style={styles.input} placeholder="Current Middle Name" placeholderTextColor="#94a3b8" value={oldMiddleName} onChangeText={setOldMiddleName} />
-                        </View>
+                        </Animated.View>
 
                         {/* STEP 4: NEW REQUESTED CHANGES */}
                         <View style={styles.sectionCard}>
@@ -609,11 +695,11 @@ export default function BVNModificationScreen() {
                                 <View style={[styles.grid2, { marginTop: 8 }]}>
                                     <View style={{ flex: 1 }}>
                                         <Text style={styles.inputLabel}>Old Phone (Optional)</Text>
-                                        <TextInput style={styles.input} placeholder="Old Phone" placeholderTextColor="#94a3b8" keyboardType="numeric" maxLength={11} value={oldPhone} onChangeText={setOldPhone} />
+                                        <TextInput style={styles.input} placeholder="Old Phone" placeholderTextColor="#94a3b8" keyboardType="phone-pad" value={oldPhone} onChangeText={(t) => setOldPhone(cleanNigerianDigits(t, 'phone'))} />
                                     </View>
                                     <View style={{ flex: 1 }}>
                                         <Text style={styles.inputLabel}>New Phone Number</Text>
-                                        <TextInput style={styles.input} placeholder="New Phone" placeholderTextColor="#94a3b8" keyboardType="numeric" maxLength={11} value={newPhone} onChangeText={setNewPhone} />
+                                        <TextInput style={styles.input} placeholder="New Phone" placeholderTextColor="#94a3b8" keyboardType="phone-pad" value={newPhone} onChangeText={(t) => setNewPhone(cleanNigerianDigits(t, 'phone'))} />
                                     </View>
                                 </View>
                             )}
@@ -634,23 +720,25 @@ export default function BVNModificationScreen() {
                             </View>
                         </View>
 
-                        {/* Elevated Submit Button */}
+                        {/* 3D Navy & Gold Submit Button */}
                         <TouchableOpacity
-                            style={[styles.submitActionBtn, loading && { opacity: 0.7 }]}
                             onPress={handleSubmitModification}
                             disabled={loading}
-                            activeOpacity={0.85}
+                            activeOpacity={0.86}
+                            style={{ marginTop: 10, marginBottom: 20, borderRadius: 16, overflow: 'hidden', borderBottomWidth: 4, borderBottomColor: '#F5A623', opacity: loading ? 0.7 : 1 }}
                         >
-                            {loading ? (
-                                <ActivityIndicator color="#070D1E" size="small" />
-                            ) : (
-                                <>
-                                    <Ionicons name="checkmark-done-circle" size={19} color="#070D1E" />
-                                    <Text style={styles.submitActionBtnText}>
-                                        Submit Modification (₦{currentPriceDisplay.toLocaleString()})
-                                    </Text>
-                                </>
-                            )}
+                            <LinearGradient colors={['#060F29', '#0D1B3E', '#1D3E8A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ height: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                                {loading ? (
+                                    <ActivityIndicator color="#F5A623" size="small" />
+                                ) : (
+                                    <>
+                                        <Ionicons name="checkmark-done-circle" size={19} color="#F5A623" />
+                                        <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' }}>
+                                            SUBMIT MODIFICATION • ₦{currentPriceDisplay.toLocaleString()}
+                                        </Text>
+                                    </>
+                                )}
+                            </LinearGradient>
                         </TouchableOpacity>
                     </View>
                 ) : (
@@ -843,6 +931,8 @@ export default function BVNModificationScreen() {
                 </View>
             </Modal>
 
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
+
             <BrandAlertModal
                 visible={alertConfig.visible}
                 title={alertConfig.title}
@@ -855,22 +945,22 @@ export default function BVNModificationScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#F8FAFC' },
+    container: { flex: 1, backgroundColor: '#F1F5F9' },
     headerGradient: { paddingHorizontal: 16, borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
     headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
     headerTitleWrap: { alignItems: 'center' },
     backButton: { width: 34, height: 34, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
-    noticeBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(212,175,55,0.15)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, borderWidth: 1, borderColor: 'rgba(212,175,55,0.3)' },
-    noticeBadgeText: { color: '#D4AF37', fontSize: 10.5, fontWeight: '800' },
+    noticeBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(245, 166, 35, 0.2)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.45)' },
+    noticeBadgeText: { color: '#FDE68A', fontSize: 10.5, fontWeight: '800' },
     titleText: { color: '#ffffff', fontSize: 17, fontWeight: '900' },
     subText: { color: '#94a3b8', fontSize: 10.5, marginTop: 1 },
-    tabContainer: { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 10, padding: 3, marginTop: 4 },
-    tabButton: { flex: 1, flexDirection: 'row', paddingVertical: 8, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
-    tabButtonActive: { backgroundColor: '#D4AF37' },
-    tabButtonText: { color: '#94a3b8', fontSize: 11.5, fontWeight: '700' },
-    tabButtonTextActive: { color: '#070D1E', fontWeight: '900' },
-    content: { flex: 1, paddingHorizontal: 12, paddingTop: 12 },
-    sectionCard: { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#E2E8F0', marginBottom: 10 },
+    tabContainer: { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 12, padding: 3, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
+    tabButton: { flex: 1, flexDirection: 'row', paddingVertical: 8, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
+    tabButtonActive: { backgroundColor: '#F5A623' },
+    tabButtonText: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' },
+    tabButtonTextActive: { color: '#060D21', fontWeight: '900' },
+    content: { flex: 1, paddingHorizontal: 14, paddingTop: 14 },
+    sectionCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 15, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1', marginBottom: 14, shadowColor: '#0F172A', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.07, shadowRadius: 12, elevation: 4 },
     cardHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
     stepNumberBadge: { width: 18, height: 18, borderRadius: 9, backgroundColor: '#070D1E', alignItems: 'center', justifyContent: 'center' },
     stepNumberText: { color: '#D4AF37', fontSize: 9.5, fontWeight: '900' },

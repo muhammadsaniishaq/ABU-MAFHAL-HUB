@@ -1,10 +1,11 @@
-import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, Modal, Image, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, Modal, Image, StyleSheet, Animated } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as ExpoClipboard from 'expo-clipboard';
 import { supabase } from '../../../services/supabase';
 import { api } from '../../../services/api';
 import * as Sharing from 'expo-sharing';
@@ -13,9 +14,43 @@ import * as Print from 'expo-print';
 import { verificationHistory, extractFullName } from '../../../services/verificationHistory';
 
 import BrandAlertModal, { AlertType } from '../../../components/BrandAlertModal';
+import NinFlagshipHeader from '../../../components/nin/NinFlagshipHeader';
+import { useNinSpotlightGuide, NinSpotlightGuideOverlay, NinTourStep, cleanNigerianDigits } from '../../../components/nin/NinSpotlightGuide';
+
+const BVN_SLIP_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#F5A623', '#D97706'],
+        accentColor: '#F5A623',
+        tag: 'STEP 1 • WALLET BALANCE',
+        title: 'Live Premium Slip Balance',
+        desc: 'Check your wallet balance right at the top before generating an official NIBSS Premium Slip. Tap to top up anytime.',
+    },
+    {
+        key: 'input',
+        icon: 'document-text',
+        accent: ['#2563EB', '#1D4ED8'],
+        accentColor: '#2563EB',
+        tag: 'STEP 2 • SMART 11-DIGIT BVN',
+        title: 'Paste BVN & Generate PDF',
+        desc: 'Tap Smart Paste to auto-clean spaces or dashes from the 11-digit BVN, then generate a print-ready PDF & HD PNG slip.',
+    },
+    {
+        key: 'history',
+        icon: 'time',
+        accent: ['#10B981', '#059669'],
+        accentColor: '#10B981',
+        tag: 'STEP 3 • FREE REPRINT VAULT',
+        title: 'Access Past Slips Anytime',
+        desc: 'Every generated BVN slip is saved safely in your Slip History so you can re-download without paying again.',
+        finishLabel: 'Generate Slip',
+    },
+];
 
 export default function BVNPremiumSlipScreen() {
     const insets = useSafeAreaInsets();
+    const guide = useNinSpotlightGuide('@bvn_premium_slip_spotlight_v1', BVN_SLIP_TOUR_STEPS);
     const [bvn, setBvn] = useState('');
     const [loading, setLoading] = useState(false);
     const [userBalance, setUserBalance] = useState<number | null>(null);
@@ -384,73 +419,128 @@ export default function BVNPremiumSlipScreen() {
         userPhotoUri = userDetails.photo.startsWith('data:') ? userDetails.photo : `data:image/jpeg;base64,${userDetails.photo}`;
     }
 
+    const bvnReady = bvn.length === 11;
+
     return (
         <View style={styles.container}>
             <Stack.Screen options={{ headerShown: false }} />
             <StatusBar style="light" />
 
-            <LinearGradient
-                colors={['#0B192C', '#06101E']}
-                style={[styles.headerGradient, { paddingTop: Math.max(insets.top, 20) + 6, paddingBottom: 22 }]}
-            >
-                <View style={styles.headerTop}>
-                    <TouchableOpacity onPress={() => router.back()} style={styles.backButton} activeOpacity={0.7}>
-                        <Ionicons name="chevron-back" size={18} color="#ffffff" />
-                    </TouchableOpacity>
-                    <TouchableOpacity 
-                        style={styles.noticeBadge}
-                        onPress={() => setShowNoticeModal(true)}
-                        activeOpacity={0.8}
-                    >
-                        <Ionicons name="information-circle-outline" size={13} color="#D4AF37" style={{ marginRight: 3 }} />
-                        <Text style={styles.noticeBadgeText}>Guidelines</Text>
-                    </TouchableOpacity>
-                </View>
-                <Text style={styles.titleText}>BVN Premium Slip</Text>
-                <Text style={styles.subText}>Generate and download official PDF slips</Text>
-            </LinearGradient>
+            <NinFlagshipHeader
+                title="BVN Premium Slip"
+                badge="HD PDF"
+                icon="document-text"
+                balance={userBalance}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+                steps={[
+                    { n: '1', label: 'Enter BVN', done: bvnReady, active: !bvnReady },
+                    { n: '2', label: 'Generate', done: Boolean(generatedPdf), active: bvnReady && !generatedPdf },
+                    { n: '3', label: 'Download', done: Boolean(generatedPdf), active: Boolean(generatedPdf) },
+                ]}
+                progressRatio={generatedPdf ? 1 : bvnReady ? 0.68 : 0.34}
+                progressComplete={Boolean(generatedPdf) || bvnReady}
+                subBar={
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 }}>
+                        <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '700' }}>
+                            Official Electronic NIBSS Slip
+                        </Text>
+                        <TouchableOpacity
+                            style={styles.noticeBadge}
+                            onPress={() => setShowNoticeModal(true)}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="information-circle-outline" size={13} color="#FDE68A" style={{ marginRight: 3 }} />
+                            <Text style={styles.noticeBadgeText}>Guidelines</Text>
+                        </TouchableOpacity>
+                    </View>
+                }
+            />
 
-            <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 30 }}>
-                {/* Form Card */}
-                <View style={styles.formCard}>
+            <ScrollView
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={16}
+                showsVerticalScrollIndicator={false}
+                style={styles.content}
+                contentContainerStyle={{
+                    paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 60,
+                }}
+            >
+                {/* 3D Beveled Form Card */}
+                <Animated.View
+                    ref={guide.registerTarget('input')}
+                    onLayout={guide.registerLayoutY('input')}
+                    collapsable={false}
+                    style={[styles.formCard, guide.getSpotlightAnimStyle('input')]}
+                >
                     <View style={styles.labelRow}>
-                        <Text style={styles.inputLabel}>TARGET BVN NUMBER</Text>
+                        <Text style={styles.inputLabel}>TARGET 11-DIGIT BVN ({bvn.length}/11)</Text>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                            <View style={{ backgroundColor: '#FEF9E7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, borderWidth: 1, borderColor: 'rgba(212,175,55,0.4)' }}>
-                                <Text style={{ fontSize: 9, fontWeight: '800', color: '#B45309' }}>Fee: ₦{servicePrice.toLocaleString()}</Text>
+                            <View style={{ backgroundColor: '#FEF9E7', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, borderWidth: 1, borderColor: 'rgba(212,175,55,0.45)' }}>
+                                <Text style={{ fontSize: 10, fontWeight: '900', color: '#B45309' }}>Fee: ₦{servicePrice.toLocaleString()}</Text>
                             </View>
-                            <Text style={styles.digitCounter}>{bvn.length}/11</Text>
                         </View>
                     </View>
                     <View style={styles.inputRow}>
-                        <Ionicons name="document-text-outline" size={18} color="#94a3b8" style={{ marginRight: 8 }} />
+                        <Ionicons name="document-text-outline" size={19} color="#64748B" style={{ marginRight: 8 }} />
                         <TextInput
                             style={styles.input}
-                            placeholder="Enter 11-digit BVN"
+                            placeholder="Enter or paste 11-digit BVN"
                             placeholderTextColor="#94a3b8"
                             keyboardType="numeric"
-                            maxLength={11}
                             value={bvn}
-                            onChangeText={(t) => setBvn(t.replace(/\D/g, ''))}
+                            onChangeText={(t) => setBvn(cleanNigerianDigits(t, 'nin'))}
                         />
+                        <TouchableOpacity
+                            onPress={async () => {
+                                try {
+                                    const txt = await ExpoClipboard.getStringAsync();
+                                    const cleaned = cleanNigerianDigits(txt, 'nin');
+                                    if (cleaned) setBvn(cleaned);
+                                } catch (_) {}
+                            }}
+                            style={{ flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10 }}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="clipboard-outline" size={12} color="#1D4ED8" />
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: '#1D4ED8' }}>Paste</Text>
+                        </TouchableOpacity>
                     </View>
 
                     <TouchableOpacity
-                        style={[styles.btn, (loading || bvn.length !== 11) && { opacity: 0.6 }]}
                         onPress={handleGenerateSlip}
-                        disabled={loading || bvn.length !== 11}
-                        activeOpacity={0.8}
+                        disabled={loading || !bvnReady}
+                        activeOpacity={0.86}
+                        style={{
+                            borderRadius: 16,
+                            overflow: 'hidden',
+                            borderBottomWidth: 4,
+                            borderBottomColor: (loading || !bvnReady) ? '#94A3B8' : '#F5A623',
+                            opacity: (loading || !bvnReady) ? 0.65 : 1,
+                        }}
                     >
-                        {loading ? (
-                            <ActivityIndicator color="#0B192C" size="small" />
-                        ) : (
-                            <>
-                                <Ionicons name="document-attach" size={16} color="#0B192C" style={{ marginRight: 6 }} />
-                                <Text style={styles.btnText}>Generate Premium Slip (₦{servicePrice.toLocaleString()})</Text>
-                            </>
-                        )}
+                        <LinearGradient
+                            colors={(loading || !bvnReady) ? ['#94A3B8', '#64748B'] : ['#060F29', '#0D1B3E', '#1D3E8A']}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 0 }}
+                            style={{ height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+                        >
+                            {loading ? (
+                                <ActivityIndicator color="#F5A623" size="small" />
+                            ) : (
+                                <>
+                                    <Ionicons name="document-attach" size={17} color="#F5A623" />
+                                    <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900', letterSpacing: 0.4 }}>
+                                        GENERATE SLIP • ₦{servicePrice.toLocaleString()}
+                                    </Text>
+                                </>
+                            )}
+                        </LinearGradient>
                     </TouchableOpacity>
-                </View>
+                </Animated.View>
 
                 {/* Generated Result Card */}
                 {generatedPdf && (
@@ -516,7 +606,12 @@ export default function BVNPremiumSlipScreen() {
                 )}
 
                 {/* Track History Card */}
-                <View style={styles.historyCard}>
+                <Animated.View
+                    ref={guide.registerTarget('history')}
+                    onLayout={guide.registerLayoutY('history')}
+                    collapsable={false}
+                    style={[styles.historyCard, guide.getSpotlightAnimStyle('history')]}
+                >
                     <View style={styles.historyCardHeader}>
                         <View style={styles.historyIconBox}>
                             <Ionicons name="time-outline" size={18} color="#D4AF37" />
@@ -534,7 +629,7 @@ export default function BVNPremiumSlipScreen() {
                         <Text style={styles.historyBtnText}>Go to Slip History</Text>
                         <Ionicons name="arrow-forward" size={14} color="#0B192C" />
                     </TouchableOpacity>
-                </View>
+                </Animated.View>
 
                 {/* Guidelines Card */}
                 <View style={styles.guidelinesCard}>
@@ -586,6 +681,8 @@ export default function BVNPremiumSlipScreen() {
                 </View>
             </Modal>
 
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
+
             <BrandAlertModal
                 visible={alertConfig.visible}
                 title={alertConfig.title}
@@ -598,24 +695,24 @@ export default function BVNPremiumSlipScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#f8fafc' },
+    container: { flex: 1, backgroundColor: '#F1F5F9' },
     headerGradient: { paddingHorizontal: 16, borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
     headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
     backButton: { width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
-    noticeBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(212,175,55,0.12)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(212,175,55,0.3)' },
-    noticeBadgeText: { color: '#D4AF37', fontSize: 10, fontWeight: '700' },
+    noticeBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(245, 166, 35, 0.2)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.45)' },
+    noticeBadgeText: { color: '#FDE68A', fontSize: 10.5, fontWeight: '800' },
     titleText: { color: '#ffffff', fontSize: 18, fontWeight: '900' },
     subText: { color: '#94a3b8', fontSize: 11, marginTop: 1 },
-    content: { flex: 1, paddingHorizontal: 14, paddingTop: 12 },
-    formCard: { backgroundColor: '#ffffff', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 12 },
-    labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-    inputLabel: { fontSize: 10, fontWeight: '800', color: '#475569', letterSpacing: 0.3 },
+    content: { flex: 1, paddingHorizontal: 14, paddingTop: 14 },
+    formCard: { backgroundColor: '#ffffff', borderRadius: 22, padding: 16, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1', marginBottom: 14, shadowColor: '#0F172A', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.07, shadowRadius: 12, elevation: 4 },
+    labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+    inputLabel: { fontSize: 10.5, fontWeight: '900', color: '#334155', letterSpacing: 0.4 },
     digitCounter: { fontSize: 10, fontWeight: '700', color: '#94a3b8' },
-    inputRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, paddingHorizontal: 10, height: 44, marginBottom: 12 },
-    input: { flex: 1, fontSize: 14, fontWeight: '700', color: '#0B192C' },
-    btn: { backgroundColor: '#D4AF37', height: 44, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+    inputRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1.5, borderColor: '#CBD5E1', borderRadius: 14, paddingHorizontal: 12, height: 50, marginBottom: 14, backgroundColor: '#F8FAFC' },
+    input: { flex: 1, fontSize: 15, fontWeight: '800', color: '#0B192C', letterSpacing: 0.8 },
+    btn: { backgroundColor: '#D4AF37', height: 48, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
     btnText: { color: '#0B192C', fontSize: 13, fontWeight: '800' },
-    resultCard: { backgroundColor: '#ffffff', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: 'rgba(212,175,55,0.3)', marginBottom: 12 },
+    resultCard: { backgroundColor: '#ffffff', borderRadius: 22, padding: 16, borderWidth: 1, borderBottomWidth: 4, borderColor: '#F5A623', marginBottom: 14, shadowColor: '#0F172A', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.07, shadowRadius: 12, elevation: 4 },
     resultHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
     resultHeaderText: { fontSize: 13, fontWeight: '800', color: '#10B981', marginLeft: 6 },
     userSnapshot: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: 10, padding: 10, marginBottom: 12, borderWidth: 1, borderColor: '#e2e8f0' },
@@ -626,7 +723,7 @@ const styles = StyleSheet.create({
     userDetailRow: { fontSize: 10, color: '#64748b', marginTop: 1 },
     downloadBtn: { backgroundColor: '#D4AF37', height: 40, paddingHorizontal: 16, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
     downloadBtnText: { color: '#0B192C', fontSize: 12, fontWeight: '800' },
-    historyCard: { backgroundColor: '#ffffff', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 12 },
+    historyCard: { backgroundColor: '#ffffff', borderRadius: 20, padding: 14, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1', marginBottom: 14 },
     historyCardHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
     historyIconBox: { width: 30, height: 30, borderRadius: 8, backgroundColor: '#FEF9E7', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(212,175,55,0.25)' },
     historyTitle: { fontSize: 12, fontWeight: '800', color: '#0B192C' },

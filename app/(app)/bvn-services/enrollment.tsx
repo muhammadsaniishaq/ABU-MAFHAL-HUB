@@ -1,4 +1,4 @@
-import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, Modal, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, Modal, StyleSheet, Animated } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,9 +9,34 @@ import { supabase } from '../../../services/supabase';
 import { api } from '../../../services/api';
 import { verificationHistory } from '../../../services/verificationHistory';
 import BrandAlertModal, { AlertType } from '../../../components/BrandAlertModal';
+import NinFlagshipHeader from '../../../components/nin/NinFlagshipHeader';
+import { useNinSpotlightGuide, NinSpotlightGuideOverlay, NinTourStep, cleanNigerianDigits } from '../../../components/nin/NinSpotlightGuide';
+
+const BVN_ENROLL_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#F5A623', '#D97706'],
+        accentColor: '#F5A623',
+        tag: 'STEP 1 • WALLET BALANCE',
+        title: 'Live Enrollment Balance',
+        desc: 'Check your wallet balance right at the top and switch between New Enrollment and Track Status anytime.',
+    },
+    {
+        key: 'form',
+        icon: 'person-add',
+        accent: ['#0D9488', '#0F766E'],
+        accentColor: '#0D9488',
+        tag: 'STEP 2 • COMPLETE ONBOARDING',
+        title: 'Fill Personal, Location & Bank',
+        desc: 'Provide accurate personal, address, and settlement bank details. BVN and phone numbers clean automatically when pasted.',
+        finishLabel: 'Start Enrollment',
+    },
+];
 
 export default function BVNEnrollmentScreen() {
     const insets = useSafeAreaInsets();
+    const guide = useNinSpotlightGuide('@bvn_enrollment_spotlight_v1', BVN_ENROLL_TOUR_STEPS);
     const [activeTab, setActiveTab] = useState<'submit' | 'status'>('submit');
 
     // Personal Details
@@ -212,47 +237,61 @@ export default function BVNEnrollmentScreen() {
             <Stack.Screen options={{ headerShown: false }} />
             <StatusBar style="light" />
 
-            <LinearGradient
-                colors={['#0B192C', '#06101E']}
-                style={[styles.headerGradient, { paddingTop: Math.max(insets.top, 20) + 6, paddingBottom: 20 }]}
+            <NinFlagshipHeader
+                title="BVN Enrollment"
+                badge="NIBSS DESK"
+                icon="person-add"
+                balance={userBalance}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+                subBar={
+                    <View style={{ gap: 8 }}>
+                        <View style={styles.tabContainer}>
+                            <TouchableOpacity 
+                                style={[styles.tabButton, activeTab === 'submit' && styles.tabButtonActive]}
+                                onPress={() => setActiveTab('submit')}
+                                activeOpacity={0.8}
+                            >
+                                <Text style={[styles.tabButtonText, activeTab === 'submit' && styles.tabButtonTextActive]}>Enroll Agent / User</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity 
+                                style={[styles.tabButton, activeTab === 'status' && styles.tabButtonActive]}
+                                onPress={() => setActiveTab('status')}
+                                activeOpacity={0.8}
+                            >
+                                <Text style={[styles.tabButtonText, activeTab === 'status' && styles.tabButtonTextActive]}>Track Status</Text>
+                            </TouchableOpacity>
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 }}>
+                            <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' }}>Assisted NIBSS Demographic Onboarding</Text>
+                            <TouchableOpacity style={styles.noticeBadge} onPress={() => setShowRulesModal(true)} activeOpacity={0.8}>
+                                <Ionicons name="information-circle-outline" size={12.5} color="#FDE68A" style={{ marginRight: 3 }} />
+                                <Text style={styles.noticeBadgeText}>Guidelines</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                }
+            />
+
+            <ScrollView
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={16}
+                showsVerticalScrollIndicator={false}
+                style={styles.content}
+                contentContainerStyle={{
+                    paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 60,
+                }}
             >
-                <View style={styles.headerTop}>
-                    <TouchableOpacity onPress={() => router.back()} style={styles.backButton} activeOpacity={0.7}>
-                        <Ionicons name="chevron-back" size={18} color="#ffffff" />
-                    </TouchableOpacity>
-                    <TouchableOpacity 
-                        style={styles.noticeBadge}
-                        onPress={() => setShowRulesModal(true)}
-                        activeOpacity={0.8}
-                    >
-                        <Ionicons name="information-circle-outline" size={13} color="#D4AF37" style={{ marginRight: 3 }} />
-                        <Text style={styles.noticeBadgeText}>Guidelines</Text>
-                    </TouchableOpacity>
-                </View>
-                <Text style={styles.titleText}>BVN User Enrollment</Text>
-                <Text style={styles.subText}>Demographic onboarding for new BVN holders</Text>
-
-                <View style={styles.tabContainer}>
-                    <TouchableOpacity 
-                        style={[styles.tabButton, activeTab === 'submit' && styles.tabButtonActive]}
-                        onPress={() => setActiveTab('submit')}
-                        activeOpacity={0.8}
-                    >
-                        <Text style={[styles.tabButtonText, activeTab === 'submit' && styles.tabButtonTextActive]}>Enroll</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity 
-                        style={[styles.tabButton, activeTab === 'status' && styles.tabButtonActive]}
-                        onPress={() => setActiveTab('status')}
-                        activeOpacity={0.8}
-                    >
-                        <Text style={[styles.tabButtonText, activeTab === 'status' && styles.tabButtonTextActive]}>Track Status</Text>
-                    </TouchableOpacity>
-                </View>
-            </LinearGradient>
-
-            <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 30 }}>
                 {activeTab === 'submit' ? (
-                    <View style={styles.formCard}>
+                    <Animated.View
+                        ref={guide.registerTarget('form')}
+                        onLayout={guide.registerLayoutY('form')}
+                        collapsable={false}
+                        style={[styles.formCard, guide.getSpotlightAnimStyle('form')]}
+                    >
                         {/* Personal Details */}
                         <Text style={styles.sectionHeader}>PERSONAL DETAILS</Text>
                         <View style={styles.grid2}>
@@ -272,8 +311,8 @@ export default function BVNEnrollmentScreen() {
                                 <TextInput style={styles.input} placeholder="YYYY-MM-DD" placeholderTextColor="#94a3b8" value={dob} onChangeText={setDob} />
                             </View>
                             <View style={{ flex: 1 }}>
-                                <Text style={styles.inputLabel}>BVN (11 Digits)</Text>
-                                <TextInput style={styles.input} placeholder="BVN" placeholderTextColor="#94a3b8" keyboardType="numeric" maxLength={11} value={bvn} onChangeText={setBvn} />
+                                <Text style={styles.inputLabel}>BVN ({bvn.length}/11)</Text>
+                                <TextInput style={styles.input} placeholder="11-digit BVN" placeholderTextColor="#94a3b8" keyboardType="numeric" value={bvn} onChangeText={(t) => setBvn(cleanNigerianDigits(t, 'nin'))} />
                             </View>
                         </View>
 
@@ -283,8 +322,8 @@ export default function BVNEnrollmentScreen() {
                                 <TextInput style={styles.input} placeholder="Email" placeholderTextColor="#94a3b8" keyboardType="email-address" autoCapitalize="none" value={email} onChangeText={setEmail} />
                             </View>
                             <View style={{ flex: 1 }}>
-                                <Text style={styles.inputLabel}>Phone Number</Text>
-                                <TextInput style={styles.input} placeholder="Phone Number" placeholderTextColor="#94a3b8" keyboardType="numeric" maxLength={11} value={phone} onChangeText={setPhone} />
+                                <Text style={styles.inputLabel}>Phone ({phone.length}/11)</Text>
+                                <TextInput style={styles.input} placeholder="080..." placeholderTextColor="#94a3b8" keyboardType="phone-pad" value={phone} onChangeText={(t) => setPhone(cleanNigerianDigits(t, 'phone'))} />
                             </View>
                         </View>
 
@@ -315,8 +354,8 @@ export default function BVNEnrollmentScreen() {
                                 <TextInput style={styles.input} placeholder="e.g. Access Bank" placeholderTextColor="#94a3b8" value={bankName} onChangeText={setBankName} />
                             </View>
                             <View style={{ flex: 1 }}>
-                                <Text style={styles.inputLabel}>Account Number</Text>
-                                <TextInput style={styles.input} placeholder="10 Digits" placeholderTextColor="#94a3b8" keyboardType="numeric" maxLength={10} value={accountNumber} onChangeText={setAccountNumber} />
+                                <Text style={styles.inputLabel}>Account ({accountNumber.length}/10)</Text>
+                                <TextInput style={styles.input} placeholder="10 Digits" placeholderTextColor="#94a3b8" keyboardType="numeric" value={accountNumber} onChangeText={(t) => setAccountNumber(t.replace(/\D/g, '').slice(0, 10))} />
                             </View>
                         </View>
 
@@ -324,18 +363,25 @@ export default function BVNEnrollmentScreen() {
                         <TextInput style={styles.input} placeholder="Account Name" placeholderTextColor="#94a3b8" value={accountName} onChangeText={setAccountName} />
 
                         <TouchableOpacity
-                            style={[styles.submitBtn, loading && { opacity: 0.7 }]}
                             onPress={handleSubmitEnrollment}
                             disabled={loading}
-                            activeOpacity={0.8}
+                            activeOpacity={0.86}
+                            style={{ marginTop: 16, borderRadius: 16, overflow: 'hidden', borderBottomWidth: 4, borderBottomColor: '#F5A623', opacity: loading ? 0.7 : 1 }}
                         >
-                            {loading ? (
-                                <ActivityIndicator color="#0B192C" size="small" />
-                            ) : (
-                                <Text style={styles.submitBtnText}>Submit Application (₦{servicePrice.toLocaleString()})</Text>
-                            )}
+                            <LinearGradient colors={['#060F29', '#0D1B3E', '#1D3E8A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                                {loading ? (
+                                    <ActivityIndicator color="#F5A623" size="small" />
+                                ) : (
+                                    <>
+                                        <Ionicons name="person-add" size={17} color="#F5A623" />
+                                        <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' }}>
+                                            SUBMIT APPLICATION • ₦{servicePrice.toLocaleString()}
+                                        </Text>
+                                    </>
+                                )}
+                            </LinearGradient>
                         </TouchableOpacity>
-                    </View>
+                    </Animated.View>
                 ) : (
                     <View style={styles.formCard}>
                         <Text style={styles.inputLabel}>Request ID or Reference</Text>
@@ -399,6 +445,8 @@ export default function BVNEnrollmentScreen() {
                 </View>
             </Modal>
 
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
+
             <BrandAlertModal
                 visible={alertConfig.visible}
                 title={alertConfig.title}
@@ -411,25 +459,25 @@ export default function BVNEnrollmentScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#f8fafc' },
+    container: { flex: 1, backgroundColor: '#F1F5F9' },
     headerGradient: { paddingHorizontal: 16, borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
     headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
     backButton: { width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
-    noticeBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(212,175,55,0.12)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(212,175,55,0.3)' },
-    noticeBadgeText: { color: '#D4AF37', fontSize: 10, fontWeight: '700' },
+    noticeBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(245, 166, 35, 0.2)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.45)' },
+    noticeBadgeText: { color: '#FDE68A', fontSize: 10.5, fontWeight: '800' },
     titleText: { color: '#ffffff', fontSize: 18, fontWeight: '900' },
     subText: { color: '#94a3b8', fontSize: 11, marginTop: 1, marginBottom: 10 },
-    tabContainer: { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 10, padding: 3 },
-    tabButton: { flex: 1, alignItems: 'center', paddingVertical: 7, borderRadius: 8 },
-    tabButtonActive: { backgroundColor: '#D4AF37' },
-    tabButtonText: { color: '#94a3b8', fontSize: 11, fontWeight: '700' },
-    tabButtonTextActive: { color: '#0B192C', fontWeight: '800' },
-    content: { flex: 1, paddingHorizontal: 14, paddingTop: 12 },
-    formCard: { backgroundColor: '#ffffff', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 12 },
+    tabContainer: { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 12, padding: 3, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
+    tabButton: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 9 },
+    tabButtonActive: { backgroundColor: '#F5A623' },
+    tabButtonText: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' },
+    tabButtonTextActive: { color: '#060D21', fontWeight: '900' },
+    content: { flex: 1, paddingHorizontal: 14, paddingTop: 14 },
+    formCard: { backgroundColor: '#ffffff', borderRadius: 22, padding: 16, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1', marginBottom: 14, shadowColor: '#0F172A', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.07, shadowRadius: 12, elevation: 4 },
     sectionHeader: { fontSize: 11, fontWeight: '900', color: '#B45309', marginBottom: 8, letterSpacing: 0.5 },
     grid2: { flexDirection: 'row', gap: 8 },
-    inputLabel: { fontSize: 10, fontWeight: '800', color: '#475569', marginBottom: 4, letterSpacing: 0.2 },
-    input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 10, height: 42, fontSize: 13, color: '#0B192C', backgroundColor: '#ffffff', marginBottom: 4 },
+    inputLabel: { fontSize: 10.5, fontWeight: '900', color: '#334155', marginBottom: 4, letterSpacing: 0.2 },
+    input: { borderWidth: 1.5, borderColor: '#CBD5E1', borderRadius: 12, paddingHorizontal: 12, height: 46, fontSize: 13.5, fontWeight: '700', color: '#0B192C', backgroundColor: '#F8FAFC', marginBottom: 4 },
     submitBtn: { backgroundColor: '#D4AF37', height: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginTop: 14 },
     submitBtnText: { color: '#0B192C', fontSize: 13, fontWeight: '800' },
     trackInputRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },

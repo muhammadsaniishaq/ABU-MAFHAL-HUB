@@ -1,4 +1,4 @@
-import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, StyleSheet, Linking, Image } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, StyleSheet, Linking, Image, Animated } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,9 +14,43 @@ import { api } from '../../../services/api';
 import { verificationHistory, extractFullName } from '../../../services/verificationHistory';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import BrandAlertModal, { AlertType } from '../../../components/BrandAlertModal';
+import NinFlagshipHeader from '../../../components/nin/NinFlagshipHeader';
+import { useNinSpotlightGuide, NinSpotlightGuideOverlay, NinTourStep, cleanNigerianDigits } from '../../../components/nin/NinSpotlightGuide';
+
+const BVN_VERIFY_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#F5A623', '#D97706'],
+        accentColor: '#F5A623',
+        tag: 'STEP 1 • WALLET BALANCE',
+        title: 'Live NIBSS Wallet Balance',
+        desc: 'Check your wallet balance right at the top before running an instant BVN verification. Tap anytime to top up.',
+    },
+    {
+        key: 'dial',
+        icon: 'call',
+        accent: ['#0284C7', '#0369A1'],
+        accentColor: '#0284C7',
+        tag: 'STEP 2 • QUICK BVN DIAL',
+        title: 'Forgot Your BVN?',
+        desc: 'Tap this shortcut anytime to dial *565*0# directly from your registered SIM to display your 11-digit BVN.',
+    },
+    {
+        key: 'input',
+        icon: 'finger-print',
+        accent: ['#10B981', '#059669'],
+        accentColor: '#10B981',
+        tag: 'STEP 3 • SMART PASTE & VERIFY',
+        title: 'Paste 11-Digit BVN & Print',
+        desc: 'Tap Smart Paste to auto-clean spaces or dashes, verify instantly, and download HD PDF or PNG official BVN slips.',
+        finishLabel: 'Start Verification',
+    },
+];
 
 export default function VerifyBVNScreen() {
     const insets = useSafeAreaInsets();
+    const guide = useNinSpotlightGuide('@bvn_verify_spotlight_v1', BVN_VERIFY_TOUR_STEPS);
     const { reprintId, bvnNumber } = useLocalSearchParams();
     const [bvn, setBvn] = useState(typeof bvnNumber === 'string' ? bvnNumber : '');
     const [loading, setLoading] = useState(false);
@@ -684,79 +718,120 @@ export default function VerifyBVNScreen() {
         );
     }
 
+    const bvnReady = bvn.length === 11;
+
     return (
-        <View style={[styles.container, { paddingTop: insets.top }]}>
+        <View style={styles.container}>
             <StatusBar style="light" />
             <Stack.Screen options={{ headerShown: false }} />
 
-            {/* Header in Deep Navy & Gold */}
-            <LinearGradient
-                colors={['#0B192C', '#1E3E62']}
-                style={[styles.headerGradient, { paddingTop: Platform.OS === 'ios' ? 8 : 12, paddingBottom: 16 }]}
+            {/* Flagship 3D Motion Navy & Gold Header */}
+            <NinFlagshipHeader
+                title="BVN Verification"
+                badge="NIBSS LIVE"
+                icon="finger-print"
+                balance={userBalance}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+                steps={[
+                    { n: '1', label: 'Enter BVN', done: bvnReady, active: !bvnReady },
+                    { n: '2', label: 'Verify', done: Boolean(result), active: bvnReady && !result },
+                    { n: '3', label: 'HD Slip', done: Boolean(result), active: Boolean(result) },
+                ]}
+                progressRatio={result ? 1 : bvnReady ? 0.68 : 0.34}
+                progressComplete={Boolean(result) || bvnReady}
+            />
+
+            <ScrollView
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={16}
+                showsVerticalScrollIndicator={false}
+                style={styles.content}
+                contentContainerStyle={{
+                    paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 60,
+                }}
             >
-                <View style={styles.headerTop}>
-                    <TouchableOpacity onPress={() => router.back()} style={styles.backButton} activeOpacity={0.7}>
-                        <Ionicons name="chevron-back" size={18} color="#ffffff" />
-                    </TouchableOpacity>
-                    <View style={styles.badge}>
-                        <Text style={styles.badgeText}>INSTANT VERIFY</Text>
-                    </View>
-                </View>
-                <Text style={styles.titleText}>BVN Verification</Text>
-                <Text style={styles.subText}>Official Bank Verification Number Record</Text>
-            </LinearGradient>
-
-            <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 30 }}>
                 {/* Dial Helper */}
-                <TouchableOpacity 
-                    style={styles.dialHelper} 
-                    activeOpacity={0.8}
-                    onPress={() => Linking.openURL('tel:*565*0%23')}
+                <Animated.View
+                    ref={guide.registerTarget('dial')}
+                    onLayout={guide.registerLayoutY('dial')}
+                    collapsable={false}
+                    style={guide.getSpotlightAnimStyle('dial')}
                 >
-                    <Ionicons name="phone-portrait-outline" size={15} color="#D4AF37" />
-                    <Text style={styles.dialHelperText}>Forgot BVN? Dial <Text style={{ fontWeight: 'bold' }}>*565*0#</Text> from your registered SIM</Text>
-                </TouchableOpacity>
+                    <TouchableOpacity 
+                        style={styles.dialHelper} 
+                        activeOpacity={0.82}
+                        onPress={() => Linking.openURL('tel:*565*0%23')}
+                    >
+                        <Ionicons name="phone-portrait-outline" size={16} color="#D97706" />
+                        <Text style={styles.dialHelperText}>Forgot BVN? Dial <Text style={{ fontWeight: '900' }}>*565*0#</Text> from your registered SIM</Text>
+                        <Ionicons name="chevron-forward" size={14} color="#D97706" />
+                    </TouchableOpacity>
+                </Animated.View>
 
-                {/* Input Card */}
-                <View style={styles.formCard}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                        <Text style={styles.inputLabel}>ENTER BVN NUMBER</Text>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#FEF9E7', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: 'rgba(212,175,55,0.4)' }}>
-                            <Text style={{ fontSize: 10, fontWeight: '800', color: '#B45309' }}>Fee: ₦{servicePrice.toLocaleString()}</Text>
+                {/* 3D Beveled Input Card */}
+                <Animated.View
+                    ref={guide.registerTarget('input')}
+                    onLayout={guide.registerLayoutY('input')}
+                    collapsable={false}
+                    style={[styles.formCard, guide.getSpotlightAnimStyle('input')]}
+                >
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                        <Text style={styles.inputLabel}>ENTER 11-DIGIT BVN ({bvn.length}/11)</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#FEF9E7', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, borderWidth: 1, borderColor: 'rgba(212,175,55,0.45)' }}>
+                            <Text style={{ fontSize: 10.5, fontWeight: '900', color: '#B45309' }}>Fee: ₦{servicePrice.toLocaleString()}</Text>
                         </View>
                     </View>
                     <View style={styles.inputRow}>
-                        <Ionicons name="finger-print-outline" size={18} color="#94a3b8" style={{ marginRight: 8 }} />
+                        <Ionicons name="finger-print-outline" size={19} color="#64748B" style={{ marginRight: 8 }} />
                         <TextInput
                             style={styles.input}
-                            placeholder="11-digit BVN"
+                            placeholder="Enter or paste 11-digit BVN"
                             placeholderTextColor="#94a3b8"
                             keyboardType="numeric"
-                            maxLength={11}
                             value={bvn}
-                            onChangeText={(t) => setBvn(t.replace(/\D/g, ''))}
+                            onChangeText={(t) => setBvn(cleanNigerianDigits(t, 'nin'))}
                         />
                         <TouchableOpacity onPress={handlePaste} style={styles.pasteBtn} activeOpacity={0.8}>
+                            <Ionicons name="clipboard-outline" size={12} color="#1D4ED8" style={{ marginRight: 3 }} />
                             <Text style={styles.pasteBtnText}>Paste</Text>
                         </TouchableOpacity>
                     </View>
 
                     <TouchableOpacity
-                        style={[styles.verifyBtn, (loading || bvn.length !== 11) && { opacity: 0.6 }]}
                         onPress={handleVerify}
-                        disabled={loading || bvn.length !== 11}
-                        activeOpacity={0.8}
+                        disabled={loading || !bvnReady}
+                        activeOpacity={0.86}
+                        style={{
+                            borderRadius: 16,
+                            overflow: 'hidden',
+                            borderBottomWidth: 4,
+                            borderBottomColor: (loading || !bvnReady) ? '#94A3B8' : '#F5A623',
+                            opacity: (loading || !bvnReady) ? 0.65 : 1,
+                        }}
                     >
-                        {loading ? (
-                            <ActivityIndicator color="#0B192C" size="small" />
-                        ) : (
-                            <>
-                                <Ionicons name="shield-checkmark" size={16} color="#0B192C" style={{ marginRight: 6 }} />
-                                <Text style={styles.verifyBtnText}>Verify BVN (₦{servicePrice.toLocaleString()})</Text>
-                            </>
-                        )}
+                        <LinearGradient
+                            colors={(loading || !bvnReady) ? ['#94A3B8', '#64748B'] : ['#060F29', '#0D1B3E', '#1D3E8A']}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 0 }}
+                            style={{ height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+                        >
+                            {loading ? (
+                                <ActivityIndicator color="#F5A623" size="small" />
+                            ) : (
+                                <>
+                                    <Ionicons name="shield-checkmark" size={17} color="#F5A623" />
+                                    <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900', letterSpacing: 0.4 }}>
+                                        VERIFY BVN • ₦{servicePrice.toLocaleString()}
+                                    </Text>
+                                </>
+                            )}
+                        </LinearGradient>
                     </TouchableOpacity>
-                </View>
+                </Animated.View>
 
                 {/* Authentic Official BVN Slip / Card Design */}
                 {result && (
@@ -945,6 +1020,8 @@ export default function VerifyBVNScreen() {
                 )}
             </ScrollView>
 
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
+
             <BrandAlertModal
                 visible={alertConfig.visible}
                 title={alertConfig.title}
@@ -957,7 +1034,7 @@ export default function VerifyBVNScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#f8fafc' },
+    container: { flex: 1, backgroundColor: '#F1F5F9' },
     headerGradient: { paddingHorizontal: 16, borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
     headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
     backButton: { width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
@@ -965,15 +1042,15 @@ const styles = StyleSheet.create({
     badgeText: { color: '#D4AF37', fontSize: 9, fontWeight: '800' },
     titleText: { color: '#ffffff', fontSize: 18, fontWeight: '900' },
     subText: { color: '#94a3b8', fontSize: 11, marginTop: 1 },
-    content: { flex: 1, paddingHorizontal: 14, paddingTop: 12 },
-    dialHelper: { backgroundColor: '#FEF9E7', padding: 10, borderRadius: 10, flexDirection: 'row', alignItems: 'center', marginBottom: 12, borderWidth: 1, borderColor: 'rgba(212,175,55,0.3)' },
-    dialHelperText: { fontSize: 11, color: '#78350f', marginLeft: 6, flex: 1 },
-    formCard: { backgroundColor: '#ffffff', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 14 },
-    inputLabel: { fontSize: 10, fontWeight: '800', color: '#475569', marginBottom: 6 },
-    inputRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, paddingHorizontal: 10, height: 44, marginBottom: 12 },
-    input: { flex: 1, fontSize: 14, fontWeight: '700', color: '#0B192C' },
-    pasteBtn: { backgroundColor: '#FEF9E7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: 'rgba(212,175,55,0.3)' },
-    pasteBtnText: { fontSize: 10, fontWeight: '700', color: '#0B192C' },
+    content: { flex: 1, paddingHorizontal: 14, paddingTop: 14 },
+    dialHelper: { backgroundColor: '#FEF3C7', padding: 12, borderRadius: 16, flexDirection: 'row', alignItems: 'center', marginBottom: 14, borderWidth: 1, borderBottomWidth: 3, borderColor: '#F59E0B' },
+    dialHelperText: { fontSize: 11.5, color: '#78350f', marginLeft: 8, flex: 1, fontWeight: '600' },
+    formCard: { backgroundColor: '#ffffff', borderRadius: 22, padding: 16, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1', marginBottom: 16, shadowColor: '#0F172A', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.07, shadowRadius: 12, elevation: 4 },
+    inputLabel: { fontSize: 10.5, fontWeight: '900', color: '#334155', marginBottom: 6, letterSpacing: 0.4 },
+    inputRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1.5, borderColor: '#CBD5E1', borderRadius: 14, paddingHorizontal: 12, height: 50, marginBottom: 14, backgroundColor: '#F8FAFC' },
+    input: { flex: 1, fontSize: 15, fontWeight: '800', color: '#0B192C', letterSpacing: 0.8 },
+    pasteBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#EFF6FF', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1, borderColor: '#BFDBFE' },
+    pasteBtnText: { fontSize: 11, fontWeight: '800', color: '#1D4ED8' },
     verifyBtn: { backgroundColor: '#D4AF37', height: 44, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
     verifyBtnText: { color: '#0B192C', fontSize: 13, fontWeight: '800' },
 

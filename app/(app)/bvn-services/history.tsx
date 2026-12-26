@@ -1,4 +1,4 @@
-import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, StyleSheet, Animated } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,19 +6,58 @@ import { useState, useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { supabase } from '../../../services/supabase';
 import { verificationHistory, extractFullName } from '../../../services/verificationHistory';
 import * as Print from 'expo-print';
 import BrandAlertModal, { AlertType } from '../../../components/BrandAlertModal';
+import NinFlagshipHeader from '../../../components/nin/NinFlagshipHeader';
+import { useNinSpotlightGuide, NinSpotlightGuideOverlay, NinTourStep } from '../../../components/nin/NinSpotlightGuide';
 
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 
+const BVN_HISTORY_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#F5A623', '#D97706'],
+        accentColor: '#F5A623',
+        tag: 'STEP 1 • BVN REPRINT VAULT',
+        title: 'Live Balance & Saved Records',
+        desc: 'Every BVN verification and premium slip stays archived safely in your vault for free unlimited reprinting.',
+    },
+    {
+        key: 'search',
+        icon: 'search',
+        accent: ['#2563EB', '#1D4ED8'],
+        accentColor: '#2563EB',
+        tag: 'STEP 2 • INSTANT FILTER',
+        title: 'Search by Name or BVN',
+        desc: 'Type a holder name or 11-digit BVN to find any past verification instantly, then tap PDF or Print in one tap.',
+        finishLabel: 'Open Vault',
+    },
+];
+
 export default function BVNHistoryScreen() {
     const insets = useSafeAreaInsets();
+    const guide = useNinSpotlightGuide('@bvn_history_spotlight_v1', BVN_HISTORY_TOUR_STEPS);
     const [history, setHistory] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
     const [actionId, setActionId] = useState<string | null>(null);
+    const [userBalance, setUserBalance] = useState<number | null>(null);
+
+    useEffect(() => {
+        (async () => {
+            try {
+                const { data: { user } } = await supabase.auth.getUser();
+                if (user) {
+                    const { data } = await supabase.from('profiles').select('balance').eq('id', user.id).single();
+                    if (data) setUserBalance(Number(data.balance));
+                }
+            } catch (_) {}
+        })();
+    }, []);
     const [alertConfig, setAlertConfig] = useState<{
         visible: boolean;
         title: string;
@@ -296,43 +335,64 @@ export default function BVNHistoryScreen() {
             <Stack.Screen options={{ headerShown: false }} />
             <StatusBar style="light" />
 
-            <LinearGradient
-                colors={['#0B192C', '#06101E']}
-                style={[styles.headerGradient, { paddingTop: Math.max(insets.top, 20) + 6, paddingBottom: 20 }]}
-            >
-                <View style={styles.headerTop}>
-                    <TouchableOpacity onPress={() => router.back()} style={styles.backButton} activeOpacity={0.7}>
-                        <Ionicons name="chevron-back" size={18} color="#ffffff" />
-                    </TouchableOpacity>
-                    {history.length > 0 && (
-                        <TouchableOpacity onPress={handleClearHistory} style={styles.clearBtn} activeOpacity={0.8}>
-                            <Ionicons name="trash-outline" size={13} color="#ef4444" />
-                            <Text style={styles.clearBtnText}>Clear</Text>
-                        </TouchableOpacity>
-                    )}
-                </View>
-                <Text style={styles.titleText}>BVN History</Text>
-                <Text style={styles.subText}>View past verified records and reprints</Text>
+            <NinFlagshipHeader
+                title="BVN Reprint Vault"
+                badge="FREE REPRINT"
+                icon="time"
+                balance={userBalance}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+                subBar={
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Ionicons name="cloud-done" size={13} color="#4ADE80" />
+                            <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '700' }}>
+                                {filtered.length} Verified Record{filtered.length === 1 ? '' : 's'}
+                            </Text>
+                        </View>
+                        {history.length > 0 && (
+                            <TouchableOpacity onPress={handleClearHistory} style={styles.clearBtn} activeOpacity={0.8}>
+                                <Ionicons name="trash-outline" size={12.5} color="#FCA5A5" />
+                                <Text style={styles.clearBtnText}>Clear</Text>
+                            </TouchableOpacity>
+                        )}
+                    </View>
+                }
+            />
 
-                {/* Search Bar */}
-                <View style={styles.searchBar}>
-                    <Ionicons name="search-outline" size={16} color="#94a3b8" style={{ marginRight: 6 }} />
+            <ScrollView
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={16}
+                showsVerticalScrollIndicator={false}
+                style={styles.content}
+                contentContainerStyle={{
+                    paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 60,
+                }}
+            >
+                {/* 3D Search Bar */}
+                <Animated.View
+                    ref={guide.registerTarget('search')}
+                    onLayout={guide.registerLayoutY('search')}
+                    collapsable={false}
+                    style={[styles.searchBar, guide.getSpotlightAnimStyle('search')]}
+                >
+                    <Ionicons name="search-outline" size={17} color="#64748B" style={{ marginRight: 8 }} />
                     <TextInput
                         style={styles.searchInput}
-                        placeholder="Search by Name or BVN..."
+                        placeholder="Search by Name or 11-digit BVN..."
                         placeholderTextColor="#94a3b8"
                         value={searchQuery}
                         onChangeText={setSearchQuery}
                     />
                     {searchQuery.length > 0 && (
                         <TouchableOpacity onPress={() => setSearchQuery('')}>
-                            <Ionicons name="close-circle" size={15} color="#94a3b8" />
+                            <Ionicons name="close-circle" size={17} color="#94a3b8" />
                         </TouchableOpacity>
                     )}
-                </View>
-            </LinearGradient>
-
-            <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 30 }}>
+                </Animated.View>
                 {loading ? (
                     <ActivityIndicator size="small" color="#D4AF37" style={{ marginTop: 30 }} />
                 ) : filtered.length === 0 ? (
@@ -413,6 +473,8 @@ export default function BVNHistoryScreen() {
                 )}
             </ScrollView>
 
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
+
             <BrandAlertModal
                 visible={alertConfig.visible}
                 title={alertConfig.title}
@@ -425,21 +487,21 @@ export default function BVNHistoryScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#f8fafc' },
+    container: { flex: 1, backgroundColor: '#F1F5F9' },
     headerGradient: { paddingHorizontal: 16, borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
     headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
     backButton: { width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
-    clearBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(239,68,68,0.15)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-    clearBtnText: { color: '#f87171', fontSize: 10, fontWeight: '700', marginLeft: 3 },
+    clearBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(239,68,68,0.2)', borderWidth: 1, borderColor: 'rgba(248,113,113,0.4)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
+    clearBtnText: { color: '#FCA5A5', fontSize: 10.5, fontWeight: '800', marginLeft: 3 },
     titleText: { color: '#ffffff', fontSize: 18, fontWeight: '900' },
     subText: { color: '#94a3b8', fontSize: 11, marginTop: 1, marginBottom: 10 },
-    searchBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#ffffff', borderRadius: 10, paddingHorizontal: 10, height: 38 },
-    searchInput: { flex: 1, fontSize: 12, color: '#0B192C' },
-    content: { flex: 1, paddingHorizontal: 14, paddingTop: 12 },
-    emptyState: { alignItems: 'center', justifyContent: 'center', marginTop: 40, paddingHorizontal: 20 },
-    emptyTitle: { fontSize: 14, fontWeight: '800', color: '#475569', marginTop: 10 },
-    emptyDesc: { fontSize: 11, color: '#94a3b8', textAlign: 'center', marginTop: 4, lineHeight: 16 },
-    card: { backgroundColor: '#ffffff', borderRadius: 12, padding: 12, marginBottom: 8, borderWidth: 1, borderColor: '#e2e8f0' },
+    searchBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#ffffff', borderRadius: 18, paddingHorizontal: 14, height: 48, marginBottom: 14, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1', shadowColor: '#0F172A', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.06, shadowRadius: 8, elevation: 3 },
+    searchInput: { flex: 1, fontSize: 13, fontWeight: '700', color: '#0B192C' },
+    content: { flex: 1, paddingHorizontal: 14, paddingTop: 14 },
+    emptyState: { alignItems: 'center', justifyContent: 'center', marginTop: 20, paddingVertical: 40, paddingHorizontal: 20, backgroundColor: '#FFFFFF', borderRadius: 22, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1' },
+    emptyTitle: { fontSize: 14.5, fontWeight: '900', color: '#0D1B3E', marginTop: 10 },
+    emptyDesc: { fontSize: 11.5, color: '#64748B', textAlign: 'center', marginTop: 4, lineHeight: 16 },
+    card: { backgroundColor: '#ffffff', borderRadius: 20, padding: 14, marginBottom: 12, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1', shadowColor: '#0F172A', shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.06, shadowRadius: 10, elevation: 3 },
     cardHeader: { flexDirection: 'row', alignItems: 'center' },
     iconBox: { width: 32, height: 32, borderRadius: 8, backgroundColor: '#FEF9E7', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(212,175,55,0.25)' },
     holderName: { fontSize: 13, fontWeight: '800', color: '#0B192C' },

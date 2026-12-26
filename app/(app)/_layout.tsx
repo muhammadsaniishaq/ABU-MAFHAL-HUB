@@ -35,7 +35,7 @@ export default function AppLayout() {
     const fabBottom = tabBarBottom + 60 + 12;
 
     const isDesktopWeb = Platform.OS === 'web' && width >= 768;
-    const hideFab = isDesktopWeb || pathname?.includes('data') || pathname?.includes('airtime') || pathname?.includes('/sim') || pathname?.includes('bills') || pathname?.includes('nin-services') || pathname?.includes('recharge-pin') || pathname?.includes('transfer') || pathname?.includes('crypto') || pathname?.includes('tickets/') || pathname?.includes('esim') || pathname?.includes('tin-services') || pathname?.includes('voice-call');
+    const hideFab = isDesktopWeb || pathname?.includes('data') || pathname?.includes('airtime') || pathname?.includes('/sim') || pathname?.includes('bills') || pathname?.includes('nin-services') || pathname?.includes('bvn-services') || pathname?.includes('recharge-pin') || pathname?.includes('transfer') || pathname?.includes('crypto') || pathname?.includes('tickets/') || pathname?.includes('esim') || pathname?.includes('tin-services') || pathname?.includes('voice-call');
 
     useEffect(() => {
         // AI Button Pulse Animation (native GPU only — keep web silky fast with zero 60fps JS ticks)
@@ -160,14 +160,14 @@ export default function AppLayout() {
             <Tabs.Screen name="bills" options={{ href: null }} />
             <Tabs.Screen name="education" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             {/* BVN Service screens */}
-            <Tabs.Screen name="bvn-services/index" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-            <Tabs.Screen name="bvn-services/verify" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-            <Tabs.Screen name="bvn-services/premium-slip" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-            <Tabs.Screen name="bvn-services/retrieval" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-            <Tabs.Screen name="bvn-services/vnin-to-nibss" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-            <Tabs.Screen name="bvn-services/modification" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-            <Tabs.Screen name="bvn-services/enrollment" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-            <Tabs.Screen name="bvn-services/history" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+            <Tabs.Screen name="bvn-services/index" options={{ href: null }} />
+            <Tabs.Screen name="bvn-services/verify" options={{ href: null }} />
+            <Tabs.Screen name="bvn-services/premium-slip" options={{ href: null }} />
+            <Tabs.Screen name="bvn-services/retrieval" options={{ href: null }} />
+            <Tabs.Screen name="bvn-services/vnin-to-nibss" options={{ href: null }} />
+            <Tabs.Screen name="bvn-services/modification" options={{ href: null }} />
+            <Tabs.Screen name="bvn-services/enrollment" options={{ href: null }} />
+            <Tabs.Screen name="bvn-services/history" options={{ href: null }} />
 
             {/* NIN Service screens */}
             <Tabs.Screen name="nin-services/index" options={{ href: null }} />
