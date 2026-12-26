@@ -67,7 +67,6 @@ const DASHBOARD_SERVICES = [
   { id: 'bulk_sms',     defaultIcon: 'chatbubbles-outline',    defaultLabel: 'Bulk SMS',        defaultColor: '#3B82F6', defaultBadge: null, route: '/bulk-sms' },
   { id: 'cable',        defaultIcon: 'tv-outline',             defaultLabel: 'Cable TV',        defaultColor: '#8b5cf6', defaultBadge: null, route: '/bills' },
   { id: 'electricity',  defaultIcon: 'flash-outline',          defaultLabel: 'Electricity',     defaultColor: '#f5a623', defaultBadge: null, route: '/bills' },
-  { id: 'smile',        defaultIcon: 'globe-outline',          defaultLabel: 'Smile Data',      defaultColor: '#ec4899', defaultBadge: null, route: '/smile' },
   { id: 'education',    defaultIcon: 'school-outline',         defaultLabel: 'Education',       defaultColor: '#06b6d4', defaultBadge: null, route: '/education' },
   { id: 'cac',          defaultIcon: 'briefcase-outline',      defaultLabel: 'CAC Reg',         defaultColor: '#8b5cf6', defaultBadge: 'POPULAR', route: '/cac-services' },
   { id: 'social',       defaultIcon: 'rocket-outline',         defaultLabel: 'Social Boost',    defaultColor: '#ec4899', defaultBadge: 'BOOST', route: '/social-boost' },

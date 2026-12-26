@@ -981,7 +981,6 @@ function DashboardContent() {
     '/nin-services': 'feature_nin',
     '/cac-services': 'feature_cac',
     '/tin-services': 'feature_tin',
-    '/smile': 'feature_smile',
     '/social-boost': 'feature_social',
     '/bulk-sms': 'feature_bulk_sms'
   };
@@ -1005,7 +1004,6 @@ function DashboardContent() {
     'analytics': 'feature_analytics',
     'rewards': 'feature_rewards',
     'qr': 'feature_qr',
-    'smile': 'feature_smile',
     'social': 'feature_social',
     'bulk_sms': 'feature_bulk_sms',
   };
@@ -1053,7 +1051,6 @@ function DashboardContent() {
     { id: 'nin',          icon: 'person-add-outline',     label: 'NIN',             color: '#10b981', route: '/nin-services',   badge: null },
     { id: 'tickets',      icon: 'ticket-outline',         label: 'Tickets',         color: '#e11d48', route: '/(app)/tickets', badge: null },
     { id: 'bulk_sms',     icon: 'chatbubbles-outline',    label: 'Bulk SMS',        color: '#3B82F6', route: '/bulk-sms',       badge: null },
-    { id: 'smile',        icon: 'globe-outline',          label: 'Smile',           color: '#ec4899', route: '/smile',          badge: null },
     { id: 'education',    icon: 'school-outline',         label: 'Education',       color: '#06b6d4', route: '/education',      badge: null },
     { id: 'cac',          icon: 'briefcase-outline',      label: 'CAC Reg',         color: '#8b5cf6', route: '/cac-services',   badge: 'POPULAR' },
     { id: 'tin',          icon: 'document-text-outline',  label: 'TIN / Tax ID',    color: '#059669', route: '/tin-services',   badge: 'NEW' },
