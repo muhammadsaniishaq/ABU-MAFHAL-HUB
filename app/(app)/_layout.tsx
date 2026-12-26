@@ -190,7 +190,7 @@ export default function AppLayout() {
             <Tabs.Screen name="support" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="voice-call" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="cac-services" options={{ href: null }} />
-            <Tabs.Screen name="tin-services" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+            <Tabs.Screen name="tin-services" options={{ href: null }} />
             <Tabs.Screen name="cac-history" options={{ href: null }} />
             <Tabs.Screen name="bulk-sms" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="recharge-pin" options={{ href: null, tabBarStyle: { display: 'none' } }} />

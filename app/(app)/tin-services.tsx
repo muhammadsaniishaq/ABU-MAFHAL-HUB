@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -13,9 +13,13 @@ import {
   RefreshControl,
   KeyboardAvoidingView,
   Share,
+  Animated,
+  Easing,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
@@ -27,6 +31,53 @@ import * as Sharing from 'expo-sharing';
 import { supabase } from '../../services/supabase';
 import { verificationHistory } from '../../services/verificationHistory';
 import { NIGERIA_STATES } from '../../utils/nigeriaStates';
+import NinFlagshipHeader from '../../components/nin/NinFlagshipHeader';
+import {
+  useNinSpotlightGuide,
+  NinSpotlightGuideOverlay,
+  NinTourStep,
+  cleanNigerianDigits,
+} from '../../components/nin/NinSpotlightGuide';
+
+const TIN_TOUR_STEPS: NinTourStep[] = [
+  {
+    key: 'wallet',
+    icon: 'wallet',
+    accent: ['#F5A623', '#D97706'],
+    accentColor: '#F5A623',
+    tag: 'STEP 1 • WALLET & VAULT',
+    title: 'Live JTB Wallet & Tabs',
+    desc: 'Check your balance right at the top and switch effortlessly between Search Certificate and your saved My Certificates vault.',
+  },
+  {
+    key: 'hero',
+    icon: 'ribbon',
+    accent: ['#10B981', '#059669'],
+    accentColor: '#10B981',
+    tag: 'STEP 2 • 3D JTB TAX CARD',
+    title: 'Interactive 3D Tax Certificate',
+    desc: 'Preview your live Taxpayer / Corporate name right on the 3D JTB card! Tap Flip anytime to inspect official JTB certificate perks.',
+  },
+  {
+    key: 'category',
+    icon: 'people',
+    accent: ['#2563EB', '#1D4ED8'],
+    accentColor: '#2563EB',
+    tag: 'STEP 3 • INDIVIDUAL OR ENTITY',
+    title: 'Choose Tax Category & Criteria',
+    desc: 'Switch between Individual (NIN, Tax ID, Previous TIN) and Non-Individual (Corporate CAC, MDA, or Cooperative Society).',
+  },
+  {
+    key: 'form',
+    icon: 'shield-checkmark',
+    accent: ['#8B5CF6', '#6D28D9'],
+    accentColor: '#8B5CF6',
+    tag: 'STEP 4 • SMART PASTE & RETRIEVE',
+    title: 'Submit & Download Certificate',
+    desc: 'Paste your 11-digit NIN or +234 phone number (auto-cleaned) and tap Search Certificate. Download PDFs anytime from My Certificates.',
+    finishLabel: 'Start TIN Lookup',
+  },
+];
 
 const STATE_LIST = Object.keys(NIGERIA_STATES);
 
@@ -79,6 +130,40 @@ const MDA_TYPES = [
 export default function TinServicesScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const guide = useNinSpotlightGuide('@tin_services_spotlight_v1', TIN_TOUR_STEPS);
+
+  // 3D Flippable JTB Tax Certificate Springs
+  const [isCertFlipped, setIsCertFlipped] = useState(false);
+  const certFlipAnim = useRef(new Animated.Value(0)).current;
+  const certSheen = useRef(new Animated.Value(-160)).current;
+
+  useEffect(() => {
+    const useNative = Platform.OS !== 'web';
+    const t = setTimeout(() => {
+      Animated.timing(certSheen, {
+        toValue: 480,
+        duration: 920,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: useNative,
+      }).start();
+    }, 380);
+    return () => clearTimeout(t);
+  }, [certSheen]);
+
+  const handleFlipCert = () => {
+    try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+    const next = !isCertFlipped;
+    setIsCertFlipped(next);
+    const useNative = Platform.OS !== 'web';
+    certSheen.setValue(-160);
+    Animated.parallel([
+      Animated.spring(certFlipAnim, { toValue: next ? 1 : 0, friction: 7, tension: 65, useNativeDriver: useNative }),
+      Animated.timing(certSheen, { toValue: 480, duration: 760, easing: Easing.out(Easing.cubic), useNativeDriver: useNative }),
+    ]).start();
+  };
+
+  const certTilt = certFlipAnim.interpolate({ inputRange: [0, 0.5, 1], outputRange: ['0deg', '3.5deg', '0deg'] });
+  const certScale = certFlipAnim.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.96, 1] });
 
   // Top Tabs: Search Portal vs Requests History
   const [activeTab, setActiveTab] = useState<'portal' | 'history'>('portal');
@@ -481,70 +566,184 @@ export default function TinServicesScreen() {
     return STATE_LIST.filter(s => s.toLowerCase().includes(stateSearch.toLowerCase().trim()));
   }, [stateSearch]);
 
+  const liveCertHolder =
+    category === 'individual'
+      ? (`${firstName.trim()} ${lastName.trim()}`.trim() || 'TAXPAYER FULL NAME')
+      : (registeredName.trim() || cacRegNumber.trim() || orgType || 'CORPORATE ENTITY');
+
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      {/* JTB TOP BRANDED HEADER */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top, 14) }]}>
-        <View style={styles.headerRow}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} activeOpacity={0.7}>
-            <Ionicons name="arrow-back" size={20} color={COLORS.navyDark} />
-          </TouchableOpacity>
+      <Stack.Screen options={{ headerShown: false }} />
+      <StatusBar style="light" />
 
-          <View style={{ flex: 1, marginLeft: 10 }}>
-            <Text style={styles.headerTitle}>Tax ID Certificate Retrieval</Text>
-            <Text style={styles.headerSubtitle}>Joint Revenue Board (JRB / JTB) Portal</Text>
+      {/* Flagship 3D Motion Navy & Gold Header */}
+      <NinFlagshipHeader
+        title="Tax ID (TIN) Portal"
+        badge="JTB LIVE"
+        icon="document-text"
+        balance={walletBalance}
+        onGuidePress={guide.openGuide}
+        walletRef={guide.registerTarget('wallet')}
+        walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+        onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+        subBar={
+          <View style={styles.topTabBar}>
+            <TouchableOpacity
+              style={[styles.topTabBtn, activeTab === 'portal' && styles.topTabBtnActive]}
+              onPress={() => setActiveTab('portal')}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.topTabBtnText, activeTab === 'portal' && styles.topTabBtnTextActive]}>
+                Search Certificate
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.topTabBtn, activeTab === 'history' && styles.topTabBtnActive]}
+              onPress={() => {
+                setActiveTab('history');
+                loadData();
+              }}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.topTabBtnText, activeTab === 'history' && styles.topTabBtnTextActive]}>
+                My Certificates ({historyList.length})
+              </Text>
+            </TouchableOpacity>
           </View>
-
-          <View style={styles.walletPill}>
-            <Ionicons name="wallet-outline" size={13} color={COLORS.jtbGreenDark} style={{ marginRight: 4 }} />
-            <Text style={styles.walletPillText}>
-              ₦{walletBalance !== null ? walletBalance.toLocaleString() : '---'}
-            </Text>
-          </View>
-        </View>
-
-        {/* TOP TAB SWITCHER: SEARCH FORM VS MY REQUESTS */}
-        <View style={styles.topTabBar}>
-          <TouchableOpacity
-            style={[styles.topTabBtn, activeTab === 'portal' && styles.topTabBtnActive]}
-            onPress={() => setActiveTab('portal')}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.topTabBtnText, activeTab === 'portal' && styles.topTabBtnTextActive]}>
-              Search Certificate
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.topTabBtn, activeTab === 'history' && styles.topTabBtnActive]}
-            onPress={() => {
-              setActiveTab('history');
-              loadData();
-            }}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.topTabBtnText, activeTab === 'history' && styles.topTabBtnTextActive]}>
-              My Certificates ({historyList.length})
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </View>
+        }
+      />
 
       {activeTab === 'portal' ? (
         <ScrollView
+          ref={guide.scrollViewRef}
+          onScroll={guide.handleScroll}
+          scrollEventThrottle={16}
           style={styles.scroll}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomClearance }]}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 60 },
+          ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="always"
           keyboardDismissMode="on-drag"
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.jtbGreen} />}
         >
-          {/* WHITE PORTAL CARD (Matching Screenshot 1 & 3) */}
+          {/* 🌟 3D FLIPPABLE OFFICIAL JTB TAX CERTIFICATE CARD 🌟 */}
+          <Animated.View
+            ref={guide.registerTarget('hero')}
+            onLayout={guide.registerLayoutY('hero')}
+            collapsable={false}
+            style={[{ marginBottom: 14 }, guide.getSpotlightAnimStyle('hero')]}
+          >
+            <Animated.View style={{ transform: [{ scale: certScale }, { rotate: certTilt }] }}>
+              <LinearGradient
+                colors={
+                  isCertFlipped
+                    ? ['#050C24', '#0D1F4D', '#183B8C']
+                    : ['#052E16', '#065F46', '#047857']
+                }
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.jtbCard3D}
+              >
+                <View pointerEvents="none" style={styles.jtbOrbGold} />
+                <View pointerEvents="none" style={styles.jtbTopGlint} />
+                <Animated.View
+                  pointerEvents="none"
+                  style={[styles.jtbSheenBeam, { transform: [{ translateX: certSheen }, { rotate: '22deg' }] }]}
+                />
+
+                {!isCertFlipped ? (
+                  <>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1 }}>
+                        <LinearGradient colors={['#FDE68A', '#F5A623', '#B45309']} style={styles.jtbGoldSeal}>
+                          <Ionicons name="shield-checkmark" size={18} color="#060D21" />
+                        </LinearGradient>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: '#FDE68A', fontSize: 8.5, fontWeight: '900', letterSpacing: 1 }}>
+                            JOINT REVENUE BOARD • NIGERIA
+                          </Text>
+                          <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900', marginTop: 1 }} numberOfLines={1}>
+                            Official Tax ID (TIN) Certificate
+                          </Text>
+                        </View>
+                      </View>
+                      <TouchableOpacity onPress={handleFlipCert} activeOpacity={0.82} style={styles.jtbFlipBtn}>
+                        <Ionicons name="sync" size={11.5} color="#FDE68A" />
+                        <Text style={styles.jtbFlipBtnTxt}>Flip</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <View style={styles.jtbNamePlate}>
+                      <Text style={{ color: '#A7F3D0', fontSize: 8.5, fontWeight: '800', letterSpacing: 0.8 }}>
+                        {category === 'individual' ? 'INDIVIDUAL TAXPAYER PREVIEW' : `${entityType.toUpperCase()} ENTITY PREVIEW`}
+                      </Text>
+                      <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '900', marginTop: 2, letterSpacing: 0.4 }} numberOfLines={1}>
+                        {liveCertHolder.toUpperCase()}
+                      </Text>
+                    </View>
+
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.16)' }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                        <Ionicons name="checkmark-circle" size={13} color="#4ADE80" />
+                        <Text style={{ color: '#ECFDF5', fontSize: 10.5, fontWeight: '700' }}>JTB / FIRS Verified PDF</Text>
+                      </View>
+                      <View style={{ backgroundColor: 'rgba(245, 166, 35, 0.25)', borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.55)', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8 }}>
+                        <Text style={{ color: '#FDE68A', fontSize: 11, fontWeight: '900' }}>
+                          ₦{activeFee.toLocaleString()}
+                        </Text>
+                      </View>
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                        <Ionicons name="ribbon" size={16} color="#F5A623" />
+                        <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' }}>Official TIN Benefits</Text>
+                      </View>
+                      <TouchableOpacity onPress={handleFlipCert} activeOpacity={0.82} style={styles.jtbFlipBtn}>
+                        <Ionicons name="return-up-back" size={11.5} color="#FDE68A" />
+                        <Text style={styles.jtbFlipBtnTxt}>Front</Text>
+                      </TouchableOpacity>
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <View style={styles.jtbBackBox}>
+                        <Ionicons name="business" size={15} color="#FDE047" />
+                        <Text style={styles.jtbBackTitle}>Bank Ready</Text>
+                        <Text style={styles.jtbBackSub}>Corporate accounts</Text>
+                      </View>
+                      <View style={styles.jtbBackBox}>
+                        <Ionicons name="cloud-download" size={15} color="#4ADE80" />
+                        <Text style={styles.jtbBackTitle}>PDF Vault</Text>
+                        <Text style={styles.jtbBackSub}>Free re-downloads</Text>
+                      </View>
+                      <View style={styles.jtbBackBox}>
+                        <Ionicons name="shield-checkmark" size={15} color="#60A5FA" />
+                        <Text style={styles.jtbBackTitle}>JRB Official</Text>
+                        <Text style={styles.jtbBackSub}>Verified Tax ID</Text>
+                      </View>
+                    </View>
+                  </>
+                )}
+              </LinearGradient>
+            </Animated.View>
+          </Animated.View>
+
+          {/* 3D BEVELED PORTAL CARD */}
           <View style={styles.portalCard}>
             <Text style={styles.portalCardTitle}>Tax ID Certificate Retrieval</Text>
             <Text style={styles.portalCardSubtitle}>Enter your details to retrieve your Tax ID certificate</Text>
 
-            {/* CATEGORY SWITCHER (Screenshot 1: Individual vs Non-Individual) */}
+            {/* CATEGORY SWITCHER (Individual vs Non-Individual) */}
+            <Animated.View
+              ref={guide.registerTarget('category')}
+              onLayout={guide.registerLayoutY('category')}
+              collapsable={false}
+              style={guide.getSpotlightAnimStyle('category')}
+            >
             <Text style={styles.fieldHeading}>Category</Text>
             <View style={styles.categoryToggleBox}>
               <TouchableOpacity
@@ -579,6 +778,14 @@ export default function TinServicesScreen() {
                 </Text>
               </TouchableOpacity>
             </View>
+            </Animated.View>
+
+            <Animated.View
+              ref={guide.registerTarget('form')}
+              onLayout={guide.registerLayoutY('form')}
+              collapsable={false}
+              style={guide.getSpotlightAnimStyle('form')}
+            >
 
             {/* ═════════════════════════════════════════════════════ */}
             {/* 1. INDIVIDUAL SECTION (Screenshots 1 & 2)             */}
@@ -629,15 +836,27 @@ export default function TinServicesScreen() {
 
                     <View style={styles.twoColRow}>
                       <View style={{ flex: 1.2, marginRight: 8 }}>
-                        <Text style={styles.fieldHeading}>National Identification Number (NIN)</Text>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                          <Text style={[styles.fieldHeading, { marginBottom: 0 }]}>NIN ({nin.length}/11)</Text>
+                          <TouchableOpacity
+                            onPress={async () => {
+                              try {
+                                const txt = await Clipboard.getStringAsync();
+                                const c = cleanNigerianDigits(txt, 'nin');
+                                if (c) setNin(c);
+                              } catch (_) {}
+                            }}
+                          >
+                            <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#1D4ED8' }}>Paste</Text>
+                          </TouchableOpacity>
+                        </View>
                         <TextInput
                           style={styles.input}
                           placeholder="Enter 11-digit NIN"
                           placeholderTextColor={COLORS.mutedText}
                           keyboardType="numeric"
-                          maxLength={11}
                           value={nin}
-                          onChangeText={t => setNin(t.replace(/\D/g, ''))}
+                          onChangeText={t => setNin(cleanNigerianDigits(t, 'nin'))}
                         />
                       </View>
 
@@ -723,15 +942,27 @@ export default function TinServicesScreen() {
                 )}
 
                 {/* Contact Phone Number */}
-                <Text style={styles.fieldHeading}>WhatsApp / Notification Phone</Text>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <Text style={[styles.fieldHeading, { marginBottom: 0 }]}>WhatsApp / Notification Phone</Text>
+                  <TouchableOpacity
+                    onPress={async () => {
+                      try {
+                        const txt = await Clipboard.getStringAsync();
+                        const c = cleanNigerianDigits(txt, 'phone');
+                        if (c) setPhone(c);
+                      } catch (_) {}
+                    }}
+                  >
+                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#1D4ED8' }}>Smart Paste</Text>
+                  </TouchableOpacity>
+                </View>
                 <TextInput
                   style={styles.input}
-                  placeholder="08012345678"
+                  placeholder="08012345678 or +234..."
                   placeholderTextColor={COLORS.mutedText}
                   keyboardType="phone-pad"
-                  maxLength={11}
                   value={phone}
-                  onChangeText={t => setPhone(t.replace(/\D/g, ''))}
+                  onChangeText={t => setPhone(cleanNigerianDigits(t, 'phone'))}
                 />
               </View>
             )}
@@ -1019,37 +1250,67 @@ export default function TinServicesScreen() {
                 )}
 
                 {/* Contact Phone Number */}
-                <Text style={styles.fieldHeading}>Notification Phone / WhatsApp</Text>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <Text style={[styles.fieldHeading, { marginBottom: 0 }]}>Notification Phone / WhatsApp</Text>
+                  <TouchableOpacity
+                    onPress={async () => {
+                      try {
+                        const txt = await Clipboard.getStringAsync();
+                        const c = cleanNigerianDigits(txt, 'phone');
+                        if (c) setPhone(c);
+                      } catch (_) {}
+                    }}
+                  >
+                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#1D4ED8' }}>Smart Paste</Text>
+                  </TouchableOpacity>
+                </View>
                 <TextInput
                   style={styles.input}
-                  placeholder="08012345678"
+                  placeholder="08012345678 or +234..."
                   placeholderTextColor={COLORS.mutedText}
                   keyboardType="phone-pad"
-                  maxLength={11}
                   value={phone}
-                  onChangeText={t => setPhone(t.replace(/\D/g, ''))}
+                  onChangeText={t => setPhone(cleanNigerianDigits(t, 'phone'))}
                 />
               </View>
             )}
 
-            {/* ACTION SUBMIT BUTTON (Matching Screenshot Search Certificate) */}
+            {/* 3D NAVY & GOLD ACTION SUBMIT BUTTON */}
             <TouchableOpacity
-              style={[styles.searchBtn, loading && { opacity: 0.7 }]}
               onPress={handleSearchSubmit}
               disabled={loading}
-              activeOpacity={0.8}
+              activeOpacity={0.86}
+              style={{
+                marginTop: 8,
+                borderRadius: 16,
+                overflow: 'hidden',
+                borderBottomWidth: 4,
+                borderBottomColor: '#F5A623',
+                opacity: loading ? 0.7 : 1,
+              }}
             >
-              {loading ? (
-                <ActivityIndicator color={COLORS.white} size="small" />
-              ) : (
-                <Text style={styles.searchBtnText}>
-                  Search Certificate (₦{activeFee.toLocaleString()})
-                </Text>
-              )}
+              <LinearGradient
+                colors={['#060F29', '#0D1B3E', '#1D3E8A']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ height: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+              >
+                {loading ? (
+                  <ActivityIndicator color="#F5A623" size="small" />
+                ) : (
+                  <>
+                    <Ionicons name="search" size={18} color="#F5A623" />
+                    <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '900', letterSpacing: 0.4 }}>
+                      SEARCH CERTIFICATE • ₦{activeFee.toLocaleString()}
+                    </Text>
+                  </>
+                )}
+              </LinearGradient>
             </TouchableOpacity>
+            </Animated.View>
 
             <Text style={styles.footerNote}>
-              © 2026 Joint Revenue Board. All Rights Reserved. Go to Settings to activate Windows.
+              © 2026 Joint Revenue Board (JRB / JTB) Official Portal. All Rights Reserved.
             </Text>
           </View>
         </ScrollView>
@@ -1284,7 +1545,7 @@ export default function TinServicesScreen() {
                 style={[styles.modalSubmitBtn, { backgroundColor: COLORS.gold }]}
                 onPress={() => {
                   setInsufficientModalVisible(false);
-                  router.push('/(app)/fund-wallet' as any);
+                  router.push('/(app)/wallet' as any);
                 }}
               >
                 <Text style={styles.modalSubmitText}>Fund Wallet</Text>
@@ -1531,6 +1792,8 @@ export default function TinServicesScreen() {
           </View>
         </View>
       </Modal>
+
+      <NinSpotlightGuideOverlay {...guide.overlayProps} />
     </KeyboardAvoidingView>
   );
 }
@@ -1538,7 +1801,101 @@ export default function TinServicesScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#F1F5F9',
+  },
+  jtbCard3D: {
+    borderRadius: 24,
+    padding: 18,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: 'rgba(245, 166, 35, 0.48)',
+    borderBottomWidth: 5,
+    borderBottomColor: '#D97706',
+    shadowColor: '#040A1C',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.24,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  jtbOrbGold: {
+    position: 'absolute',
+    right: -28,
+    top: -28,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    borderWidth: 14,
+    borderColor: 'rgba(245, 166, 35, 0.14)',
+  },
+  jtbTopGlint: {
+    position: 'absolute',
+    top: 0,
+    left: 24,
+    right: 24,
+    height: 1.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+  },
+  jtbSheenBeam: {
+    position: 'absolute',
+    top: -45,
+    bottom: -45,
+    width: 68,
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+  },
+  jtbGoldSeal: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.6)',
+  },
+  jtbFlipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 166, 35, 0.45)',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  jtbFlipBtnTxt: {
+    color: '#FDE68A',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  jtbNamePlate: {
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    borderRadius: 13,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  jtbBackBox: {
+    flex: 1,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    borderRadius: 13,
+    padding: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+  },
+  jtbBackTitle: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '900',
+    marginTop: 4,
+  },
+  jtbBackSub: {
+    color: '#CBD5E1',
+    fontSize: 9,
+    textAlign: 'center',
+    marginTop: 1,
+    fontWeight: '600',
   },
   header: {
     backgroundColor: COLORS.white,
@@ -1584,45 +1941,48 @@ const styles = StyleSheet.create({
   },
   topTabBar: {
     flexDirection: 'row',
-    backgroundColor: '#F3F4F6',
-    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 12,
     padding: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
   },
   topTabBtn: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 7,
-    borderRadius: 6,
+    paddingVertical: 8,
+    borderRadius: 9,
   },
   topTabBtnActive: {
-    backgroundColor: COLORS.white,
+    backgroundColor: '#F5A623',
   },
   topTabBtnText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.subText,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
   topTabBtnTextActive: {
-    color: COLORS.navyDark,
-    fontWeight: '800',
+    color: '#060D21',
+    fontWeight: '900',
   },
   scroll: {
     flex: 1,
   },
   scrollContent: {
-    padding: 16,
+    padding: 14,
   },
   portalCard: {
     backgroundColor: COLORS.white,
-    borderRadius: 16,
+    borderRadius: 22,
     padding: 18,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.07,
+    shadowRadius: 12,
+    elevation: 4,
   },
   portalCardTitle: {
     fontSize: 18,
