@@ -3,7 +3,7 @@ import {
     View, Text, TouchableOpacity, ScrollView, Image, 
     ActivityIndicator, Alert, Modal, TextInput, Platform, 
     StyleSheet, RefreshControl, Share, KeyboardAvoidingView,
-    Linking
+    Linking, Animated, Easing
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,6 +23,52 @@ import DynamicBanners from '../../components/DynamicBanners';
 import SecurityModal from '../../components/SecurityModal';
 import { createAppNotification } from '../../services/notificationsHelper';
 import { shareCryptoReceiptPdf, saveCryptoReceiptPdf } from '../../services/receiptGenerator';
+import NinFlagshipHeader from '../../components/nin/NinFlagshipHeader';
+import {
+    useNinSpotlightGuide,
+    NinSpotlightGuideOverlay,
+    NinTourStep,
+} from '../../components/nin/NinSpotlightGuide';
+
+const CRYPTO_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#0D1B3E', '#1E3A8A'],
+        accentColor: '#F59E0B',
+        tag: 'STEP 1 • NAIRA WALLET SYNC',
+        title: 'Live Naira & Crypto Vault',
+        desc: 'Your Naira wallet balance syncs here automatically for instant Crypto Purchases and Gas Station refills. Tap anytime to top up your wallet.',
+    },
+    {
+        key: 'vault',
+        icon: 'diamond',
+        accent: ['#0B1736', '#1D4ED8'],
+        accentColor: '#3B82F6',
+        tag: 'STEP 2 • 3D FLIPPABLE VAULT PASS',
+        title: 'Tap Card to Flip Your 3D Vault',
+        desc: 'Monitor your live USD/NGN portfolio and 24h P&L on the front. Tap the 3D metallic pass to flip for your Universal Wallet ID, live rates, and portfolio export.',
+    },
+    {
+        key: 'actions',
+        icon: 'flash',
+        accent: ['#065F46', '#059669'],
+        accentColor: '#10B981',
+        tag: 'STEP 3 • PRO EXCHANGE DOCK',
+        title: 'Deposit, Send, Swap & Gas ⛽',
+        desc: 'Generate NOWPayments QR deposit addresses, send to external wallets or Abu Mafhal users (0 Gas), swap coins, trade Naira, or refill blockchain gas instantly.',
+    },
+    {
+        key: 'tabs',
+        icon: 'layers',
+        accent: ['#4C1D95', '#7C3AED'],
+        accentColor: '#8B5CF6',
+        tag: 'STEP 4 • MULTI-CHAIN HUB',
+        title: 'Assets, Trade, Gas & Receipts',
+        desc: 'Switch cleanly between Live Market Assets, Buy/Sell/Swap Desk, Gas Station Radar, and verifiable PDF Transaction Receipts.',
+        finishLabel: 'Explore Crypto Vault 🚀',
+    },
+];
 
 // ─── Theme Tokens (Clean, Calm Light Theme - Zero Noise) ────────────────────────
 const C = {
@@ -359,6 +405,43 @@ export default function CryptoScreen() {
     const insets = useSafeAreaInsets();
     const { settings } = useAppSettings();
 
+    // ─── Flagship Spotlight Guide & 3D Flippable Vault Pass State ──────────────
+    const guide = useNinSpotlightGuide('@crypto_hub_spotlight_v1', CRYPTO_TOUR_STEPS);
+    const [vaultFlipped, setVaultFlipped] = useState(false);
+    const vaultFlipAnim = useRef(new Animated.Value(0)).current;
+    const pauseTickerRef = useRef(false);
+
+    const handleToggleVaultFlip = useCallback(() => {
+        if (Platform.OS !== 'web') {
+            try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+        }
+        const next = !vaultFlipped;
+        setVaultFlipped(next);
+        Animated.spring(vaultFlipAnim, {
+            toValue: next ? 1 : 0,
+            friction: 7,
+            tension: 58,
+            useNativeDriver: true,
+        }).start();
+    }, [vaultFlipped, vaultFlipAnim]);
+
+    const vaultFrontRotate = vaultFlipAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: ['0deg', '180deg'],
+    });
+    const vaultBackRotate = vaultFlipAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: ['180deg', '360deg'],
+    });
+    const vaultFrontOpacity = vaultFlipAnim.interpolate({
+        inputRange: [0, 0.49, 0.5, 1],
+        outputRange: [1, 1, 0, 0],
+    });
+    const vaultBackOpacity = vaultFlipAnim.interpolate({
+        inputRange: [0, 0.49, 0.5, 1],
+        outputRange: [0, 0, 1, 1],
+    });
+
     // ─── State ─────────────────────────────────────────────────────────────────
     const [activeTab, setActiveTab] = useState<'assets' | 'gas' | 'trade' | 'history'>('assets');
     const [currencyDisplay, setCurrencyDisplay] = useState<'USD' | 'NGN'>('USD');
@@ -495,7 +578,12 @@ export default function CryptoScreen() {
     // Selected Transaction for Receipt Modal
     const [selectedTx, setSelectedTx] = useState<any | null>(null);
 
-    // ─── Lifecycle & High-Frequency Price Ticker (Half a Second / 500ms) ──────────
+    // Pause synthetic live-ticker ticks while Spotlight Guide or any modal is open for 60fps smoothness
+    useEffect(() => {
+        pauseTickerRef.current = guide.showTour || activeModal !== null || sidebarVisible;
+    }, [guide.showTour, activeModal, sidebarVisible]);
+
+    // ─── Lifecycle & Smooth Live Price Ticker (2.5s cadence for 60fps UI) ────────
     useEffect(() => {
         initUserData();
         loadSavedWallets();
@@ -503,8 +591,9 @@ export default function CryptoScreen() {
         loadPriceAlerts();
         fetchRates();
 
-        // Realtime sub-second micro-tick engine (pulses smoothly every 500ms)
+        // Smooth live exchange micro-tick engine (2.5s cadence — keeps modals & animations silky)
         const tickInterval = setInterval(() => {
+            if (pauseTickerRef.current) return;
             setAssetsRates(prevRates => {
                 if (!prevRates || prevRates.length === 0) return prevRates;
 
@@ -512,8 +601,7 @@ export default function CryptoScreen() {
                 const nextRates = prevRates.map(item => {
                     if (item.symbol === 'USDT' || item.symbol === 'USDC') return item;
 
-                    // Active 70% probability per cycle for authentic live exchange dynamism
-                    if (Math.random() > 0.70) return item;
+                    if (Math.random() > 0.65) return item;
 
                     const isUp = Math.random() > 0.49;
                     let vol = 0.0003;
@@ -547,15 +635,15 @@ export default function CryptoScreen() {
                             Object.keys(updatedFlashes).forEach(k => { copy[k] = null; });
                             return copy;
                         });
-                    }, 350);
+                    }, 420);
                 }
 
                 return nextRates;
             });
-        }, 500);
+        }, 2500);
 
-        // Re-sync with live API baseline every 20 seconds
-        const baselineInterval = setInterval(fetchRates, 20000);
+        // Re-sync with live API baseline every 25 seconds
+        const baselineInterval = setInterval(fetchRates, 25000);
 
         return () => {
             clearInterval(tickInterval);
@@ -2199,16 +2287,22 @@ export default function CryptoScreen() {
                 </View>
             </Modal>
 
-            {/* MODERN DECORATED CURVED ROYAL NAVY TOP HEADER */}
-            <LinearGradient
-                colors={['#070E22', '#0D1B3E', '#142258']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={[s.headerContainer, { paddingTop: Math.max(insets.top, 16) + 4 }, isWeb && s.webContainer]}
-            >
-                <View style={s.headerTopRow}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        {/* SIDEBAR HAMBURGER MENU BUTTON */}
+            {/* FLAGSHIP 3D MOTION ROYAL NAVY & GOLD HEADER */}
+            <NinFlagshipHeader
+                title="Crypto Vault"
+                badge="12 CHAINS"
+                badgeColor="#4ADE80"
+                icon="logo-bitcoin"
+                balance={nairaBalance}
+                onBack={() => router.replace('/dashboard')}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(bottomY) => {
+                    guide.headerBottomRef.current = bottomY;
+                }}
+                subBar={
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.headerUtilityStrip}>
                         <TouchableOpacity
                             onPress={() => {
                                 if (Platform.OS !== 'web') {
@@ -2216,86 +2310,95 @@ export default function CryptoScreen() {
                                 }
                                 setSidebarVisible(true);
                             }}
-                            style={s.hamburgerBtn}
-                            activeOpacity={0.7}
+                            style={s.headerUtilityPill}
+                            activeOpacity={0.8}
                         >
-                            <Ionicons name="menu" size={20} color={C.white} />
-                            <View style={s.hamburgerDot} />
+                            <Ionicons name="menu" size={14} color="#FDE68A" />
+                            <Text style={s.headerUtilityText}>Menu</Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity onPress={() => router.replace('/dashboard')} style={s.backBtn} activeOpacity={0.7}>
-                            <Ionicons name="arrow-back" size={17} color={C.white} />
-                        </TouchableOpacity>
-
-                        <View>
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                <Text style={s.headerTitle}>CRYPTO HUB</Text>
-                                <View style={s.headerVipPill}>
-                                    <Text style={s.headerVipText}>PRO</Text>
-                                </View>
-                            </View>
-                            <View style={s.nowPaymentsBadge}>
-                                <View style={s.greenLivePulse} />
-                                <Text style={s.nowPaymentsBadgeText}>12 Chains Active &bull; 0.4s ⚡</Text>
-                            </View>
-                        </View>
-                    </View>
-
-                    {/* USEFUL QUICK CRYPTO UTILITY SHORTCUTS */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                        {/* Live Ping Chip */}
-                        <View style={s.livePingChip}>
-                            <View style={s.livePingDot} />
-                            <Text style={s.livePingText}>42ms</Text>
-                        </View>
-
-                        <TouchableOpacity 
+                        <TouchableOpacity
                             onPress={() => {
                                 if (!checkPermission('crypto_receive_enabled', 'Deposit')) return;
                                 const firstCoin = activeSupportedAssets[0]?.symbol || 'USDT';
                                 setDepositAsset(firstCoin);
                                 setDepositNetworkIdx(0);
                                 setActiveModal('deposit');
-                            }} 
-                            style={s.headerIconBtn} 
-                            activeOpacity={0.7}
+                            }}
+                            style={s.headerUtilityPill}
+                            activeOpacity={0.8}
                         >
-                            <Ionicons name="qr-code-outline" size={15} color={C.white} />
+                            <Ionicons name="qr-code-outline" size={13} color="#4ADE80" />
+                            <Text style={s.headerUtilityText}>QR Deposit</Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity onPress={() => setActiveModal('addressBook')} style={s.headerIconBtn} activeOpacity={0.7}>
-                            <Ionicons name="bookmarks-outline" size={15} color={C.white} />
+                        <TouchableOpacity
+                            onPress={() => setActiveModal('addressBook')}
+                            style={s.headerUtilityPill}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="bookmarks-outline" size={13} color="#93C5FD" />
+                            <Text style={s.headerUtilityText}>Wallets</Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity onPress={() => setActiveModal('priceAlert')} style={s.headerIconBtn} activeOpacity={0.7}>
-                            <Ionicons name="notifications-outline" size={15} color={C.white} />
-                            {priceAlerts.length > 0 && <View style={s.alertDot} />}
+                        <TouchableOpacity
+                            onPress={() => setActiveModal('priceAlert')}
+                            style={s.headerUtilityPill}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="notifications-outline" size={13} color="#FCA5A5" />
+                            <Text style={s.headerUtilityText}>
+                                Alerts{priceAlerts.length > 0 ? ` (${priceAlerts.length})` : ''}
+                            </Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity onPress={onRefresh} style={s.headerIconBtn} activeOpacity={0.7}>
-                            <Ionicons name="reload" size={14} color={C.white} />
+                        <TouchableOpacity
+                            onPress={() => setActiveModal('converter')}
+                            style={s.headerUtilityPill}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="calculator-outline" size={13} color="#67E8F9" />
+                            <Text style={s.headerUtilityText}>Calc</Text>
                         </TouchableOpacity>
-                    </View>
-                </View>
 
+                        <TouchableOpacity
+                            onPress={onRefresh}
+                            style={s.headerUtilityPill}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="reload" size={12.5} color="#E2E8F0" />
+                            <Text style={s.headerUtilityText}>Sync</Text>
+                        </TouchableOpacity>
+                    </ScrollView>
+                }
+            />
+
+            {/* MAIN CLEAN 3D CONTENT AREA */}
+            <ScrollView
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={16}
+                style={[s.mainScroll, isWeb && s.webContainer]}
+                contentContainerStyle={s.mainScrollContent}
+                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.navyDark} />}
+                showsVerticalScrollIndicator={false}
+            >
                 {/* ─── LIVE SYSTEM MAINTENANCE BANNER (TRIGGERED BY ADMIN) ─── */}
                 {isMaintenance && (
                     <View style={{
                         backgroundColor: '#FEF2F2',
                         borderWidth: 1.5,
+                        borderBottomWidth: 4,
                         borderColor: '#DC2626',
-                        borderRadius: 14,
-                        padding: 12,
-                        marginBottom: 12,
+                        borderRadius: 18,
+                        padding: 13,
+                        marginTop: 12,
+                        marginBottom: 4,
                         flexDirection: 'row',
                         alignItems: 'flex-start',
                         gap: 10,
-                        shadowColor: '#DC2626',
-                        shadowOpacity: 0.15,
-                        shadowRadius: 8,
-                        elevation: 4
                     }}>
-                        <View style={{ width: 32, height: 32, borderRadius: 8, backgroundColor: '#DC2626', alignItems: 'center', justifyContent: 'center' }}>
+                        <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#DC2626', alignItems: 'center', justifyContent: 'center' }}>
                             <Ionicons name="construct" size={18} color="#FFFFFF" />
                         </View>
                         <View style={{ flex: 1 }}>
@@ -2303,99 +2406,213 @@ export default function CryptoScreen() {
                                 <Text style={{ color: '#991B1B', fontWeight: '900', fontSize: 11, letterSpacing: 0.5 }}>
                                     SANYA MAINTENANCE / GYARAN TSARI
                                 </Text>
-                                <View style={{ backgroundColor: '#FEE2E2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
-                                    <Text style={{ color: '#DC2626', fontWeight: '900', fontSize: 8 }}>PAUSED</Text>
+                                <View style={{ backgroundColor: '#FEE2E2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5 }}>
+                                    <Text style={{ color: '#DC2626', fontWeight: '900', fontSize: 8.5 }}>PAUSED</Text>
                                 </View>
                             </View>
-                            <Text style={{ color: '#7F1D1D', fontSize: 10, lineHeight: 14, marginTop: 3, fontWeight: '500' }}>
+                            <Text style={{ color: '#7F1D1D', fontSize: 10.5, lineHeight: 15, marginTop: 3, fontWeight: '600' }}>
                                 Sashen Crypto na karkashin gyara na musamman a yanzu. An dakatar da ajiyar kudi (deposit), cirewa (withdrawal), da ciniki (trade) na dan lokaci. Za a dawo nan ba da jimawa ba.
                             </Text>
                         </View>
                     </View>
                 )}
 
-                {/* COMPACT PORTFOLIO BALANCE CARD WITH INNER CRYPTO ACCENTS */}
-                <View style={s.heroCard}>
-                    {/* Subtle Inner Crypto Watermark Background */}
-                    <View style={s.heroWatermarkWrap} pointerEvents="none">
-                        <Ionicons name="logo-bitcoin" size={110} color="rgba(217, 119, 6, 0.04)" style={{ position: 'absolute', right: -15, top: -20 }} />
-                        <Ionicons name="shield-checkmark" size={60} color="rgba(5, 150, 105, 0.03)" style={{ position: 'absolute', right: 80, bottom: -10 }} />
-                    </View>
+                {/* ─── 3D FLIPPABLE METALLIC MULTI-CHAIN CRYPTO VAULT PASS ─── */}
+                <Animated.View
+                    ref={guide.registerTarget('vault')}
+                    collapsable={false}
+                    onLayout={guide.registerLayoutY('vault')}
+                    style={[s.vaultCardOuter, guide.getSpotlightAnimStyle('vault')]}
+                >
+                    {/* FRONT FACE: METALLIC NAVY & GOLD PORTFOLIO VAULT */}
+                    <Animated.View
+                        pointerEvents={vaultFlipped ? 'none' : 'auto'}
+                        style={[
+                            s.vaultCardFace,
+                            {
+                                opacity: vaultFrontOpacity,
+                                transform: [{ perspective: 1100 }, { rotateY: vaultFrontRotate }],
+                            },
+                        ]}
+                    >
+                        <TouchableOpacity activeOpacity={0.95} onPress={handleToggleVaultFlip} style={{ flex: 1 }}>
+                            <LinearGradient
+                                colors={['#050C1F', '#0F2254', '#1B3880']}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 1 }}
+                                style={s.vaultCardGradientFront}
+                            >
+                                {/* Specular Orbs & Watermark */}
+                                <View pointerEvents="none" style={s.vaultOrbTopRight} />
+                                <View pointerEvents="none" style={s.vaultOrbBottomLeft} />
+                                <View pointerEvents="none" style={s.heroWatermarkWrap}>
+                                    <Ionicons name="logo-bitcoin" size={115} color="rgba(245, 166, 35, 0.08)" style={{ position: 'absolute', right: -12, top: -18 }} />
+                                </View>
 
-                    {/* Live Network & Escrow Status Strip */}
-                    <View style={s.heroLiveTickerRow}>
-                        <View style={s.greenLivePulse} />
-                        <Text style={s.heroLiveTickerText}>Multi-Chain Live Escrow &bull; 0.4s Fast Settlement</Text>
-                        <View style={{ flex: 1 }} />
-                        <View style={s.heroNetworkCountBadge}>
-                            <Ionicons name="flash" size={10} color={C.gold} />
-                            <Text style={s.heroNetworkCountText}>12 Networks</Text>
-                        </View>
-                    </View>
+                                {/* Top Escrow Status Row */}
+                                <View style={s.vaultTopBar}>
+                                    <View style={s.vaultLiveBadge}>
+                                        <View style={s.greenLivePulse} />
+                                        <Text style={s.vaultLiveBadgeText}>MULTI-CHAIN ESCROW &bull; LIVE</Text>
+                                    </View>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                        <TouchableOpacity
+                                            onPress={() => setCurrencyDisplay(currencyDisplay === 'USD' ? 'NGN' : 'USD')}
+                                            style={s.vaultCurrencyPill}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Text style={s.vaultCurrencyText}>{currencyDisplay}</Text>
+                                            <Ionicons name="swap-horizontal" size={10} color="#FDE68A" />
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            onPress={() => setHideBalance(!hideBalance)}
+                                            style={s.vaultEyeBtn}
+                                            activeOpacity={0.75}
+                                        >
+                                            <Ionicons name={hideBalance ? "eye-off" : "eye"} size={15} color="#E2E8F0" />
+                                        </TouchableOpacity>
+                                    </View>
+                                </View>
 
-                    <View style={s.heroTop}>
-                        <View style={{ flex: 1 }}>
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                <Text style={s.heroSub}>Total Portfolio</Text>
-                                {/* Currency Switch */}
-                                <TouchableOpacity 
-                                    onPress={() => setCurrencyDisplay(currencyDisplay === 'USD' ? 'NGN' : 'USD')}
-                                    style={s.currencyTogglePill}
-                                    activeOpacity={0.8}
-                                >
-                                    <Text style={s.currencyToggleText}>{currencyDisplay}</Text>
-                                    <Ionicons name="swap-horizontal" size={10} color={C.gold} />
-                                </TouchableOpacity>
+                                {/* Portfolio Valuation & 24h P&L */}
+                                <View style={{ marginTop: 10 }}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                                        <Text style={s.vaultLabel}>TOTAL CRYPTO PORTFOLIO</Text>
+                                        <View style={[s.vaultPnlPill, { backgroundColor: portfolioPnl.isPositive ? 'rgba(16, 185, 129, 0.22)' : 'rgba(239, 68, 68, 0.24)', borderColor: portfolioPnl.isPositive ? 'rgba(52, 211, 153, 0.45)' : 'rgba(248, 113, 113, 0.45)' }]}>
+                                            <Text style={[s.vaultPnlText, { color: portfolioPnl.isPositive ? '#6EE7B7' : '#FCA5A5' }]}>
+                                                {portfolioPnl.isPositive ? '▲ +' : '▼ '}
+                                                ${Math.abs(portfolioPnl.amountUsd).toFixed(2)} ({portfolioPnl.isPositive ? '+' : ''}{portfolioPnl.percent.toFixed(1)}%)
+                                            </Text>
+                                        </View>
+                                    </View>
 
-                                {/* 24h P&L Profit/Loss Feature Badge */}
-                                <View style={[s.pnlPill, portfolioPnl.isPositive ? s.pnlPillPos : s.pnlPillNeg]}>
-                                    <Text style={[s.pnlText, { color: portfolioPnl.isPositive ? C.emerald : C.rose }]}>
-                                        {portfolioPnl.isPositive ? '▲ +' : '▼ '}
-                                        ${Math.abs(portfolioPnl.amountUsd).toFixed(2)} ({portfolioPnl.isPositive ? '+' : ''}{portfolioPnl.percent.toFixed(1)}%) 24h
+                                    <Text style={s.vaultBalanceMain}>
+                                        {hideBalance
+                                            ? '••••••••'
+                                            : currencyDisplay === 'USD'
+                                                ? `$${totalPortfolioUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                                : `₦${totalPortfolioNgn.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`}
+                                    </Text>
+                                    <Text style={s.vaultBalanceSub}>
+                                        {hideBalance
+                                            ? '≈ ••••••••'
+                                            : currencyDisplay === 'USD'
+                                                ? `≈ ₦${totalPortfolioNgn.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} NGN`
+                                                : `≈ $${totalPortfolioUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`}
                                     </Text>
                                 </View>
-                            </View>
 
-                            <Text style={s.heroMainBalance}>
-                                {hideBalance 
-                                    ? '••••••••' 
-                                    : currencyDisplay === 'USD' 
-                                        ? `$${totalPortfolioUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` 
-                                        : `₦${totalPortfolioNgn.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`}
-                            </Text>
-
-                            <Text style={s.heroNgnValue}>
-                                {hideBalance 
-                                    ? '≈ ••••••••' 
-                                    : currencyDisplay === 'USD'
-                                        ? `≈ ₦${totalPortfolioNgn.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} NGN`
-                                        : `≈ $${totalPortfolioUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`}
-                            </Text>
-                        </View>
-
-                        <TouchableOpacity 
-                            onPress={() => setHideBalance(!hideBalance)} 
-                            style={s.eyeButton}
-                            activeOpacity={0.7}
-                        >
-                            <Ionicons name={hideBalance ? "eye-off" : "eye"} size={17} color={C.textSub} />
+                                {/* Bottom Naira Sync + Tap to Flip Prompt */}
+                                <View style={s.vaultBottomStrip}>
+                                    <TouchableOpacity
+                                        onPress={() => router.push('/(app)/wallet' as any)}
+                                        style={s.vaultNairaPill}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Ionicons name="wallet" size={12} color="#F5A623" />
+                                        <Text style={s.vaultNairaText}>
+                                            NGN: ₦{nairaBalance.toLocaleString()}
+                                        </Text>
+                                        <Ionicons name="chevron-forward" size={11} color="#FDE68A" />
+                                    </TouchableOpacity>
+                                    <View style={s.vaultFlipHint}>
+                                        <Ionicons name="sync" size={11} color="#FDE68A" />
+                                        <Text style={s.vaultFlipHintText}>Flip 3D</Text>
+                                    </View>
+                                </View>
+                            </LinearGradient>
                         </TouchableOpacity>
-                    </View>
+                    </Animated.View>
 
-                    <View style={s.fiatVaultRow}>
-                        <Ionicons name="wallet-outline" size={13} color={C.gold} style={{ marginRight: 5 }} />
-                        <Text style={s.fiatVaultText}>
-                            Naira Wallet: <Text style={{ color: C.textMain, fontWeight: '800' }}>₦{nairaBalance.toLocaleString()}</Text>
-                        </Text>
-                        <View style={{ flex: 1 }} />
-                        <TouchableOpacity onPress={() => router.push('/fund-wallet' as any)} activeOpacity={0.7}>
-                            <Text style={{ color: C.blue, fontSize: 10.5, fontWeight: '700' }}>Fund +</Text>
+                    {/* BACK FACE: ESCROW SECURITY, WALLET ID & LIVE RATES */}
+                    <Animated.View
+                        pointerEvents={vaultFlipped ? 'auto' : 'none'}
+                        style={[
+                            s.vaultCardFace,
+                            s.vaultCardFaceBack,
+                            {
+                                opacity: vaultBackOpacity,
+                                transform: [{ perspective: 1100 }, { rotateY: vaultBackRotate }],
+                            },
+                        ]}
+                    >
+                        <TouchableOpacity activeOpacity={0.95} onPress={handleToggleVaultFlip} style={{ flex: 1 }}>
+                            <LinearGradient
+                                colors={['#061A2C', '#0A2E47', '#064E3B']}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 1 }}
+                                style={s.vaultCardGradientBack}
+                            >
+                                <View style={s.vaultTopBar}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                                        <Ionicons name="shield-checkmark" size={14} color="#34D399" />
+                                        <Text style={[s.vaultLiveBadgeText, { color: '#A7F3D0' }]}>ESCROW PASS &amp; LIVE RATES</Text>
+                                    </View>
+                                    <View style={s.vaultFlipHint}>
+                                        <Ionicons name="return-up-back" size={11} color="#A7F3D0" />
+                                        <Text style={[s.vaultFlipHintText, { color: '#A7F3D0' }]}>Return</Text>
+                                    </View>
+                                </View>
+
+                                {/* Universal Wallet ID with 1-Tap Copy */}
+                                <TouchableOpacity
+                                    onPress={async () => {
+                                        if (userId) {
+                                            await Clipboard.setStringAsync(userId);
+                                            if (Platform.OS !== 'web') {
+                                                try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
+                                            }
+                                            Alert.alert("Wallet ID Copied", userId);
+                                        }
+                                    }}
+                                    style={s.vaultIdBox}
+                                    activeOpacity={0.8}
+                                >
+                                    <View style={{ flex: 1 }}>
+                                        <Text style={{ color: '#94A3B8', fontSize: 8.5, fontWeight: '800', letterSpacing: 0.6 }}>UNIVERSAL VAULT ID</Text>
+                                        <Text style={s.vaultIdText} numberOfLines={1}>
+                                            {userId ? `${userId.slice(0, 12)}...${userId.slice(-8)}` : 'Syncing Vault ID...'}
+                                        </Text>
+                                    </View>
+                                    <View style={s.vaultCopyChip}>
+                                        <Ionicons name="copy-outline" size={12} color="#ECFDF5" />
+                                        <Text style={{ color: '#ECFDF5', fontSize: 10, fontWeight: '800' }}>Copy</Text>
+                                    </View>
+                                </TouchableOpacity>
+
+                                {/* Live Rates & Share Statement Row */}
+                                <View style={s.vaultBackStatsRow}>
+                                    <View style={s.vaultRateMiniBox}>
+                                        <Text style={s.vaultRateMiniLabel}>USDT BUY</Text>
+                                        <Text style={s.vaultRateMiniVal}>₦{getUsdtToNgnRate('buy').toLocaleString()}</Text>
+                                    </View>
+                                    <View style={s.vaultRateMiniBox}>
+                                        <Text style={s.vaultRateMiniLabel}>USDT SELL</Text>
+                                        <Text style={[s.vaultRateMiniVal, { color: '#6EE7B7' }]}>₦{getUsdtToNgnRate('sell').toLocaleString()}</Text>
+                                    </View>
+                                    <TouchableOpacity
+                                        onPress={handleSharePortfolio}
+                                        style={s.vaultShareBtn}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Ionicons name="share-social" size={13} color="#061A2C" />
+                                        <Text style={s.vaultShareBtnText}>Share</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            </LinearGradient>
                         </TouchableOpacity>
-                    </View>
+                    </Animated.View>
+                </Animated.View>
 
-                    {/* 5 TIER-1 CORE EXCHANGE ACTIONS (Binance / Bybit Pro Desk) */}
+                {/* ─── 3D BEVELED 5-ACTION EXCHANGE DOCK ─── */}
+                <Animated.View
+                    ref={guide.registerTarget('actions')}
+                    collapsable={false}
+                    onLayout={guide.registerLayoutY('actions')}
+                    style={[s.actionsDockCard, guide.getSpotlightAnimStyle('actions')]}
+                >
                     <View style={s.quickActionsRow}>
-                        <TouchableOpacity 
+                        <TouchableOpacity
                             onPress={() => {
                                 if (!checkPermission('crypto_receive_enabled', 'Deposit')) return;
                                 const firstCoin = activeSupportedAssets[0]?.symbol || 'USDT';
@@ -2412,7 +2629,7 @@ export default function CryptoScreen() {
                             <Text style={s.actionText}>Deposit</Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity 
+                        <TouchableOpacity
                             onPress={() => {
                                 if (!checkPermission('crypto_send_enabled', 'Withdraw / Send')) return;
                                 const firstCoin = activeSupportedAssets[0]?.symbol || 'USDT';
@@ -2429,7 +2646,7 @@ export default function CryptoScreen() {
                             <Text style={s.actionText}>Send</Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity 
+                        <TouchableOpacity
                             onPress={() => {
                                 if (!checkPermission('crypto_swap_enabled', 'Crypto Swap')) return;
                                 setActiveTab('trade');
@@ -2444,7 +2661,7 @@ export default function CryptoScreen() {
                             <Text style={s.actionText}>Swap ⚡</Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity 
+                        <TouchableOpacity
                             onPress={() => {
                                 if (!checkPermission('crypto_buy_enabled', 'Buy & Sell Crypto')) return;
                                 setActiveTab('trade');
@@ -2459,7 +2676,7 @@ export default function CryptoScreen() {
                             <Text style={s.actionText}>Buy/Sell</Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity 
+                        <TouchableOpacity
                             onPress={() => {
                                 if (!checkPermission('crypto_gas_enabled', 'Gas Radar')) return;
                                 setActiveTab('gas');
@@ -2473,95 +2690,93 @@ export default function CryptoScreen() {
                             <Text style={s.actionText}>Gas ⛽</Text>
                         </TouchableOpacity>
                     </View>
-                </View>
-            </LinearGradient>
+                </Animated.View>
 
-            {/* LIVE MARKET TICKER TAPE (Sub-Second 0.5s Live Pulse Ribbon) */}
-            <View style={[s.tickerTapeContainer, isWeb && s.webContainer]}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 4 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#ECFDF5', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 10, borderWidth: 1, borderColor: '#A7F3D0', gap: 4 }}>
-                        <View style={s.greenLivePulse} />
-                        <Text style={{ fontSize: 9.5, fontWeight: '800', color: '#065F46' }}>0.5s LIVE</Text>
+                {/* LIVE MARKET TICKER TAPE */}
+                <View style={s.tickerTapeContainer}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 10, paddingRight: 4 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#ECFDF5', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 10, borderWidth: 1, borderColor: '#A7F3D0', gap: 4 }}>
+                            <View style={s.greenLivePulse} />
+                            <Text style={{ fontSize: 9, fontWeight: '900', color: '#065F46' }}>LIVE</Text>
+                        </View>
                     </View>
-                </View>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tickerTapeScroll}>
-                    {['BTC', 'ETH', 'SOL', 'TON', 'TRX', 'BNB', 'USDT', 'DOGE'].map((sym) => {
-                        const rate = assetsRates.find(r => r.symbol?.toUpperCase() === sym);
-                        const price = getAssetPriceUsd(sym);
-                        const chg = rate?.percent_change_24h ?? 0;
-                        const isUp = chg >= 0;
-                        const flash = priceFlashes[sym];
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tickerTapeScroll}>
+                        {['BTC', 'ETH', 'SOL', 'TON', 'TRX', 'BNB', 'USDT', 'DOGE'].map((sym) => {
+                            const rate = assetsRates.find(r => r.symbol?.toUpperCase() === sym);
+                            const price = getAssetPriceUsd(sym);
+                            const chg = rate?.percent_change_24h ?? 0;
+                            const isUp = chg >= 0;
+                            const flash = priceFlashes[sym];
 
+                            return (
+                                <TouchableOpacity
+                                    key={sym}
+                                    onPress={() => {
+                                        const asset = SUPPORTED_ASSETS.find(a => a.symbol === sym);
+                                        if (asset) {
+                                            setSelectedCoinDetail(asset);
+                                            setActiveModal('assetDetail');
+                                        }
+                                    }}
+                                    style={[
+                                        s.tickerTapePill,
+                                        flash === 'up' && { backgroundColor: '#DCFCE7', borderColor: '#86EFAC' },
+                                        flash === 'down' && { backgroundColor: '#FEE2E2', borderColor: '#FCA5A5' }
+                                    ]}
+                                    activeOpacity={0.7}
+                                >
+                                    <Text style={s.tickerTapeSym}>{sym}</Text>
+                                    <Text style={[
+                                        s.tickerTapePrice,
+                                        flash === 'up' && { color: '#059669', fontWeight: '900' },
+                                        flash === 'down' && { color: '#DC2626', fontWeight: '900' }
+                                    ]}>
+                                        ${price >= 1 ? price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : price.toFixed(4)}
+                                    </Text>
+                                    <Text style={[s.tickerTapeChange, { color: isUp ? C.emerald : C.rose }]}>
+                                        {isUp ? '▲' : '▼'}{Math.abs(chg).toFixed(1)}%
+                                    </Text>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </ScrollView>
+                </View>
+
+                {/* CLEAN 3D BEVELED 4-TAB SWITCHER */}
+                <Animated.View
+                    ref={guide.registerTarget('tabs')}
+                    collapsable={false}
+                    onLayout={guide.registerLayoutY('tabs')}
+                    style={[s.tabBarContainer, guide.getSpotlightAnimStyle('tabs')]}
+                >
+                    {[
+                        { id: 'assets', label: 'Assets', icon: 'pie-chart' as const },
+                        { id: 'trade', label: 'Trade', icon: 'swap-horizontal' as const },
+                        { id: 'gas', label: 'Gas ⛽', icon: 'speedometer' as const },
+                        { id: 'history', label: 'History', icon: 'receipt' as const },
+                    ].map(t => {
+                        const isActive = activeTab === t.id;
                         return (
                             <TouchableOpacity
-                                key={sym}
+                                key={t.id}
                                 onPress={() => {
-                                    const asset = SUPPORTED_ASSETS.find(a => a.symbol === sym);
-                                    if (asset) {
-                                        setSelectedCoinDetail(asset);
-                                        setActiveModal('assetDetail');
+                                    if (Platform.OS !== 'web') {
+                                        try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
                                     }
+                                    setActiveTab(t.id as any);
                                 }}
-                                style={[
-                                    s.tickerTapePill,
-                                    flash === 'up' && { backgroundColor: '#DCFCE7', borderColor: '#86EFAC' },
-                                    flash === 'down' && { backgroundColor: '#FEE2E2', borderColor: '#FCA5A5' }
-                                ]}
-                                activeOpacity={0.7}
+                                style={[s.tabItem, isActive && s.tabItemActive]}
+                                activeOpacity={0.8}
                             >
-                                <Text style={s.tickerTapeSym}>{sym}</Text>
-                                <Text style={[
-                                    s.tickerTapePrice,
-                                    flash === 'up' && { color: '#059669', fontWeight: '900' },
-                                    flash === 'down' && { color: '#DC2626', fontWeight: '900' }
-                                ]}>
-                                    ${price >= 1 ? price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : price.toFixed(4)}
-                                </Text>
-                                <Text style={[s.tickerTapeChange, { color: isUp ? C.emerald : C.rose }]}>
-                                    {isUp ? '▲' : '▼'}{Math.abs(chg).toFixed(1)}%
+                                <Ionicons name={t.icon} size={13} color={isActive ? '#FDE68A' : C.textSub} style={{ marginRight: 4 }} />
+                                <Text style={[s.tabItemText, isActive && s.tabItemTextActive]}>
+                                    {t.label}
                                 </Text>
                             </TouchableOpacity>
                         );
                     })}
-                </ScrollView>
-            </View>
+                </Animated.View>
 
-            {/* CLEAN 4 DISTINCT TABS */}
-            <View style={[s.tabBarContainer, isWeb && s.webContainer]}>
-                {[
-                    { id: 'assets', label: 'Assets' },
-                    { id: 'trade', label: 'Trade' },
-                    { id: 'gas', label: 'Gas ⛽' },
-                    { id: 'history', label: 'History' },
-                ].map(t => {
-                    const isActive = activeTab === t.id;
-                    return (
-                        <TouchableOpacity
-                            key={t.id}
-                            onPress={() => {
-                                if (Platform.OS !== 'web') {
-                                    try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
-                                }
-                                setActiveTab(t.id as any);
-                            }}
-                            style={[s.tabItem, isActive && s.tabItemActive]}
-                            activeOpacity={0.8}
-                        >
-                            <Text style={[s.tabItemText, isActive && s.tabItemTextActive]}>
-                                {t.label}
-                            </Text>
-                        </TouchableOpacity>
-                    );
-                })}
-            </View>
-
-            {/* MAIN CLEAN CONTENT AREA */}
-            <ScrollView
-                style={[s.mainScroll, isWeb && s.webContainer]}
-                contentContainerStyle={s.mainScrollContent}
-                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.navyDark} />}
-                showsVerticalScrollIndicator={false}
-            >
                 <DynamicBanners placement="crypto" />
 
                 {/* ─── TAB 1: ASSETS LIST (With Search & Filter) ───────────────── */}
@@ -4866,6 +5081,9 @@ export default function CryptoScreen() {
                     </View>
                 </View>
             </Modal>
+
+            {/* ── LUMINOUS 3D FROSTED LIGHT-GLASS SPOTLIGHT GUIDE ── */}
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
         </View>
     );
 }
@@ -5254,11 +5472,305 @@ const s = StyleSheet.create({
         fontSize: 8.5,
         fontWeight: '800',
     },
+    headerUtilityStrip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 7,
+        paddingVertical: 2,
+    },
+    headerUtilityPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        backgroundColor: 'rgba(255, 255, 255, 0.11)',
+        paddingHorizontal: 10,
+        paddingVertical: 5.5,
+        borderRadius: 11,
+        borderWidth: 1,
+        borderBottomWidth: 2,
+        borderColor: 'rgba(255, 255, 255, 0.18)',
+    },
+    headerUtilityText: {
+        color: '#F8FAFC',
+        fontSize: 10.5,
+        fontWeight: '800',
+    },
+    vaultCardOuter: {
+        height: 188,
+        marginTop: 12,
+        marginBottom: 10,
+        position: 'relative',
+    },
+    vaultCardFace: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backfaceVisibility: 'hidden',
+    },
+    vaultCardFaceBack: {
+        zIndex: 2,
+    },
+    vaultCardGradientFront: {
+        flex: 1,
+        borderRadius: 22,
+        padding: 16,
+        borderWidth: 1.5,
+        borderBottomWidth: 4,
+        borderColor: 'rgba(245, 166, 35, 0.55)',
+        overflow: 'hidden',
+        justifyContent: 'space-between',
+        shadowColor: '#050C1F',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.24,
+        shadowRadius: 14,
+        elevation: 8,
+    },
+    vaultCardGradientBack: {
+        flex: 1,
+        borderRadius: 22,
+        padding: 16,
+        borderWidth: 1.5,
+        borderBottomWidth: 4,
+        borderColor: 'rgba(52, 211, 153, 0.52)',
+        overflow: 'hidden',
+        justifyContent: 'space-between',
+        shadowColor: '#061A2C',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.24,
+        shadowRadius: 14,
+        elevation: 8,
+    },
+    vaultOrbTopRight: {
+        position: 'absolute',
+        right: -30,
+        top: -32,
+        width: 124,
+        height: 124,
+        borderRadius: 62,
+        borderWidth: 14,
+        borderColor: 'rgba(245, 166, 35, 0.14)',
+    },
+    vaultOrbBottomLeft: {
+        position: 'absolute',
+        left: -28,
+        bottom: -36,
+        width: 100,
+        height: 100,
+        borderRadius: 50,
+        backgroundColor: 'rgba(16, 185, 129, 0.11)',
+    },
+    vaultTopBar: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+    vaultLiveBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: 'rgba(16, 185, 129, 0.18)',
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 9,
+        borderWidth: 1,
+        borderColor: 'rgba(52, 211, 153, 0.35)',
+    },
+    vaultLiveBadgeText: {
+        color: '#A7F3D0',
+        fontSize: 8.5,
+        fontWeight: '900',
+        letterSpacing: 0.5,
+    },
+    vaultCurrencyPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 3,
+        backgroundColor: 'rgba(245, 166, 35, 0.20)',
+        paddingHorizontal: 8,
+        paddingVertical: 3.5,
+        borderRadius: 9,
+        borderWidth: 1,
+        borderColor: 'rgba(245, 166, 35, 0.45)',
+    },
+    vaultCurrencyText: {
+        color: '#FDE68A',
+        fontSize: 9.5,
+        fontWeight: '900',
+    },
+    vaultEyeBtn: {
+        width: 28,
+        height: 28,
+        borderRadius: 10,
+        backgroundColor: 'rgba(255, 255, 255, 0.12)',
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.18)',
+    },
+    vaultLabel: {
+        color: '#CBD5E1',
+        fontSize: 9.5,
+        fontWeight: '800',
+        letterSpacing: 0.8,
+    },
+    vaultPnlPill: {
+        paddingHorizontal: 7,
+        paddingVertical: 2,
+        borderRadius: 7,
+        borderWidth: 1,
+    },
+    vaultPnlText: {
+        fontSize: 9.5,
+        fontWeight: '800',
+    },
+    vaultBalanceMain: {
+        color: '#FFFFFF',
+        fontSize: 28,
+        fontWeight: '900',
+        letterSpacing: -0.6,
+        marginTop: 2,
+    },
+    vaultBalanceSub: {
+        color: '#FDE68A',
+        fontSize: 12,
+        fontWeight: '700',
+        marginTop: 1,
+    },
+    vaultBottomStrip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginTop: 8,
+    },
+    vaultNairaPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        backgroundColor: 'rgba(255, 255, 255, 0.10)',
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        borderRadius: 11,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.16)',
+    },
+    vaultNairaText: {
+        color: '#F8FAFC',
+        fontSize: 10.5,
+        fontWeight: '800',
+    },
+    vaultFlipHint: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        backgroundColor: 'rgba(245, 166, 35, 0.16)',
+        paddingHorizontal: 9,
+        paddingVertical: 4.5,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: 'rgba(245, 166, 35, 0.40)',
+    },
+    vaultFlipHintText: {
+        color: '#FDE68A',
+        fontSize: 9.5,
+        fontWeight: '900',
+    },
+    vaultIdBox: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: 'rgba(255, 255, 255, 0.09)',
+        borderRadius: 13,
+        paddingHorizontal: 11,
+        paddingVertical: 8,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.16)',
+        gap: 8,
+    },
+    vaultIdText: {
+        color: '#FFFFFF',
+        fontSize: 11.5,
+        fontWeight: '800',
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+        marginTop: 2,
+    },
+    vaultCopyChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        backgroundColor: 'rgba(16, 185, 129, 0.28)',
+        paddingHorizontal: 9,
+        paddingVertical: 5,
+        borderRadius: 9,
+        borderWidth: 1,
+        borderColor: 'rgba(52, 211, 153, 0.45)',
+    },
+    vaultBackStatsRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    vaultRateMiniBox: {
+        flex: 1,
+        backgroundColor: 'rgba(255, 255, 255, 0.08)',
+        borderRadius: 11,
+        paddingHorizontal: 9,
+        paddingVertical: 6,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.14)',
+    },
+    vaultRateMiniLabel: {
+        color: '#94A3B8',
+        fontSize: 8.5,
+        fontWeight: '800',
+    },
+    vaultRateMiniVal: {
+        color: '#FDE68A',
+        fontSize: 12.5,
+        fontWeight: '900',
+        marginTop: 1,
+    },
+    vaultShareBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 4,
+        backgroundColor: '#F5A623',
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        borderRadius: 12,
+        borderBottomWidth: 3,
+        borderBottomColor: '#B45309',
+    },
+    vaultShareBtnText: {
+        color: '#061A2C',
+        fontSize: 11,
+        fontWeight: '900',
+    },
+    actionsDockCard: {
+        backgroundColor: C.card,
+        borderRadius: 20,
+        paddingHorizontal: 8,
+        paddingVertical: 12,
+        marginBottom: 10,
+        borderWidth: 1,
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
+        shadowColor: '#0D1B3E',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.06,
+        shadowRadius: 8,
+        elevation: 3,
+    },
     tickerTapeContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
         backgroundColor: C.card,
         paddingVertical: 7,
-        borderBottomWidth: 1,
-        borderBottomColor: '#E2E8F0',
+        borderRadius: 16,
+        marginBottom: 10,
+        borderWidth: 1,
+        borderBottomWidth: 3,
+        borderColor: '#CBD5E1',
     },
     tickerTapeScroll: {
         paddingHorizontal: 12,
@@ -5459,49 +5971,48 @@ const s = StyleSheet.create({
     quickActionsRow: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        marginTop: 16,
-        paddingTop: 12,
-        borderTopWidth: 1,
-        borderTopColor: C.borderSubtle,
     },
     actionButton: {
         flex: 1,
         alignItems: 'center',
     },
     actionIconWrap: {
-        width: 42,
-        height: 42,
-        borderRadius: 21,
+        width: 44,
+        height: 44,
+        borderRadius: 15,
         alignItems: 'center',
         justifyContent: 'center',
         marginBottom: 5,
         borderWidth: 1,
+        borderBottomWidth: 3.5,
     },
     actionText: {
         color: C.textMain,
-        fontSize: 10,
-        fontWeight: '700',
+        fontSize: 10.5,
+        fontWeight: '800',
     },
     tabBarContainer: {
         flexDirection: 'row',
         backgroundColor: C.card,
-        marginHorizontal: 14,
-        marginTop: 12,
-        marginBottom: 8,
-        borderRadius: 12,
+        marginBottom: 10,
+        borderRadius: 16,
         padding: 4,
         borderWidth: 1,
-        borderColor: C.cardBorder,
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
     },
     tabItem: {
         flex: 1,
+        flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        paddingVertical: 8,
-        borderRadius: 8,
+        paddingVertical: 9,
+        borderRadius: 11,
     },
     tabItemActive: {
         backgroundColor: C.navyDark,
+        borderBottomWidth: 2,
+        borderBottomColor: '#F5A623',
     },
     tabItemText: {
         color: C.textSub,
@@ -5510,24 +6021,25 @@ const s = StyleSheet.create({
     },
     tabItemTextActive: {
         color: C.white,
-        fontWeight: '800',
+        fontWeight: '900',
     },
     mainScroll: {
         flex: 1,
     },
     mainScrollContent: {
         paddingHorizontal: 14,
-        paddingBottom: 40,
+        paddingBottom: 120,
     },
     searchBar: {
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: C.card,
-        borderRadius: 12,
-        paddingHorizontal: 12,
-        height: 40,
+        borderRadius: 16,
+        paddingHorizontal: 13,
+        height: 44,
         borderWidth: 1,
-        borderColor: C.cardBorder,
+        borderBottomWidth: 3.5,
+        borderColor: '#CBD5E1',
         marginVertical: 8,
     },
     searchInput: {
@@ -5544,15 +6056,17 @@ const s = StyleSheet.create({
     },
     filterChip: {
         backgroundColor: C.card,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        borderRadius: 8,
+        paddingHorizontal: 11,
+        paddingVertical: 7,
+        borderRadius: 11,
         borderWidth: 1,
-        borderColor: C.cardBorder,
+        borderBottomWidth: 3,
+        borderColor: '#CBD5E1',
     },
     filterChipActive: {
         backgroundColor: C.navyDark,
         borderColor: C.navyDark,
+        borderBottomColor: '#F5A623',
     },
     filterChipText: {
         color: C.textSub,
@@ -5563,21 +6077,22 @@ const s = StyleSheet.create({
         color: C.white,
     },
     assetCardsGrid: {
-        gap: 8,
+        gap: 9,
     },
     assetCard: {
         backgroundColor: C.card,
-        borderRadius: 14,
+        borderRadius: 18,
         padding: 14,
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
         borderWidth: 1,
-        borderColor: C.cardBorder,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.03,
-        shadowRadius: 4,
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
+        shadowColor: '#0D1B3E',
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.05,
+        shadowRadius: 6,
         elevation: 2,
     },
     assetCardLeft: {
@@ -5665,11 +6180,12 @@ const s = StyleSheet.create({
     tradeSegmentRow: {
         flexDirection: 'row',
         backgroundColor: C.card,
-        borderRadius: 14,
+        borderRadius: 16,
         padding: 4,
         marginBottom: 12,
         borderWidth: 1,
-        borderColor: C.cardBorder,
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
         gap: 6,
     },
     tradeSegmentBtn: {
@@ -5678,11 +6194,13 @@ const s = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         paddingVertical: 10,
-        borderRadius: 10,
+        borderRadius: 11,
         gap: 6,
     },
     tradeSegmentBtnActive: {
         backgroundColor: C.navyDark,
+        borderBottomWidth: 2,
+        borderBottomColor: '#F5A623',
     },
     tradeSegmentText: {
         color: C.textSub,
@@ -5698,10 +6216,11 @@ const s = StyleSheet.create({
     },
     swapCard: {
         backgroundColor: C.card,
-        borderRadius: 18,
+        borderRadius: 20,
         padding: 16,
         borderWidth: 1,
-        borderColor: C.cardBorder,
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
     },
     swapHeader: {
         flexDirection: 'row',
@@ -5830,11 +6349,13 @@ const s = StyleSheet.create({
     },
     swapSubmitButton: {
         backgroundColor: C.navyDark,
-        borderRadius: 12,
-        height: 46,
+        borderRadius: 14,
+        height: 48,
         alignItems: 'center',
         justifyContent: 'center',
         marginTop: 14,
+        borderBottomWidth: 4,
+        borderBottomColor: '#F5A623',
     },
     swapSubmitText: {
         color: C.white,
@@ -5889,11 +6410,12 @@ const s = StyleSheet.create({
     // History Styles
     emptyHistoryCard: {
         backgroundColor: C.card,
-        borderRadius: 14,
+        borderRadius: 20,
         padding: 30,
         alignItems: 'center',
         borderWidth: 1,
-        borderColor: C.cardBorder,
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
     },
     emptyHistoryTitle: {
         color: C.textMain,
@@ -5910,9 +6432,10 @@ const s = StyleSheet.create({
     },
     historyListCard: {
         backgroundColor: C.card,
-        borderRadius: 14,
+        borderRadius: 20,
         borderWidth: 1,
-        borderColor: C.cardBorder,
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
         overflow: 'hidden',
     },
     historyRow: {
@@ -6249,11 +6772,13 @@ const s = StyleSheet.create({
     },
     primaryModalSubmit: {
         backgroundColor: C.navyDark,
-        borderRadius: 10,
-        height: 44,
+        borderRadius: 14,
+        height: 46,
         alignItems: 'center',
         justifyContent: 'center',
         marginTop: 6,
+        borderBottomWidth: 4,
+        borderBottomColor: '#F5A623',
     },
     primaryModalText: {
         color: C.white,
@@ -6468,16 +6993,17 @@ const s = StyleSheet.create({
     },
     gasHeroCard: {
         backgroundColor: C.card,
-        borderRadius: 16,
+        borderRadius: 20,
         padding: 16,
         borderWidth: 1,
-        borderColor: C.cardBorder,
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
         marginBottom: 12,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
+        shadowColor: '#0D1B3E',
+        shadowOffset: { width: 0, height: 3 },
         shadowOpacity: 0.05,
-        shadowRadius: 3,
-        elevation: 1,
+        shadowRadius: 6,
+        elevation: 2,
     },
     gasHeroTop: {
         flexDirection: 'row',
@@ -6524,11 +7050,12 @@ const s = StyleSheet.create({
     },
     gasRadarCard: {
         backgroundColor: C.card,
-        borderRadius: 16,
+        borderRadius: 20,
         paddingVertical: 12,
         paddingHorizontal: 14,
         borderWidth: 1,
-        borderColor: C.cardBorder,
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
         marginBottom: 12,
     },
     gasRadarHeader: {
@@ -6603,15 +7130,16 @@ const s = StyleSheet.create({
     },
     gasFormCard: {
         backgroundColor: C.card,
-        borderRadius: 16,
+        borderRadius: 20,
         padding: 16,
         borderWidth: 1,
-        borderColor: C.cardBorder,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.04,
-        shadowRadius: 2,
-        elevation: 1,
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
+        shadowColor: '#0D1B3E',
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.05,
+        shadowRadius: 6,
+        elevation: 2,
     },
     gasNetworkGrid: {
         flexDirection: 'row',

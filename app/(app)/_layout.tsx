@@ -180,7 +180,7 @@ export default function AppLayout() {
             <Tabs.Screen name="nin-services/ipe-clearance" options={{ href: null }} />
             <Tabs.Screen name="nin-services/tracking" options={{ href: null }} />
             <Tabs.Screen name="nin-services/history" options={{ href: null }} />
-            <Tabs.Screen name="crypto" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+            <Tabs.Screen name="crypto" options={{ href: null }} />
             <Tabs.Screen name="kyc" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="virtual-cards" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="esim" options={{ href: null }} />
