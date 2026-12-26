@@ -1,9 +1,11 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, TextInput, ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Modal, FlatList, StyleSheet, Dimensions } from 'react-native';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { View, Text, TouchableOpacity, ScrollView, TextInput, ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Modal, FlatList, StyleSheet, Dimensions, Animated, Easing } from 'react-native';
 import { Stack, router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
 import { supabase } from '../../services/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DynamicBanners from '../../components/DynamicBanners';
@@ -11,6 +13,39 @@ import { api } from '../../services/api';
 import * as Clipboard from 'expo-clipboard';
 import ReceiptExportModal from '../../components/ReceiptExportModal';
 import { createAppNotification } from '../../services/notificationsHelper';
+import NinFlagshipHeader from '../../components/nin/NinFlagshipHeader';
+import { useNinSpotlightGuide, NinSpotlightGuideOverlay, NinTourStep } from '../../components/nin/NinSpotlightGuide';
+
+const SOCIAL_BOOST_TOUR_STEPS: NinTourStep[] = [
+  {
+    key: 'wallet',
+    icon: 'wallet',
+    accent: ['#F5A623', '#D97706'],
+    accentColor: '#F5A623',
+    tag: 'STEP 1 • WALLET & ORDERS',
+    title: 'Live Balance & Order History',
+    desc: 'Check your wallet balance right at the top and jump to your live Order History tracker anytime in one tap.',
+  },
+  {
+    key: 'hero',
+    icon: 'rocket',
+    accent: ['#EC4899', '#8B5CF6'],
+    accentColor: '#EC4899',
+    tag: 'STEP 2 • 3D GROWTH PASS',
+    title: 'Interactive 3D Boost Preview',
+    desc: 'Watch your selected platform, target quantity, and live cost update in 3D! Tap Flip anytime to inspect safe boost guidelines.',
+  },
+  {
+    key: 'platforms',
+    icon: 'sparkles',
+    accent: ['#2563EB', '#1D4ED8'],
+    accentColor: '#2563EB',
+    tag: 'STEP 3 • PLATFORM & CATEGORY',
+    title: 'Pick Platform & Category',
+    desc: 'Filter Instagram, TikTok, YouTube, Facebook, X, Telegram, or Spotify and pick any category to open the Boost Order Builder.',
+    finishLabel: 'Start Boosting',
+  },
+];
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -44,6 +79,39 @@ interface SMMService {
 }
 
 export default function SocialBoostScreen() {
+  const guide = useNinSpotlightGuide('@social_boost_spotlight_v1', SOCIAL_BOOST_TOUR_STEPS);
+  const [isPassFlipped, setIsPassFlipped] = useState(false);
+  const passFlipAnim = useRef(new Animated.Value(0)).current;
+  const passSheen = useRef(new Animated.Value(-160)).current;
+
+  useEffect(() => {
+    const useNative = Platform.OS !== 'web';
+    const t = setTimeout(() => {
+      Animated.timing(passSheen, {
+        toValue: 480,
+        duration: 900,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: useNative,
+      }).start();
+    }, 380);
+    return () => clearTimeout(t);
+  }, [passSheen]);
+
+  const handleFlipPass = () => {
+    try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+    const next = !isPassFlipped;
+    setIsPassFlipped(next);
+    const useNative = Platform.OS !== 'web';
+    passSheen.setValue(-160);
+    Animated.parallel([
+      Animated.spring(passFlipAnim, { toValue: next ? 1 : 0, friction: 7, tension: 65, useNativeDriver: useNative }),
+      Animated.timing(passSheen, { toValue: 480, duration: 760, easing: Easing.out(Easing.cubic), useNativeDriver: useNative }),
+    ]).start();
+  };
+
+  const passTilt = passFlipAnim.interpolate({ inputRange: [0, 0.5, 1], outputRange: ['0deg', '3.5deg', '0deg'] });
+  const passScale = passFlipAnim.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.96, 1] });
+
   const [loading, setLoading] = useState(true);
   const [services, setServices] = useState<SMMService[]>([]);
   
@@ -427,65 +495,184 @@ export default function SocialBoostScreen() {
     );
   }
 
+  const platformGradient: [string, string, string] =
+    platformFilter === 'instagram'
+      ? ['#4C1D95', '#BE185D', '#DB2777']
+      : platformFilter === 'tiktok'
+      ? ['#09090B', '#18181B', '#0E7490']
+      : platformFilter === 'youtube'
+      ? ['#450A0A', '#991B1B', '#DC2626']
+      : platformFilter === 'facebook'
+      ? ['#0C1E4E', '#1D4ED8', '#2563EB']
+      : platformFilter === 'telegram'
+      ? ['#082F49', '#0369A1', '#0284C7']
+      : platformFilter === 'spotify'
+      ? ['#052E16', '#15803D', '#16A34A']
+      : ['#050C24', '#1E1B4B', '#6D28D9'];
+
+  const stepProgress = selectedService && link.trim() && quantity ? 1 : selectedCategory ? 0.66 : 0.33;
+
   return (
     <View style={s.container}>
       <Stack.Screen options={{ headerShown: false }} />
-      
-      {/* Executive Dark Navy Header */}
-      <LinearGradient 
-        colors={['#0F172A', '#1E293B', '#334155']} 
-        style={[s.header, { paddingTop: insets.top + 16, paddingBottom: 18 }]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-      >
-        <View style={s.headerRow}>
-          <TouchableOpacity onPress={() => router.back()} style={s.iconBtn} activeOpacity={0.8}>
-            <Ionicons name="chevron-back" size={18} color={T.gold} />
-          </TouchableOpacity>
+      <StatusBar style="light" />
 
-          <View style={s.headerTitleCol}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Ionicons name="sparkles" size={13} color={T.gold} style={{ marginRight: 4 }} />
-              <Text style={s.headerTitle}>Social Boost Hub</Text>
+      {/* Flagship 3D Motion Navy & Gold Header */}
+      <NinFlagshipHeader
+        title="Social Boost Hub"
+        badge="INSTANT SMM"
+        icon="rocket"
+        balance={walletBalance}
+        onGuidePress={guide.openGuide}
+        walletRef={guide.registerTarget('wallet')}
+        walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+        onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+        steps={[
+          { n: '1', label: 'Platform', done: Boolean(selectedCategory), active: !selectedCategory },
+          { n: '2', label: 'Package', done: Boolean(selectedService), active: Boolean(selectedCategory && !selectedService) },
+          { n: '3', label: 'Launch', done: false, active: Boolean(selectedService) },
+        ]}
+        progressRatio={stepProgress}
+        progressComplete={stepProgress === 1}
+        subBar={
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Ionicons name="flash" size={12} color="#FDE047" />
+              <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' }}>
+                2-15m Start • 30-Day Refill • Non-Drop
+              </Text>
             </View>
-            <TouchableOpacity 
-              onPress={fetchUserBalance} 
-              activeOpacity={0.8}
-              style={s.balanceChip}
+            <TouchableOpacity
+              onPress={() => router.push('/(app)/social-orders' as any)}
+              activeOpacity={0.82}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(245, 166, 35, 0.2)', borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.45)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 9 }}
             >
-              <Ionicons name="wallet" size={11} color={T.gold} />
-              <Text style={s.balanceChipText}>₦{walletBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}</Text>
-              <Ionicons name="refresh" size={9} color={T.gold} style={{ marginLeft: 3 }} />
+              <Ionicons name="receipt-outline" size={12} color="#FDE68A" />
+              <Text style={{ color: '#FDE68A', fontSize: 10.5, fontWeight: '800' }}>Orders</Text>
             </TouchableOpacity>
           </View>
-
-          <TouchableOpacity onPress={() => router.push('/social-orders')} style={s.iconBtn} activeOpacity={0.8}>
-            <Ionicons name="receipt-outline" size={16} color={T.gold} />
-          </TouchableOpacity>
-        </View>
-
-        {/* Feature Badges Bar */}
-        <View style={s.topFeatureBar}>
-          {[
-            { text: '⚡ 2-15 Mins Start', color: T.gold },
-            { text: '🛡️ 30-Day Refill', color: T.success },
-            { text: '💎 Non-Drop', color: '#60A5FA' },
-            { text: '🔒 100% Safe', color: '#F472B6' },
-          ].map((item, idx) => (
-            <View key={idx} style={s.topFeaturePill}>
-              <Text style={[s.topFeaturePillText, { color: item.color }]}>{item.text}</Text>
-            </View>
-          ))}
-        </View>
-      </LinearGradient>
+        }
+      />
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={s.scrollContent} showsVerticalScrollIndicator={false}>
-          
+        <ScrollView
+          ref={guide.scrollViewRef}
+          onScroll={guide.handleScroll}
+          scrollEventThrottle={16}
+          style={{ flex: 1 }}
+          contentContainerStyle={[
+            s.scrollContent,
+            { paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 80 },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
           {/* Dynamic Promotional Banners */}
           <DynamicBanners placement="social_boost" />
 
-          {/* VIP Platform Filter Carousel */}
+          {/* 🌟 3D FLIPPABLE SOCIAL GROWTH STUDIO PASS 🌟 */}
+          <Animated.View
+            ref={guide.registerTarget('hero')}
+            onLayout={guide.registerLayoutY('hero')}
+            collapsable={false}
+            style={[{ marginBottom: 14 }, guide.getSpotlightAnimStyle('hero')]}
+          >
+            <Animated.View style={{ transform: [{ scale: passScale }, { rotate: passTilt }] }}>
+              <LinearGradient
+                colors={isPassFlipped ? ['#050C24', '#0D1F4D', '#183B8C'] : platformGradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={s.growthCard3D}
+              >
+                <View pointerEvents="none" style={s.growthOrbGold} />
+                <View pointerEvents="none" style={s.growthTopGlint} />
+                <Animated.View
+                  pointerEvents="none"
+                  style={[s.growthSheenBeam, { transform: [{ translateX: passSheen }, { rotate: '22deg' }] }]}
+                />
+
+                {!isPassFlipped ? (
+                  <>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1 }}>
+                        <View style={s.growthIconBadge}>
+                          <Ionicons name="rocket" size={18} color="#FDE047" />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: '#FDE68A', fontSize: 8.5, fontWeight: '900', letterSpacing: 1 }}>
+                            CREATOR GROWTH STUDIO • {platformFilter.toUpperCase()}
+                          </Text>
+                          <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '900', marginTop: 1 }} numberOfLines={1}>
+                            {selectedCategory || 'Viral Followers, Likes & Views'}
+                          </Text>
+                        </View>
+                      </View>
+                      <TouchableOpacity onPress={handleFlipPass} activeOpacity={0.82} style={s.growthFlipBtn}>
+                        <Ionicons name="sync" size={11.5} color="#FDE68A" />
+                        <Text style={s.growthFlipBtnTxt}>Flip</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <View style={s.growthPreviewPlate}>
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={{ color: '#E2E8F0', fontSize: 8.5, fontWeight: '800', letterSpacing: 0.7 }}>
+                          LIVE BOOST ORDER
+                        </Text>
+                        <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900', marginTop: 2 }} numberOfLines={1}>
+                          {selectedService ? selectedService.name : 'Pick a Category Below to Start'}
+                        </Text>
+                      </View>
+                      <View style={{ alignItems: 'flex-end' }}>
+                        <Text style={{ color: '#FDE68A', fontSize: 15, fontWeight: '900' }}>
+                          ₦{totalPrice.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                        </Text>
+                        <Text style={{ color: '#CBD5E1', fontSize: 9.5, fontWeight: '700' }}>
+                          {quantity ? `${parseInt(quantity).toLocaleString()} qty` : 'Ready'}
+                        </Text>
+                      </View>
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 11 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                        <Ionicons name="shield-checkmark" size={16} color="#4ADE80" />
+                        <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' }}>Safe Boost Guidelines</Text>
+                      </View>
+                      <TouchableOpacity onPress={handleFlipPass} activeOpacity={0.82} style={s.growthFlipBtn}>
+                        <Ionicons name="return-up-back" size={11.5} color="#FDE68A" />
+                        <Text style={s.growthFlipBtnTxt}>Front</Text>
+                      </TouchableOpacity>
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <View style={s.growthBackBox}>
+                        <Ionicons name="lock-open" size={15} color="#FDE047" />
+                        <Text style={s.growthBackTitle}>Public Profile</Text>
+                        <Text style={s.growthBackSub}>Set account public</Text>
+                      </View>
+                      <View style={s.growthBackBox}>
+                        <Ionicons name="shield-checkmark" size={15} color="#4ADE80" />
+                        <Text style={s.growthBackTitle}>No Password</Text>
+                        <Text style={s.growthBackSub}>100% link-only</Text>
+                      </View>
+                      <View style={s.growthBackBox}>
+                        <Ionicons name="refresh-circle" size={15} color="#60A5FA" />
+                        <Text style={s.growthBackTitle}>30d Refill</Text>
+                        <Text style={s.growthBackSub}>Live order tracking</Text>
+                      </View>
+                    </View>
+                  </>
+                )}
+              </LinearGradient>
+            </Animated.View>
+          </Animated.View>
+
+          {/* VIP Platform Filter Carousel & Category Search */}
+          <Animated.View
+            ref={guide.registerTarget('platforms')}
+            onLayout={guide.registerLayoutY('platforms')}
+            collapsable={false}
+            style={guide.getSpotlightAnimStyle('platforms')}
+          >
           <Text style={s.sectionLabel}>Select Platform</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.filterRow}>
             {[
@@ -569,6 +756,7 @@ export default function SocialBoostScreen() {
               );
             })}
           </View>
+          </Animated.View>
 
           {/* Service & Order Form Section */}
           {selectedCategory && (
@@ -1071,6 +1259,8 @@ export default function SocialBoostScreen() {
         onClose={() => setExportModalVisible(false)}
         receiptData={lastReceiptData}
       />
+
+      <NinSpotlightGuideOverlay {...guide.overlayProps} />
     </View>
   );
 }
@@ -1078,7 +1268,105 @@ export default function SocialBoostScreen() {
 const s = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: T.bgLight,
+    backgroundColor: '#F1F5F9',
+  },
+  growthCard3D: {
+    borderRadius: 24,
+    padding: 18,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: 'rgba(245, 166, 35, 0.45)',
+    borderBottomWidth: 5,
+    borderBottomColor: '#D97706',
+    shadowColor: '#040A1C',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  growthOrbGold: {
+    position: 'absolute',
+    right: -28,
+    top: -28,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    borderWidth: 14,
+    borderColor: 'rgba(245, 166, 35, 0.14)',
+  },
+  growthTopGlint: {
+    position: 'absolute',
+    top: 0,
+    left: 24,
+    right: 24,
+    height: 1.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+  },
+  growthSheenBeam: {
+    position: 'absolute',
+    top: -45,
+    bottom: -45,
+    width: 68,
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+  },
+  growthIconBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 166, 35, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  growthFlipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 166, 35, 0.45)',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  growthFlipBtnTxt: {
+    color: '#FDE68A',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  growthPreviewPlate: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(0,0,0,0.22)',
+    borderRadius: 14,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  growthBackBox: {
+    flex: 1,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    borderRadius: 13,
+    padding: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+  },
+  growthBackTitle: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '900',
+    marginTop: 4,
+  },
+  growthBackSub: {
+    color: '#CBD5E1',
+    fontSize: 9,
+    textAlign: 'center',
+    marginTop: 1,
+    fontWeight: '600',
   },
   loadingContainer: {
     flex: 1,
@@ -1217,12 +1505,13 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
     borderWidth: 1,
-    borderColor: T.border,
-    marginBottom: 12,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
+    marginBottom: 14,
   },
   searchBarInput: {
     flex: 1,
@@ -1241,21 +1530,22 @@ const s = StyleSheet.create({
     width: (SCREEN_WIDTH - 52) / 4,
     aspectRatio: 1,
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: T.border,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 2,
-    elevation: 1,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 3,
   },
   catCardActive: {
     backgroundColor: T.navyDark,
-    borderColor: T.navyDark,
+    borderColor: T.gold,
   },
   catIconBox: {
     width: 28,
@@ -1280,15 +1570,16 @@ const s = StyleSheet.create({
   },
   formCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 14,
+    borderRadius: 22,
+    padding: 16,
     borderWidth: 1,
-    borderColor: T.border,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 5,
-    elevation: 2,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.07,
+    shadowRadius: 12,
+    elevation: 4,
     marginBottom: 20,
   },
   formHeaderRow: {
