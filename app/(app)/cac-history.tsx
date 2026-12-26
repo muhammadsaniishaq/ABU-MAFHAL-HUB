@@ -1,12 +1,39 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, Linking, TextInput, Clipboard, Alert, Modal } from 'react-native';
-import { StyleSheet, Platform } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, Linking, TextInput, Alert, Modal, StyleSheet, Platform, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as ExpoClipboard from 'expo-clipboard';
 import { supabase } from '../../services/supabase';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
+import NinFlagshipHeader from '../../components/nin/NinFlagshipHeader';
+import { useNinSpotlightGuide, NinSpotlightGuideOverlay, NinTourStep } from '../../components/nin/NinSpotlightGuide';
+
+const CAC_HISTORY_TOUR_STEPS: NinTourStep[] = [
+  {
+    key: 'wallet',
+    icon: 'wallet',
+    accent: ['#F5A623', '#D97706'],
+    accentColor: '#F5A623',
+    tag: 'STEP 1 • CAC FILINGS VAULT',
+    title: 'Track Filings & Start New',
+    desc: 'View your live wallet balance, sort filings by date, or tap New Filing anytime to start another CAC registration.',
+  },
+  {
+    key: 'search',
+    icon: 'search',
+    accent: ['#2563EB', '#1D4ED8'],
+    accentColor: '#2563EB',
+    tag: 'STEP 2 • FILTER & SEARCH',
+    title: 'Find Any Application Instantly',
+    desc: 'Search by business name or reference ID, and filter by Pending, In Progress, Returned, or Completed to download Certificates & Status Reports.',
+    finishLabel: 'Open CAC Vault',
+  },
+];
 
 const COLORS = {
   navy: '#0E1A2E',
@@ -24,7 +51,10 @@ const COLORS = {
 
 export default function CACHistory() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const guide = useNinSpotlightGuide('@cac_history_spotlight_v1', CAC_HISTORY_TOUR_STEPS);
   const [requests, setRequests] = useState<any[]>([]);
+  const [userBalance, setUserBalance] = useState<number | null>(null);
   const [detailsReq, setDetailsReq] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -72,6 +102,15 @@ export default function CACHistory() {
 
   useEffect(() => {
     fetchRequests();
+    (async () => {
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+          const { data } = await supabase.from('profiles').select('balance').eq('id', user.id).maybeSingle();
+          if (data) setUserBalance(Number(data.balance || 0));
+        }
+      } catch (_) {}
+    })();
   }, []);
 
   const fetchRequests = async () => {
@@ -125,9 +164,11 @@ export default function CACHistory() {
     }
   };
 
-  const copyToClipboard = (text: string) => {
-    Clipboard.setString(text);
-    Alert.alert('Copied!', 'Reference ID copied to clipboard.');
+  const copyToClipboard = async (text: string) => {
+    try {
+      await ExpoClipboard.setStringAsync(text);
+      Alert.alert('Copied!', 'Reference ID copied to clipboard.');
+    } catch (_) {}
   };
 
   const pickCorrectionDoc = async () => {
@@ -179,25 +220,62 @@ export default function CACHistory() {
 
   return (
     <View style={s.container}>
-      <View style={s.header}>
-        <TouchableOpacity onPress={() => router.back()} style={s.backBtn}>
-          <Ionicons name="arrow-back" size={20} color={COLORS.navy} />
-        </TouchableOpacity>
-        <View style={s.headerTitleArea}>
-          <Text style={s.headerTitle}>CAC History</Text>
-        </View>
-        <TouchableOpacity onPress={() => setSortOrder(prev => prev === 'desc' ? 'asc' : 'desc')} style={s.sortBtn}>
-          <Ionicons name={sortOrder === 'desc' ? 'filter-circle' : 'filter-circle-outline'} size={24} color={COLORS.gold} />
-        </TouchableOpacity>
-      </View>
+      <Stack.Screen options={{ headerShown: false }} />
+      <StatusBar style="light" />
+
+      {/* Flagship 3D Motion Navy & Gold Header */}
+      <NinFlagshipHeader
+        title="CAC Filings Vault"
+        badge="OFFICIAL"
+        icon="briefcase"
+        balance={userBalance}
+        onGuidePress={guide.openGuide}
+        walletRef={guide.registerTarget('wallet')}
+        walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+        onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+        subBar={
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 }}>
+            <TouchableOpacity
+              onPress={() => setSortOrder(prev => prev === 'desc' ? 'asc' : 'desc')}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.16)' }}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="swap-vertical" size={12.5} color="#FDE68A" />
+              <Text style={{ color: '#E2E8F0', fontSize: 10.5, fontWeight: '800' }}>
+                {sortOrder === 'desc' ? 'Newest First' : 'Oldest First'} ({requests.length})
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => router.push('/(app)/cac-services' as any)}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#F5A623', paddingHorizontal: 11, paddingVertical: 5, borderRadius: 10 }}
+              activeOpacity={0.84}
+            >
+              <Ionicons name="briefcase" size={12} color="#060D21" />
+              <Text style={{ color: '#060D21', fontSize: 10.5, fontWeight: '900' }}>New Filing</Text>
+            </TouchableOpacity>
+          </View>
+        }
+      />
 
       <ScrollView 
+        ref={guide.scrollViewRef}
+        onScroll={guide.handleScroll}
+        scrollEventThrottle={16}
         style={s.content} 
-        contentContainerStyle={{ padding: 16, paddingBottom: 120 }} 
+        contentContainerStyle={{
+          padding: 16,
+          paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 60,
+        }} 
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.gold} />}
       >
-        {/* Search Bar */}
+        {/* Search Bar & Filter Tabs */}
+        <Animated.View
+          ref={guide.registerTarget('search')}
+          onLayout={guide.registerLayoutY('search')}
+          collapsable={false}
+          style={guide.getSpotlightAnimStyle('search')}
+        >
         {!loading && requests.length > 0 && (
           <View style={s.searchContainer}>
             <Ionicons name="search" size={18} color={COLORS.textSub} style={s.searchIcon} />
@@ -242,6 +320,7 @@ export default function CACHistory() {
             })}
           </ScrollView>
         )}
+        </Animated.View>
 
         {loading ? (
           <ActivityIndicator color={COLORS.navy} style={{ marginTop: 40 }} />
@@ -341,12 +420,7 @@ export default function CACHistory() {
         )}
       </ScrollView>
 
-      {/* FAB - Floating Action Button */}
-      {!loading && requests.length > 0 && (
-        <TouchableOpacity style={s.fab} onPress={() => router.push('/cac-services')}>
-          <Ionicons name="add" size={26} color={COLORS.white} />
-        </TouchableOpacity>
-      )}
+      <NinSpotlightGuideOverlay {...guide.overlayProps} />
 
       {/* Details Modal */}
       <Modal visible={!!detailsReq} animationType="slide" transparent>
@@ -430,7 +504,7 @@ export default function CACHistory() {
 }
 
 const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
   header: {
     flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 12, paddingTop: Platform.OS === 'ios' ? 50 : 40,
     backgroundColor: COLORS.white, borderBottomWidth: 2, borderBottomColor: COLORS.gold, zIndex: 10, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2, elevation: 2
@@ -459,12 +533,12 @@ const s = StyleSheet.create({
   newBtn: { marginTop: 24, backgroundColor: COLORS.navy, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24, paddingVertical: 14, borderRadius: 30, gap: 8, shadowColor: COLORS.navy, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.2, shadowRadius: 8, elevation: 4 },
   newBtnTxt: { color: COLORS.white, fontSize: 14, fontWeight: '700' },
   
-  searchContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white, paddingHorizontal: 12, borderRadius: 12, marginBottom: 16, borderWidth: 1, borderColor: COLORS.border },
+  searchContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white, paddingHorizontal: 14, borderRadius: 18, marginBottom: 14, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1', shadowColor: '#0F172A', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.06, shadowRadius: 8, elevation: 3 },
   searchIcon: { marginRight: 8 },
-  searchInput: { flex: 1, height: 44, fontSize: 13, color: COLORS.textMain },
+  searchInput: { flex: 1, height: 46, fontSize: 13, fontWeight: '700', color: COLORS.textMain },
   clearBtn: { padding: 4 },
 
-  card: { backgroundColor: COLORS.white, borderRadius: 16, padding: 16, marginBottom: 14, borderWidth: 1, borderColor: '#f1f5f9', borderLeftWidth: 4, borderLeftColor: COLORS.gold, shadowColor: '#94a3b8', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.08, shadowRadius: 10, elevation: 2 },
+  card: { backgroundColor: COLORS.white, borderRadius: 20, padding: 16, marginBottom: 14, borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1', borderLeftWidth: 4, borderLeftColor: COLORS.gold, shadowColor: '#0F172A', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.07, shadowRadius: 12, elevation: 4 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   cardIconBox: { width: 40, height: 40, borderRadius: 10, backgroundColor: COLORS.navy, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.gold },
   regType: { fontSize: 14, fontWeight: '800', color: COLORS.navy, marginBottom: 2 },

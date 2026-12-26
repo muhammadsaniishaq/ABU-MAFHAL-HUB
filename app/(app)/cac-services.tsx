@@ -1,19 +1,78 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   View, Text, ScrollView, TouchableOpacity, TextInput, 
   ActivityIndicator, Alert, Image, Modal, StyleSheet, 
-  Platform, KeyboardAvoidingView 
+  Platform, KeyboardAvoidingView, Animated, Easing 
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Stack, useRouter, useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { decode } from 'base64-arraybuffer';
 
 import { supabase } from '../../services/supabase';
 import DynamicBanners from '../../components/DynamicBanners';
+import NinFlagshipHeader from '../../components/nin/NinFlagshipHeader';
+import {
+  useNinSpotlightGuide,
+  NinSpotlightGuideOverlay,
+  NinTourStep,
+  cleanNigerianDigits,
+} from '../../components/nin/NinSpotlightGuide';
 import { NIGERIA_STATES, STATE_LIST } from '../../utils/nigeriaStates';
+
+const CAC_TOUR_STEPS: NinTourStep[] = [
+  {
+    key: 'wallet',
+    icon: 'wallet',
+    accent: ['#F5A623', '#D97706'],
+    accentColor: '#F5A623',
+    tag: 'STEP 1 • WALLET & PROGRESS',
+    title: 'Live CAC Balance & Tracker',
+    desc: 'Monitor your live wallet balance, track all 4 filing stages, and jump to your CAC History vault right from the top bar.',
+  },
+  {
+    key: 'hero',
+    icon: 'ribbon',
+    accent: ['#10B981', '#059669'],
+    accentColor: '#10B981',
+    tag: 'STEP 2 • 3D CERTIFICATE PASS',
+    title: 'Interactive 3D CAC Preview',
+    desc: 'Watch your proposed business name appear live on your 3D CAC certificate! Tap Flip to inspect official deliverables and JTB TIN perks.',
+  },
+  {
+    key: 'service',
+    icon: 'briefcase',
+    accent: ['#2563EB', '#1D4ED8'],
+    accentColor: '#2563EB',
+    tag: 'STEP 3 • PACKAGE & TIN',
+    title: 'Select Package & Optional TIN',
+    desc: 'Pick Business Name, LTD Company, NGO, PLC, Upgrade, or Retrieval. You can also bundle an official JTB Tax ID in one tap.',
+  },
+  {
+    key: 'names',
+    icon: 'create',
+    accent: ['#8B5CF6', '#6D28D9'],
+    accentColor: '#8B5CF6',
+    tag: 'STEP 4 • PROPOSED NAMES',
+    title: 'Enter Choices & Continue',
+    desc: 'Provide your preferred business names cleanly. Phone numbers and 11-digit NINs auto-clean +234 and spaces across all steps.',
+  },
+  {
+    key: 'quote',
+    icon: 'receipt',
+    accent: ['#F59E0B', '#B45309'],
+    accentColor: '#D97706',
+    tag: 'STEP 5 • LIVE QUOTE DOCK',
+    title: 'Inspect Live Pricing Anytime',
+    desc: 'Tap the Live Quote dock below anytime to view the full itemized official fee breakdown, then tap Continue to advance.',
+    finishLabel: 'Start CAC Filing',
+  },
+];
 import {
   CacServiceCode,
   CacPricingConfig,
@@ -349,7 +408,42 @@ const CustomDatePicker = ({ label, value, onChange, required = false, style }: a
 
 export default function CACServices() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { editId } = useLocalSearchParams<{ editId: string }>();
+  const guide = useNinSpotlightGuide('@cac_services_spotlight_v1', CAC_TOUR_STEPS);
+
+  // 3D Flippable Certificate Card State & Springs
+  const [isCertFlipped, setIsCertFlipped] = useState(false);
+  const certFlipAnim = useRef(new Animated.Value(0)).current;
+  const certSheen = useRef(new Animated.Value(-160)).current;
+
+  useEffect(() => {
+    const useNative = Platform.OS !== 'web';
+    const t = setTimeout(() => {
+      Animated.timing(certSheen, {
+        toValue: 480,
+        duration: 920,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: useNative,
+      }).start();
+    }, 400);
+    return () => clearTimeout(t);
+  }, [certSheen]);
+
+  const handleFlipCert = () => {
+    try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+    const next = !isCertFlipped;
+    setIsCertFlipped(next);
+    const useNative = Platform.OS !== 'web';
+    certSheen.setValue(-160);
+    Animated.parallel([
+      Animated.spring(certFlipAnim, { toValue: next ? 1 : 0, friction: 7, tension: 65, useNativeDriver: useNative }),
+      Animated.timing(certSheen, { toValue: 480, duration: 760, easing: Easing.out(Easing.cubic), useNativeDriver: useNative }),
+    ]).start();
+  };
+
+  const certTilt = certFlipAnim.interpolate({ inputRange: [0, 0.5, 1], outputRange: ['0deg', '3.5deg', '0deg'] });
+  const certScale = certFlipAnim.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.96, 1] });
 
   // Flow State (Step 1 to 4)
   const [currentStep, setCurrentStep] = useState<number>(1);
@@ -837,19 +931,18 @@ export default function CACServices() {
               placeholder="e.g. 08012345678" 
               placeholderTextColor={PLACEHOLDER_COLOR}
               value={data.phone} 
-              onChangeText={t => updateField('phone', t)} 
+              onChangeText={t => updateField('phone', cleanNigerianDigits(t, 'phone'))} 
             />
           </View>
           <View style={[s.inputContainer, { flex: 1, minWidth: 0 }]}>
-            <Text style={s.inputLabel}>NIN (11 Digits)</Text>
+            <Text style={s.inputLabel}>NIN ({(data.nin || '').length}/11)</Text>
             <TextInput 
               style={s.inputBox} 
               keyboardType="numeric" 
-              maxLength={11} 
               placeholder="11-digit NIN" 
               placeholderTextColor={PLACEHOLDER_COLOR}
               value={data.nin} 
-              onChangeText={t => updateField('nin', t)} 
+              onChangeText={t => updateField('nin', cleanNigerianDigits(t, 'nin'))} 
             />
           </View>
         </View>
@@ -957,65 +1050,171 @@ export default function CACServices() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.container}>
-      {/* Sleek Gradient Header */}
-      <LinearGradient colors={[COLORS.navy, COLORS.navyMid]} style={s.header}>
-        <TouchableOpacity onPress={() => router.back()} style={s.headerIconBtn} activeOpacity={0.7}>
-          <Ionicons name="arrow-back" size={20} color={COLORS.white} />
-        </TouchableOpacity>
-        <View style={s.headerTitleArea}>
-          <Text style={s.headerTitle}>{editId ? 'Edit CAC Application' : 'CAC Registration'}</Text>
-          <Text style={s.headerSubtitle}>Official CAC & Business Registration Hub</Text>
-        </View>
-        <TouchableOpacity style={s.historyBtn} onPress={() => router.push('/cac-history')} activeOpacity={0.7}>
-          <Ionicons name="time-outline" size={15} color={COLORS.gold} />
-          <Text style={s.historyBtnTxt}>History</Text>
-        </TouchableOpacity>
-      </LinearGradient>
+      <Stack.Screen options={{ headerShown: false }} />
+      <StatusBar style="light" />
 
-      {/* Modern 4-Step Stepper Bar */}
-      <View style={s.stepperBar}>
-        {[
-          { num: 1, label: 'Service' },
-          { num: 2, label: 'Business' },
-          { num: 3, label: 'Officers' },
-          { num: 4, label: 'Review' },
-        ].map((st, idx) => {
-          const isActive = currentStep === st.num;
-          const isDone = currentStep > st.num;
-          return (
-            <React.Fragment key={st.num}>
-              <TouchableOpacity 
-                style={s.stepItem} 
-                onPress={() => isDone && setCurrentStep(st.num)} 
-                disabled={!isDone}
-                activeOpacity={0.7}
-              >
-                <View style={[s.stepCircle, isActive && s.stepCircleActive, isDone && s.stepCircleDone]}>
-                  {isDone ? (
-                    <Ionicons name="checkmark" size={13} color={COLORS.white} />
-                  ) : (
-                    <Text style={[s.stepNum, isActive && s.stepNumActive]}>{st.num}</Text>
-                  )}
-                </View>
-                <Text style={[s.stepLabel, isActive && s.stepLabelActive, isDone && s.stepLabelDone]}>
-                  {st.label}
-                </Text>
-              </TouchableOpacity>
-              {idx < 3 && <View style={[s.stepDivider, currentStep > idx + 1 && s.stepDividerDone]} />}
-            </React.Fragment>
-          );
-        })}
-      </View>
+      {/* Flagship 3D Motion Navy & Gold Header */}
+      <NinFlagshipHeader
+        title={editId ? 'Edit CAC Filing' : 'CAC Registration'}
+        badge="CAC LIVE"
+        icon="briefcase"
+        balance={walletBalance}
+        onGuidePress={guide.openGuide}
+        walletRef={guide.registerTarget('wallet')}
+        walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+        onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+        steps={[
+          { n: '1', label: 'Service', done: currentStep > 1, active: currentStep === 1 },
+          { n: '2', label: 'Business', done: currentStep > 2, active: currentStep === 2 },
+          { n: '3', label: 'Officers', done: currentStep > 3, active: currentStep === 3 },
+          { n: '4', label: 'Review', done: false, active: currentStep === 4 },
+        ]}
+        progressRatio={currentStep / 4}
+        progressComplete={currentStep === 4}
+        subBar={
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: '#4ADE80' }} />
+              <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' }}>
+                Corporate Affairs Commission Portal
+              </Text>
+            </View>
+            <TouchableOpacity style={s.historyBtn} onPress={() => router.push('/(app)/cac-history' as any)} activeOpacity={0.8}>
+              <Ionicons name="time-outline" size={13} color="#FDE68A" />
+              <Text style={s.historyBtnTxt}>My Filings</Text>
+            </TouchableOpacity>
+          </View>
+        }
+      />
 
-      <ScrollView style={s.content} contentContainerStyle={{ padding: 16, paddingBottom: 110 }} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        ref={guide.scrollViewRef}
+        onScroll={guide.handleScroll}
+        scrollEventThrottle={16}
+        style={s.content}
+        contentContainerStyle={{ padding: 14, paddingBottom: 26 }}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Dynamic Promotional Banner */}
         <DynamicBanners placement="cac" />
 
         {/* ======================================================== */}
-        {/* STEP 1: SERVICE & PROPOSED NAME */}
+        {/* STEP 1: 3D CERTIFICATE PREVIEW + SERVICE & PROPOSED NAME */}
         {/* ======================================================== */}
         {currentStep === 1 && (
           <View style={s.stepContent}>
+
+            {/* 🌟 3D FLIPPABLE DIGITAL CAC CERTIFICATE CARD 🌟 */}
+            <Animated.View
+              ref={guide.registerTarget('hero')}
+              onLayout={guide.registerLayoutY('hero')}
+              collapsable={false}
+              style={[{ marginBottom: 14 }, guide.getSpotlightAnimStyle('hero')]}
+            >
+              <Animated.View style={{ transform: [{ scale: certScale }, { rotate: certTilt }] }}>
+                <LinearGradient
+                  colors={
+                    isCertFlipped
+                      ? ['#0B2920', '#0F3D2E', '#062019']
+                      : ['#050C24', '#0D1F4D', '#183B8C']
+                  }
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={s.certCard3D}
+                >
+                  <View pointerEvents="none" style={s.certOrbGold} />
+                  <View pointerEvents="none" style={s.certTopGlint} />
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[s.certSheenBeam, { transform: [{ translateX: certSheen }, { rotate: '22deg' }] }]}
+                  />
+
+                  {!isCertFlipped ? (
+                    <>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1 }}>
+                          <LinearGradient colors={['#FDE68A', '#F5A623', '#B45309']} style={s.certGoldSeal}>
+                            <Ionicons name="ribbon" size={18} color="#060D21" />
+                          </LinearGradient>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ color: '#FDE68A', fontSize: 8.5, fontWeight: '900', letterSpacing: 1 }}>
+                              FEDERAL REPUBLIC OF NIGERIA • CAC
+                            </Text>
+                            <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900', marginTop: 1 }} numberOfLines={1}>
+                              {currentConfig.service_name}
+                            </Text>
+                          </View>
+                        </View>
+                        <TouchableOpacity onPress={handleFlipCert} activeOpacity={0.82} style={s.certFlipBtn}>
+                          <Ionicons name="sync" size={11.5} color="#FDE68A" />
+                          <Text style={s.certFlipBtnTxt}>Flip</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      <View style={s.certNamePlate}>
+                        <Text style={{ color: '#94A3B8', fontSize: 8.5, fontWeight: '800', letterSpacing: 0.8 }}>
+                          LIVE CERTIFICATE PREVIEW
+                        </Text>
+                        <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '900', marginTop: 2, letterSpacing: 0.4 }} numberOfLines={1}>
+                          {(proposedName1.trim() || 'YOUR BUSINESS NAME').toUpperCase()}
+                        </Text>
+                      </View>
+
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.12)' }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                          <Ionicons name="time" size={12} color="#4ADE80" />
+                          <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' }}>
+                            Est. {currentConfig.processing_time || '24-48h'}
+                          </Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          {includeTin && (
+                            <View style={{ backgroundColor: 'rgba(16, 185, 129, 0.22)', borderWidth: 1, borderColor: 'rgba(74, 222, 128, 0.45)', paddingHorizontal: 7, paddingVertical: 2.5, borderRadius: 7 }}>
+                              <Text style={{ color: '#4ADE80', fontSize: 9, fontWeight: '900' }}>+ JTB TIN</Text>
+                            </View>
+                          )}
+                          <View style={{ backgroundColor: 'rgba(245, 166, 35, 0.22)', borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.5)', paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 7 }}>
+                            <Text style={{ color: '#FDE68A', fontSize: 10.5, fontWeight: '900' }}>
+                              ₦{totalCost.toLocaleString()}
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                          <Ionicons name="shield-checkmark" size={16} color="#4ADE80" />
+                          <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' }}>Official CAC Deliverables</Text>
+                        </View>
+                        <TouchableOpacity onPress={handleFlipCert} activeOpacity={0.82} style={s.certFlipBtn}>
+                          <Ionicons name="return-up-back" size={11.5} color="#FDE68A" />
+                          <Text style={s.certFlipBtnTxt}>Front</Text>
+                        </TouchableOpacity>
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <View style={s.certBackBox}>
+                          <Ionicons name="document-text" size={15} color="#FDE047" />
+                          <Text style={s.certBackTitle}>Certificate</Text>
+                          <Text style={s.certBackSub}>Digital RC / BN PDF</Text>
+                        </View>
+                        <View style={s.certBackBox}>
+                          <Ionicons name="stats-chart" size={15} color="#4ADE80" />
+                          <Text style={s.certBackTitle}>Status Report</Text>
+                          <Text style={s.certBackSub}>Certified CAC Form</Text>
+                        </View>
+                        <View style={s.certBackBox}>
+                          <Ionicons name="lock-closed" size={15} color="#60A5FA" />
+                          <Text style={s.certBackTitle}>Price Lock</Text>
+                          <Text style={s.certBackSub}>24h Guaranteed</Text>
+                        </View>
+                      </View>
+                    </>
+                  )}
+                </LinearGradient>
+              </Animated.View>
+            </Animated.View>
             
             <View style={s.sectionTitleRow}>
               <View style={s.sectionNumberBadge}>
@@ -1028,6 +1227,12 @@ export default function CACServices() {
             </View>
 
             {/* Choose Service Dropdown & Mobile Pills */}
+            <Animated.View
+              ref={guide.registerTarget('service')}
+              onLayout={guide.registerLayoutY('service')}
+              collapsable={false}
+              style={guide.getSpotlightAnimStyle('service')}
+            >
             {loading ? (
               <View style={{ padding: 30, alignItems: 'center' }}>
                 <ActivityIndicator size="small" color={COLORS.navy} />
@@ -1256,9 +1461,15 @@ export default function CACServices() {
                 <Text style={s.tinSub}>Process official JTB Tax Identification Number alongside your registration.</Text>
               </View>
             </TouchableOpacity>
+            </Animated.View>
 
             {/* Names Input Section */}
-            <View style={s.cleanCard}>
+            <Animated.View
+              ref={guide.registerTarget('names')}
+              onLayout={guide.registerLayoutY('names')}
+              collapsable={false}
+              style={[s.cleanCard, guide.getSpotlightAnimStyle('names')]}
+            >
               <Text style={s.cardSectionTitle}>
                 {isRetrieval ? 'REGISTERED BUSINESS INFO' : 'PROPOSED BUSINESS NAMES'}
               </Text>
@@ -1340,7 +1551,7 @@ export default function CACServices() {
                   )}
                 </>
               )}
-            </View>
+            </Animated.View>
 
           </View>
         )}
@@ -1373,7 +1584,7 @@ export default function CACServices() {
                     placeholder="e.g. 08012345678" 
                     placeholderTextColor={PLACEHOLDER_COLOR}
                     value={phone} 
-                    onChangeText={setPhone} 
+                    onChangeText={(t) => setPhone(cleanNigerianDigits(t, 'phone'))} 
                   />
                 </View>
                 <View style={[s.inputContainer, { flex: 1, minWidth: 0 }]}>
@@ -1873,8 +2084,18 @@ export default function CACServices() {
 
       </ScrollView>
 
-      {/* Modern In-Flow Docked Navigation & Live Quote Bar */}
-      <View style={s.dockedFooterBar}>
+      {/* Modern 3D Floating Quote & Navigation Dock (Elevated Cleanly Above Bottom Bar) */}
+      <Animated.View
+        ref={guide.registerTarget('quote')}
+        collapsable={false}
+        style={[
+          s.dockedFooterBar,
+          {
+            marginBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 12) + 82 : Math.max(insets.bottom, 12),
+          },
+          guide.getSpotlightAnimStyle('quote'),
+        ]}
+      >
         {currentStep > 1 && (
           <TouchableOpacity 
             style={s.dockedBackBtn} 
@@ -1903,19 +2124,19 @@ export default function CACServices() {
           {currentStep === 1 && (
             <TouchableOpacity style={s.dockedNextBtn} onPress={handleNextFromStep1} activeOpacity={0.85}>
               <Text style={s.dockedNextBtnTxt}>Continue</Text>
-              <Ionicons name="arrow-forward" size={14} color={COLORS.white} />
+              <Ionicons name="arrow-forward" size={14} color="#060D21" />
             </TouchableOpacity>
           )}
           {currentStep === 2 && (
             <TouchableOpacity style={s.dockedNextBtn} onPress={handleNextFromStep2} activeOpacity={0.85}>
               <Text style={s.dockedNextBtnTxt}>Continue</Text>
-              <Ionicons name="arrow-forward" size={14} color={COLORS.white} />
+              <Ionicons name="arrow-forward" size={14} color="#060D21" />
             </TouchableOpacity>
           )}
           {currentStep === 3 && (
             <TouchableOpacity style={s.dockedNextBtn} onPress={handleNextFromStep3} activeOpacity={0.85}>
               <Text style={s.dockedNextBtnTxt}>Review</Text>
-              <Ionicons name="arrow-forward" size={14} color={COLORS.white} />
+              <Ionicons name="arrow-forward" size={14} color="#060D21" />
             </TouchableOpacity>
           )}
           {currentStep === 4 && (
@@ -1933,13 +2154,15 @@ export default function CACServices() {
               ) : (
                 <>
                   <Ionicons name="checkmark-done" size={16} color={COLORS.white} />
-                  <Text style={s.dockedNextBtnTxt}>{editId ? 'Update' : 'Pay & Submit'}</Text>
+                  <Text style={[s.dockedNextBtnTxt, { color: COLORS.white }]}>{editId ? 'Update' : 'Pay & Submit'}</Text>
                 </>
               )}
             </TouchableOpacity>
           )}
         </View>
-      </View>
+      </Animated.View>
+
+      <NinSpotlightGuideOverlay {...guide.overlayProps} />
 
       {/* Live Quotation Breakdown Bottom Sheet Modal */}
       <Modal visible={showBreakdownModal} transparent animationType="slide" onRequestClose={() => setShowBreakdownModal(false)}>
@@ -2206,11 +2429,108 @@ const s = StyleSheet.create({
   tinPrice: { fontSize: 12, fontWeight: '800', color: COLORS.goldDk },
   tinSub: { fontSize: 10.5, color: COLORS.textSub, marginTop: 2 },
 
-  // Clean White Card
+  // 3D Flippable CAC Certificate Card Styles
+  certCard3D: {
+    borderRadius: 24,
+    padding: 17,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: 'rgba(245, 166, 35, 0.45)',
+    borderBottomWidth: 5,
+    borderBottomColor: '#D97706',
+    shadowColor: '#040A1C',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  certOrbGold: {
+    position: 'absolute',
+    right: -28,
+    top: -28,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    borderWidth: 14,
+    borderColor: 'rgba(245, 166, 35, 0.12)',
+  },
+  certTopGlint: {
+    position: 'absolute',
+    top: 0,
+    left: 24,
+    right: 24,
+    height: 1.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+  },
+  certSheenBeam: {
+    position: 'absolute',
+    top: -45,
+    bottom: -45,
+    width: 68,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  certGoldSeal: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.6)',
+  },
+  certFlipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 166, 35, 0.45)',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  certFlipBtnTxt: {
+    color: '#FDE68A',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  certNamePlate: {
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 13,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+  },
+  certBackBox: {
+    flex: 1,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    borderRadius: 13,
+    padding: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+  },
+  certBackTitle: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '900',
+    marginTop: 4,
+  },
+  certBackSub: {
+    color: '#A7F3D0',
+    fontSize: 9,
+    textAlign: 'center',
+    marginTop: 1,
+    fontWeight: '600',
+  },
+
+  // Clean White 3D Beveled Card
   cleanCard: {
-    backgroundColor: COLORS.white, borderRadius: 14, padding: 14,
-    borderWidth: 1, borderColor: COLORS.border, marginBottom: 14,
+    backgroundColor: COLORS.white, borderRadius: 20, padding: 15,
+    borderWidth: 1, borderBottomWidth: 4, borderColor: '#CBD5E1', marginBottom: 14,
     width: '100%', maxWidth: '100%', overflow: 'hidden',
+    shadowColor: '#0F172A', shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.06, shadowRadius: 10, elevation: 3,
   },
   cardSectionTitle: { fontSize: 11, fontWeight: '800', color: COLORS.navy, letterSpacing: 0.5, marginBottom: 12 },
 
@@ -2715,34 +3035,43 @@ const s = StyleSheet.create({
   },
   btnSecondaryTxt: { color: COLORS.navy, fontSize: 13, fontWeight: '700' },
 
-  // Modern In-Flow Docked Bottom Bar (Zero Overlap)
+  // Modern 3D Floating Quote & Navigation Dock (Zero Overlap with Bottom Bar)
   dockedFooterBar: {
-    backgroundColor: '#0a142f',
-    borderTopWidth: 1.5,
-    borderTopColor: '#1e293b',
+    backgroundColor: '#060F29',
+    marginHorizontal: 12,
+    marginTop: 4,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderBottomWidth: 4,
+    borderColor: 'rgba(245, 166, 35, 0.55)',
     paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 24 : 10,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+    shadowColor: '#040A1C',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.28,
+    shadowRadius: 14,
+    elevation: 10,
   },
   dockedBackBtn: {
     backgroundColor: '#ffffff',
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     paddingVertical: 9,
-    borderRadius: 9,
+    borderRadius: 11,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     borderWidth: 1,
+    borderBottomWidth: 2,
     borderColor: '#cbd5e1',
   },
   dockedBackBtnTxt: {
     color: COLORS.navy,
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   dockedQuoteInfo: {
     flex: 1,
@@ -2750,40 +3079,42 @@ const s = StyleSheet.create({
   },
   dockedQuoteLabel: {
     fontSize: 9.5,
-    fontWeight: '700',
-    color: 'rgba(255,255,255,0.7)',
+    fontWeight: '800',
+    color: 'rgba(255,255,255,0.72)',
     textTransform: 'uppercase',
-    letterSpacing: 0.3,
+    letterSpacing: 0.4,
   },
   dockedQuoteAmount: {
-    fontSize: 15,
+    fontSize: 15.5,
     fontWeight: '900',
     color: COLORS.white,
     marginTop: 1,
   },
   dockedQuoteTime: {
-    fontSize: 9,
+    fontSize: 9.5,
     color: COLORS.gold,
     marginTop: 1,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   dockedActionRight: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   dockedNextBtn: {
-    backgroundColor: COLORS.goldDk,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 9,
+    backgroundColor: '#F5A623',
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderBottomWidth: 3,
+    borderBottomColor: '#B45309',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
   },
   dockedNextBtnTxt: {
-    color: COLORS.white,
+    color: '#060D21',
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   dockedSubmitBtn: {
     backgroundColor: COLORS.success,

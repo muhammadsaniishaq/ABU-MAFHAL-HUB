@@ -35,7 +35,7 @@ export default function AppLayout() {
     const fabBottom = tabBarBottom + 60 + 12;
 
     const isDesktopWeb = Platform.OS === 'web' && width >= 768;
-    const hideFab = isDesktopWeb || pathname?.includes('data') || pathname?.includes('airtime') || pathname?.includes('/sim') || pathname?.includes('bills') || pathname?.includes('nin-services') || pathname?.includes('bvn-services') || pathname?.includes('recharge-pin') || pathname?.includes('transfer') || pathname?.includes('crypto') || pathname?.includes('tickets/') || pathname?.includes('esim') || pathname?.includes('tin-services') || pathname?.includes('voice-call');
+    const hideFab = isDesktopWeb || pathname?.includes('data') || pathname?.includes('airtime') || pathname?.includes('/sim') || pathname?.includes('bills') || pathname?.includes('nin-services') || pathname?.includes('bvn-services') || pathname?.includes('cac-services') || pathname?.includes('cac-history') || pathname?.includes('recharge-pin') || pathname?.includes('transfer') || pathname?.includes('crypto') || pathname?.includes('tickets/') || pathname?.includes('esim') || pathname?.includes('tin-services') || pathname?.includes('voice-call');
 
     useEffect(() => {
         // AI Button Pulse Animation (native GPU only — keep web silky fast with zero 60fps JS ticks)
@@ -189,9 +189,9 @@ export default function AppLayout() {
             <Tabs.Screen name="beneficiaries" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="support" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="voice-call" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-            <Tabs.Screen name="cac-services" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+            <Tabs.Screen name="cac-services" options={{ href: null }} />
             <Tabs.Screen name="tin-services" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-            <Tabs.Screen name="cac-history" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+            <Tabs.Screen name="cac-history" options={{ href: null }} />
             <Tabs.Screen name="bulk-sms" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="recharge-pin" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="smile" options={{ href: null, tabBarStyle: { display: 'none' } }} />
