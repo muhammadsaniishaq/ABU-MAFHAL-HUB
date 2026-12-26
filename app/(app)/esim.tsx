@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -17,8 +17,10 @@ import {
   RefreshControl,
   KeyboardAvoidingView,
   Share,
+  Animated,
+  Easing,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,6 +34,52 @@ import {
   UserEsim,
 } from '../../services/payvesselEsim';
 import BrandAlertModal, { BrandAlertState } from '../../components/BrandAlertModal';
+import NinFlagshipHeader from '../../components/nin/NinFlagshipHeader';
+import {
+  useNinSpotlightGuide,
+  NinSpotlightGuideOverlay,
+  NinTourStep,
+} from '../../components/nin/NinSpotlightGuide';
+
+const ESIM_TOUR_STEPS: NinTourStep[] = [
+  {
+    key: 'wallet',
+    icon: 'wallet',
+    accent: ['#F5A623', '#D97706'],
+    accentColor: '#F5A623',
+    tag: 'STEP 1 • WALLET & MY ESIMS',
+    title: 'Live Balance & eSIM Vault',
+    desc: 'Check your wallet balance right at the top and switch effortlessly between buying new eSIM data and managing your active eSIMs.',
+  },
+  {
+    key: 'hero',
+    icon: 'globe',
+    accent: ['#06B6D4', '#0284C7'],
+    accentColor: '#0284C7',
+    tag: 'STEP 2 • 3D DIGITAL ESIM PASS',
+    title: 'Interactive 3D Global 5G Pass',
+    desc: 'Preview your selected country, data bundle, and validity live in 3D! Tap Flip anytime to inspect the 60-second QR setup steps.',
+  },
+  {
+    key: 'country',
+    icon: 'airplane',
+    accent: ['#2563EB', '#1D4ED8'],
+    accentColor: '#2563EB',
+    tag: 'STEP 3 • 240+ DESTINATIONS',
+    title: 'Pick Destination Country',
+    desc: 'Search Saudi Arabia (Hajj/Umrah), Dubai, UK, USA, Turkey, Europe, and 240+ destinations with smart city aliases.',
+  },
+  {
+    key: 'plans',
+    icon: 'wifi',
+    accent: ['#10B981', '#059669'],
+    accentColor: '#10B981',
+    tag: 'STEP 4 • INSTANT QR ACTIVATION',
+    title: 'Choose Plan & Activate',
+    desc: 'Select your preferred data volume, then tap Activate Now in the floating checkout dock to get your QR code & SM-DP+ codes immediately.',
+    finishLabel: 'Explore eSIMs',
+  },
+];
 
 // Brand Design Tokens
 const BRAND = {
@@ -91,6 +139,40 @@ const REGION_CATEGORIES: Record<string, string[]> = {
 export default function EsimScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const guide = useNinSpotlightGuide('@esim_spotlight_v1', ESIM_TOUR_STEPS);
+
+  // 3D Flippable Digital eSIM Pass Springs
+  const [isPassFlipped, setIsPassFlipped] = useState(false);
+  const passFlipAnim = useRef(new Animated.Value(0)).current;
+  const passSheen = useRef(new Animated.Value(-160)).current;
+
+  useEffect(() => {
+    const useNative = Platform.OS !== 'web';
+    const t = setTimeout(() => {
+      Animated.timing(passSheen, {
+        toValue: 480,
+        duration: 920,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: useNative,
+      }).start();
+    }, 400);
+    return () => clearTimeout(t);
+  }, [passSheen]);
+
+  const handleFlipPass = () => {
+    try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+    const next = !isPassFlipped;
+    setIsPassFlipped(next);
+    const useNative = Platform.OS !== 'web';
+    passSheen.setValue(-160);
+    Animated.parallel([
+      Animated.spring(passFlipAnim, { toValue: next ? 1 : 0, friction: 7, tension: 65, useNativeDriver: useNative }),
+      Animated.timing(passSheen, { toValue: 480, duration: 760, easing: Easing.out(Easing.cubic), useNativeDriver: useNative }),
+    ]).start();
+  };
+
+  const passTilt = passFlipAnim.interpolate({ inputRange: [0, 0.5, 1], outputRange: ['0deg', '3.5deg', '0deg'] });
+  const passScale = passFlipAnim.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.96, 1] });
 
   // Navigation / Tabs
   const [activeTab, setActiveTab] = useState<'buy' | 'my_esims'>('buy');
@@ -473,80 +555,56 @@ export default function EsimScreen() {
 
   return (
     <View style={styles.container}>
+      <Stack.Screen options={{ headerShown: false }} />
       <StatusBar barStyle="light-content" backgroundColor={BRAND.navyDark} />
 
-      {/* Modern Brand Navy Header */}
-      <LinearGradient
-        colors={[BRAND.navyDark, BRAND.navy, BRAND.navyLight]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={[styles.headerContainer, { paddingTop: headerTopPadding }]}
-      >
-        <View style={styles.headerRow}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton} activeOpacity={0.7}>
-            <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
-          </TouchableOpacity>
-          <View style={{ flex: 1, marginLeft: 14 }}>
-            <Text style={styles.headerTitle}>Global eSIM Roaming</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 }}>
-              <Ionicons name="flash" size={11} color={BRAND.gold} />
-              <Text style={styles.headerSubtitle}>PayVessel High-Speed Data 🌐</Text>
-            </View>
+      {/* Flagship 3D Motion Navy & Gold Header */}
+      <NinFlagshipHeader
+        title="Global eSIM 5G"
+        badge="240+ COUNTRIES"
+        icon="globe"
+        balance={walletBalance}
+        onGuidePress={guide.openGuide}
+        walletRef={guide.registerTarget('wallet')}
+        walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+        onHeaderLayout={(y) => { guide.headerBottomRef.current = y; }}
+        subBar={
+          <View style={styles.tabContainer}>
+            <TouchableOpacity
+              onPress={() => setActiveTab('buy')}
+              style={[styles.tabButton, activeTab === 'buy' && styles.activeTabButton]}
+              activeOpacity={0.8}
+            >
+              <Ionicons
+                name="globe-outline"
+                size={15}
+                color={activeTab === 'buy' ? '#060D21' : '#FFFFFF'}
+              />
+              <Text style={[styles.tabText, activeTab === 'buy' && styles.activeTabText]}>
+                Buy eSIM Data
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => {
+                setActiveTab('my_esims');
+                payvesselEsimService.getMyEsims().then(setMyEsims);
+              }}
+              style={[styles.tabButton, activeTab === 'my_esims' && styles.activeTabButton]}
+              activeOpacity={0.8}
+            >
+              <Ionicons
+                name="cellular-outline"
+                size={15}
+                color={activeTab === 'my_esims' ? '#060D21' : '#FFFFFF'}
+              />
+              <Text style={[styles.tabText, activeTab === 'my_esims' && styles.activeTabText]}>
+                My eSIMs ({myEsims.length})
+              </Text>
+            </TouchableOpacity>
           </View>
-          <TouchableOpacity
-            onPress={() => router.push('/wallet')}
-            style={styles.balancePill}
-            activeOpacity={0.8}
-          >
-            <View style={styles.balanceIconWrap}>
-              <Ionicons name="wallet-outline" size={13} color={BRAND.gold} />
-            </View>
-            <View>
-              <Text style={styles.balancePillLabel}>Balance</Text>
-              <Text style={styles.balancePillText}>₦{walletBalance.toLocaleString()}</Text>
-            </View>
-            <View style={styles.balancePlusWrap}>
-              <Ionicons name="add" size={12} color={BRAND.navy} />
-            </View>
-          </TouchableOpacity>
-        </View>
-
-        {/* Tabs Bar in Header */}
-        <View style={styles.tabContainer}>
-          <TouchableOpacity
-            onPress={() => setActiveTab('buy')}
-            style={[styles.tabButton, activeTab === 'buy' && styles.activeTabButton]}
-            activeOpacity={0.8}
-          >
-            <Ionicons
-              name="globe-outline"
-              size={15}
-              color={activeTab === 'buy' ? '#FFFFFF' : 'rgba(255,255,255,0.65)'}
-            />
-            <Text style={[styles.tabText, activeTab === 'buy' && styles.activeTabText]}>
-              Buy eSIM Data
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => {
-              setActiveTab('my_esims');
-              payvesselEsimService.getMyEsims().then(setMyEsims);
-            }}
-            style={[styles.tabButton, activeTab === 'my_esims' && styles.activeTabButton]}
-            activeOpacity={0.8}
-          >
-            <Ionicons
-              name="cellular-outline"
-              size={15}
-              color={activeTab === 'my_esims' ? '#FFFFFF' : 'rgba(255,255,255,0.65)'}
-            />
-            <Text style={[styles.tabText, activeTab === 'my_esims' && styles.activeTabText]}>
-              My eSIMs ({myEsims.length})
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </LinearGradient>
+        }
+      />
 
       {loading ? (
         <View style={styles.loaderCenter}>
@@ -556,38 +614,149 @@ export default function EsimScreen() {
       ) : activeTab === 'buy' ? (
         <View style={{ flex: 1, position: 'relative' }}>
           <ScrollView
+            ref={guide.scrollViewRef}
+            onScroll={guide.handleScroll}
+            scrollEventThrottle={16}
             contentContainerStyle={[
               styles.scrollContent,
-              { paddingBottom: selectedPackage ? 140 : 60 }
+              {
+                paddingBottom: selectedPackage
+                  ? (guide.hasBottomTabBar ? Math.max(insets.bottom, 20) + 210 : 140)
+                  : (guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 60),
+              },
             ]}
             showsVerticalScrollIndicator={false}
             refreshControl={
               <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[BRAND.navy, BRAND.gold]} />
             }
           >
-            {/* Zero Roaming Charge Guarantee Banner */}
-            <LinearGradient
-              colors={['#ECFDF5', '#F0FDF4']}
-              style={styles.guaranteeCard}
+            {/* 🌟 3D FLIPPABLE GLOBAL 5G DIGITAL ESIM PASS 🌟 */}
+            <Animated.View
+              ref={guide.registerTarget('hero')}
+              onLayout={guide.registerLayoutY('hero')}
+              collapsable={false}
+              style={[{ marginBottom: 14 }, guide.getSpotlightAnimStyle('hero')]}
             >
-              <View style={styles.guaranteeIconWrap}>
-                <Ionicons name="shield-checkmark" size={17} color="#059669" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={styles.guaranteeTitle}>Instant Global eSIM Roaming</Text>
-                  <View style={styles.guaranteePill}>
-                    <Text style={styles.guaranteePillText}>ZERO SURCHARGE</Text>
-                  </View>
-                </View>
-                <Text style={styles.guaranteeSubtitle}>
-                  Instant QR code & activation credentials generated straight from PayVessel roaming server.
-                </Text>
-              </View>
-            </LinearGradient>
+              <Animated.View style={{ transform: [{ scale: passScale }, { rotate: passTilt }] }}>
+                <LinearGradient
+                  colors={
+                    isPassFlipped
+                      ? ['#0B2920', '#0F3D2E', '#062019']
+                      : ['#040A1C', '#0C2454', '#0369A1']
+                  }
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.esimCard3D}
+                >
+                  <View pointerEvents="none" style={styles.esimOrbGold} />
+                  <View pointerEvents="none" style={styles.esimOrbCyan} />
+                  <View pointerEvents="none" style={styles.esimTopGlint} />
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[styles.esimSheenBeam, { transform: [{ translateX: passSheen }, { rotate: '22deg' }] }]}
+                  />
+
+                  {!isPassFlipped ? (
+                    <>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                          <LinearGradient colors={['#FDE68A', '#F5A623', '#B45309']} style={styles.esimMicroChip}>
+                            <View style={styles.chipLineH} />
+                            <View style={styles.chipLineV} />
+                          </LinearGradient>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ color: '#7DD3FC', fontSize: 8.5, fontWeight: '900', letterSpacing: 1 }}>
+                              EMBEDDED 5G ROAMING • PAYVESSEL
+                            </Text>
+                            <Text style={{ color: '#FFFFFF', fontSize: 14.5, fontWeight: '900', marginTop: 1 }} numberOfLines={1}>
+                              {selectedRegion ? `${selectedRegion.flag} ${selectedRegion.name}` : 'Global Travel eSIM'}
+                            </Text>
+                          </View>
+                        </View>
+                        <TouchableOpacity onPress={handleFlipPass} activeOpacity={0.82} style={styles.esimFlipBtn}>
+                          <Ionicons name="sync" size={11.5} color="#FDE68A" />
+                          <Text style={styles.esimFlipBtnTxt}>Flip</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      <View style={styles.esimPreviewPlate}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: '#BAE6FD', fontSize: 8.5, fontWeight: '800', letterSpacing: 0.7 }}>
+                            ACTIVE BUNDLE PREVIEW
+                          </Text>
+                          <Text style={{ color: '#FFFFFF', fontSize: 15.5, fontWeight: '900', marginTop: 2 }}>
+                            {selectedPackage
+                              ? `${selectedPackage.data_amount} • ${selectedPackage.validity_days} Days`
+                              : 'Select a Data Plan Below'}
+                          </Text>
+                        </View>
+                        {selectedPackage && (
+                          <View style={{ alignItems: 'flex-end' }}>
+                            <Text style={{ color: '#FDE68A', fontSize: 15, fontWeight: '900' }}>
+                              ₦{selectedPackage.price_ngn.toLocaleString()}
+                            </Text>
+                            <Text style={{ color: '#CBD5E1', fontSize: 9.5, fontWeight: '700' }}>
+                              ${selectedPackage.price_usd.toFixed(2)} USD
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 11 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                          <Ionicons name="qr-code" size={12.5} color="#4ADE80" />
+                          <Text style={{ color: '#E0F2FE', fontSize: 10.5, fontWeight: '700' }}>
+                            Instant QR & Zero Roaming Surcharge
+                          </Text>
+                        </View>
+                        <View style={{ backgroundColor: 'rgba(16, 185, 129, 0.25)', borderWidth: 1, borderColor: 'rgba(74, 222, 128, 0.45)', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 7 }}>
+                          <Text style={{ color: '#4ADE80', fontSize: 9, fontWeight: '900' }}>5G / LTE</Text>
+                        </View>
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                          <Ionicons name="flash" size={16} color="#4ADE80" />
+                          <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' }}>Activate in 60 Seconds</Text>
+                        </View>
+                        <TouchableOpacity onPress={handleFlipPass} activeOpacity={0.82} style={styles.esimFlipBtn}>
+                          <Ionicons name="return-up-back" size={11.5} color="#FDE68A" />
+                          <Text style={styles.esimFlipBtnTxt}>Front</Text>
+                        </TouchableOpacity>
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <View style={styles.esimBackBox}>
+                          <Ionicons name="qr-code" size={15} color="#FDE047" />
+                          <Text style={styles.esimBackTitle}>1. Get QR</Text>
+                          <Text style={styles.esimBackSub}>Instant delivery</Text>
+                        </View>
+                        <View style={styles.esimBackBox}>
+                          <Ionicons name="phone-portrait" size={15} color="#4ADE80" />
+                          <Text style={styles.esimBackTitle}>2. Scan</Text>
+                          <Text style={styles.esimBackSub}>iOS & Android</Text>
+                        </View>
+                        <View style={styles.esimBackBox}>
+                          <Ionicons name="globe" size={15} color="#60A5FA" />
+                          <Text style={styles.esimBackTitle}>3. Roam</Text>
+                          <Text style={styles.esimBackSub}>Turn on 5G data</Text>
+                        </View>
+                      </View>
+                    </>
+                  )}
+                </LinearGradient>
+              </Animated.View>
+            </Animated.View>
 
             {/* DESTINATION DROPDOWN SELECTOR */}
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, marginTop: 8 }}>
+            <Animated.View
+              ref={guide.registerTarget('country')}
+              onLayout={guide.registerLayoutY('country')}
+              collapsable={false}
+              style={guide.getSpotlightAnimStyle('country')}
+            >
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, marginTop: 4 }}>
               <Text style={styles.sectionLabel}>SELECT DESTINATION COUNTRY</Text>
               <Text style={{ fontSize: 11, color: BRAND.textSub, fontWeight: '700' }}>
                 {regions.length}+ countries
@@ -618,9 +787,16 @@ export default function EsimScreen() {
                 <Ionicons name="chevron-down" size={18} color={BRAND.navy} />
               </View>
             </TouchableOpacity>
+            </Animated.View>
 
-            {/* Section Header */}
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, marginBottom: 8 }}>
+            {/* Section Header & Plans */}
+            <Animated.View
+              ref={guide.registerTarget('plans')}
+              onLayout={guide.registerLayoutY('plans')}
+              collapsable={false}
+              style={guide.getSpotlightAnimStyle('plans')}
+            >
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, marginBottom: 8 }}>
               <Text style={styles.sectionLabel}>AVAILABLE DATA PLANS</Text>
               {packages.length > 0 && (
                 <View style={styles.countBadge}>
@@ -710,6 +886,7 @@ export default function EsimScreen() {
                 })}
               </View>
             )}
+            </Animated.View>
 
             {/* Info Notice */}
             <View style={styles.infoBanner}>
@@ -723,7 +900,10 @@ export default function EsimScreen() {
       ) : (
         /* MY ESIMS TAB */
         <ScrollView
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: 60 }]}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 24) + 120 : 60 },
+          ]}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[BRAND.navy, BRAND.gold]} />
@@ -1261,12 +1441,19 @@ export default function EsimScreen() {
         }}
       />
 
-      {/* STICKY BOTTOM CHECKOUT ACTION BAR */}
+      {/* 3D FLOATING ACTIVATION DOCK (ELEVATED CLEANLY ABOVE BOTTOM BAR) */}
       {activeTab === 'buy' && selectedPackage && (
-        <View style={[styles.stickyBottomBar, { paddingBottom: bottomBarPadding }]}>
+        <View
+          style={[
+            styles.stickyBottomBar,
+            {
+              bottom: guide.hasBottomTabBar ? Math.max(insets.bottom, 12) + 84 : Math.max(insets.bottom, 12),
+            },
+          ]}
+        >
           <View style={styles.stickyBottomInner}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.stickySelectedLabel}>Selected Plan:</Text>
+              <Text style={styles.stickySelectedLabel}>Selected Plan</Text>
               <Text style={styles.stickySelectedVal} numberOfLines={1}>
                 {selectedPackage.data_amount} • {selectedPackage.validity_days} Days
               </Text>
@@ -1278,21 +1465,21 @@ export default function EsimScreen() {
             <TouchableOpacity
               onPress={handlePurchasePress}
               disabled={actionLoading}
-              activeOpacity={0.8}
+              activeOpacity={0.85}
               style={styles.activateCtaButton}
             >
               <LinearGradient
-                colors={[BRAND.navyDark, BRAND.navy, BRAND.goldDark]}
+                colors={['#FDE047', '#F5A623', '#D97706']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={styles.activateCtaGradient}
               >
                 {actionLoading ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
+                  <ActivityIndicator color="#060D21" size="small" />
                 ) : (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Ionicons name="flash" size={17} color={BRAND.gold} />
-                    <Text style={styles.activateCtaText}>Activate Now</Text>
+                    <Ionicons name="flash" size={16} color="#060D21" />
+                    <Text style={[styles.activateCtaText, { color: '#060D21' }]}>Activate Now</Text>
                   </View>
                 )}
               </LinearGradient>
@@ -1300,6 +1487,8 @@ export default function EsimScreen() {
           </View>
         </View>
       )}
+
+      <NinSpotlightGuideOverlay {...guide.overlayProps} />
     </View>
   );
 }
@@ -1307,7 +1496,128 @@ export default function EsimScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F1F5F9',
+  },
+  esimCard3D: {
+    borderRadius: 24,
+    padding: 18,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: 'rgba(245, 166, 35, 0.45)',
+    borderBottomWidth: 5,
+    borderBottomColor: '#D97706',
+    shadowColor: '#040A1C',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  esimOrbGold: {
+    position: 'absolute',
+    right: -28,
+    top: -28,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    borderWidth: 14,
+    borderColor: 'rgba(245, 166, 35, 0.14)',
+  },
+  esimOrbCyan: {
+    position: 'absolute',
+    left: -34,
+    bottom: -36,
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+  },
+  esimTopGlint: {
+    position: 'absolute',
+    top: 0,
+    left: 24,
+    right: 24,
+    height: 1.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+  },
+  esimSheenBeam: {
+    position: 'absolute',
+    top: -45,
+    bottom: -45,
+    width: 68,
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+  },
+  esimMicroChip: {
+    width: 34,
+    height: 25,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  chipLineH: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: 'rgba(120, 53, 15, 0.45)',
+  },
+  chipLineV: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 1,
+    backgroundColor: 'rgba(120, 53, 15, 0.45)',
+  },
+  esimFlipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 166, 35, 0.45)',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  esimFlipBtnTxt: {
+    color: '#FDE68A',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  esimPreviewPlate: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    borderRadius: 14,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  esimBackBox: {
+    flex: 1,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    borderRadius: 13,
+    padding: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+  },
+  esimBackTitle: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '900',
+    marginTop: 4,
+  },
+  esimBackSub: {
+    color: '#A7F3D0',
+    fontSize: 9,
+    textAlign: 'center',
+    marginTop: 1,
+    fontWeight: '600',
   },
   headerContainer: {
     paddingHorizontal: 16,
@@ -1386,11 +1696,11 @@ const styles = StyleSheet.create({
   },
   tabContainer: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(0, 0, 0, 0.2)',
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
     padding: 3,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
   tabButton: {
     flex: 1,
@@ -1402,21 +1712,15 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   activeTabButton: {
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.3)',
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
+    backgroundColor: '#F5A623',
   },
   tabText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: 'rgba(255, 255, 255, 0.65)',
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
   activeTabText: {
-    color: '#FFFFFF',
+    color: '#060D21',
     fontWeight: '900',
   },
   scrollContent: {
@@ -1486,17 +1790,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    borderRadius: 16,
+    borderWidth: 1,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
+    borderRadius: 20,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 13,
     marginBottom: 12,
-    shadowColor: '#0D1B3E',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 3,
   },
   dropdownLeft: {
     flexDirection: 'row',
@@ -1595,16 +1900,17 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    paddingVertical: 11,
+    paddingVertical: 12,
     paddingHorizontal: 13,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0D1B3E',
-    shadowOffset: { width: 0, height: 1.5 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 2,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 3,
     position: 'relative',
     overflow: 'hidden',
   },
@@ -1743,23 +2049,24 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
 
-  // ── STICKY BOTTOM CHECKOUT ACTION BAR ──
+  // ── 3D FLOATING ACTIVATION DOCK (ELEVATED ABOVE BOTTOM BAR) ──
   stickyBottomBar: {
     position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: '#FFFFFF',
-    borderTopWidth: 1.5,
-    borderTopColor: '#E2E8F0',
-    paddingTop: 10,
-    paddingHorizontal: 16,
-    shadowColor: '#0D1B3E',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    elevation: 25,
-    zIndex: 999,
+    left: 12,
+    right: 12,
+    backgroundColor: '#060F29',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderBottomWidth: 4,
+    borderColor: 'rgba(245, 166, 35, 0.55)',
+    paddingVertical: 11,
+    paddingHorizontal: 15,
+    shadowColor: '#040A1C',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.3,
+    shadowRadius: 16,
+    elevation: 20,
+    zIndex: 40,
   },
   stickyBottomInner: {
     flexDirection: 'row',
@@ -1768,21 +2075,22 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   stickySelectedLabel: {
-    fontSize: 9.5,
+    fontSize: 9,
     fontWeight: '800',
-    color: '#64748B',
+    color: '#94A3B8',
     textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   stickySelectedVal: {
     fontSize: 12,
-    fontWeight: '700',
-    color: '#0F172A',
+    fontWeight: '800',
+    color: '#FFFFFF',
     marginTop: 1,
   },
   stickyPriceVal: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '900',
-    color: '#0D1B3E',
+    color: '#FDE68A',
     letterSpacing: -0.3,
   },
   activateCtaButton: {
