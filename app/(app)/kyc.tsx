@@ -1,12 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   View, Text, TouchableOpacity, TextInput, ActivityIndicator, 
   Alert, Image, ScrollView, KeyboardAvoidingView, Platform, 
-  StyleSheet, Modal, Switch 
+  StyleSheet, Modal, Switch, Animated
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { decode } from 'base64-arraybuffer';
@@ -17,6 +19,44 @@ import { NIGERIA_STATES, STATE_LIST } from '../../utils/nigeriaStates';
 import * as Haptics from 'expo-haptics';
 import { payvesselKYCService, NINVerificationResult, BVNVerificationResult } from '../../services/payvesselKYC';
 import { submitFaceBiometricKYC } from '../../services/faceBiometrics';
+import NinFlagshipHeader from '../../components/nin/NinFlagshipHeader';
+import {
+  useNinSpotlightGuide,
+  NinSpotlightGuideOverlay,
+  NinTourStep,
+  cleanNigerianDigits,
+} from '../../components/nin/NinSpotlightGuide';
+
+const KYC_TOUR_STEPS: NinTourStep[] = [
+  {
+    key: 'wallet',
+    icon: 'wallet',
+    accent: ['#0D1B3E', '#1E3A8A'],
+    accentColor: '#F59E0B',
+    tag: 'STEP 1 • WALLET & KYC SYNC',
+    title: 'Live Wallet Balance Ready',
+    desc: 'Your ABU MAFHAL wallet balance syncs automatically here for any NIMC/NIBSS regulatory verification fee. Tap anytime to top up.',
+  },
+  {
+    key: 'idPass',
+    icon: 'shield-checkmark',
+    accent: ['#065F46', '#059669'],
+    accentColor: '#10B981',
+    tag: 'STEP 2 • 3D DIGITAL IDENTITY PASS',
+    title: 'Tap to Flip Your 3D KYC Pass',
+    desc: 'Check your current verification tier on the front, then tap the metallic 3D card to flip and see Tier 1, Tier 2 & Tier 3 banking limits.',
+  },
+  {
+    key: 'roadmap',
+    icon: 'checkmark-done-circle',
+    accent: ['#92400E', '#D97706'],
+    accentColor: '#F59E0B',
+    tag: 'STEP 3 • 7-STEP GUIDED UPGRADE',
+    title: 'Fast NIN, BVN & Biometrics',
+    desc: 'Complete Consent, NIN, BVN, ID Card, Anti-Spoofing Selfie & Address in minutes to unlock unlimited Virtual Accounts and Bank Transfers.',
+    finishLabel: 'Start KYC Upgrade 🛡️',
+  },
+];
 
 // Design Tokens matching reference UI
 const C = {
@@ -52,6 +92,30 @@ const MONTHS = [
 export default function UserKYCScreen() {
   const router = useRouter();
   const { settings } = useAppSettings();
+
+  // Flagship Spotlight Guide & 3D Flippable Identity Pass (always above early loading return)
+  const guide = useNinSpotlightGuide('@kyc_hub_spotlight_v1', KYC_TOUR_STEPS);
+  const [passFlipped, setPassFlipped] = useState(false);
+  const passFlipAnim = useRef(new Animated.Value(0)).current;
+
+  const handleTogglePassFlip = useCallback(() => {
+    if (Platform.OS !== 'web') {
+      try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+    }
+    const next = !passFlipped;
+    setPassFlipped(next);
+    Animated.spring(passFlipAnim, {
+      toValue: next ? 1 : 0,
+      friction: 7,
+      tension: 58,
+      useNativeDriver: true,
+    }).start();
+  }, [passFlipped, passFlipAnim]);
+
+  const passFrontRotate = passFlipAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
+  const passBackRotate = passFlipAnim.interpolate({ inputRange: [0, 1], outputRange: ['180deg', '360deg'] });
+  const passFrontOpacity = passFlipAnim.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [1, 1, 0, 0] });
+  const passBackOpacity = passFlipAnim.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [0, 0, 1, 1] });
 
   // Screen State: 'intro' | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 'in_progress' | 'verified'
   const [currentStep, setCurrentStep] = useState<number | string>('intro');
@@ -729,41 +793,49 @@ export default function UserKYCScreen() {
 
   const STEP_LABELS = ['Consent','NIN','BVN','ID Card','Selfie','Address','Review'];
 
-  // Premium 7-step header with gold progress bar
+  // Flagship 3D Motion 7-step header with luminous gold progress track
   const render7StepHeader = (stepNum: number, onBack: () => void) => (
-    <View style={s.stepHeaderContainer}>
-      <View style={s.stepHeaderTop}>
-        <TouchableOpacity onPress={onBack} style={s.headerBackBtn} activeOpacity={0.7}>
-          <View style={s.backBtnCircle}>
-            <Ionicons name="chevron-back" size={20} color={C.navy} />
+    <NinFlagshipHeader
+      title="Identity KYC"
+      badge={`STEP ${stepNum}/7`}
+      badgeColor="#FDE68A"
+      icon="shield-checkmark"
+      balance={Number(userProfile?.balance || 0)}
+      onBack={onBack}
+      onGuidePress={guide.openGuide}
+      walletRef={guide.registerTarget('wallet')}
+      walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+      onHeaderLayout={(y) => {
+        guide.headerBottomRef.current = y;
+      }}
+      subBar={
+        <View>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 7 }}>
+            <Text style={{ color: '#FDE68A', fontSize: 11, fontWeight: '900', letterSpacing: 0.3 }}>
+              {STEP_LABELS[stepNum - 1]} Verification
+            </Text>
+            <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' }}>
+              {Math.round((stepNum / 7) * 100)}% Complete
+            </Text>
           </View>
-        </TouchableOpacity>
-        <View style={{ alignItems: 'center' }}>
-          <Text style={s.stepHeaderTitle}>Identity Verification</Text>
-          <Text style={s.stepHeaderSubtitle}>{STEP_LABELS[stepNum - 1]} · Step {stepNum} of 7</Text>
+          <View style={s.progressBarTrack}>
+            {[1, 2, 3, 4, 5, 6, 7].map((seg) => (
+              <View
+                key={seg}
+                style={[
+                  s.progressSegment,
+                  seg < stepNum
+                    ? { backgroundColor: '#4ADE80' }
+                    : seg === stepNum
+                      ? { backgroundColor: '#F5A623' }
+                      : { backgroundColor: 'rgba(255,255,255,0.20)', height: 5 },
+                ]}
+              />
+            ))}
+          </View>
         </View>
-        <View style={s.stepBadge}>
-          <Text style={s.stepBadgeTxt}>{stepNum}/7</Text>
-        </View>
-      </View>
-
-      {/* Progress Track */}
-      <View style={s.progressBarTrack}>
-        {[1, 2, 3, 4, 5, 6, 7].map((seg) => (
-          <View
-            key={seg}
-            style={[
-              s.progressSegment,
-              seg < stepNum
-                ? s.progressSegmentDone
-                : seg === stepNum
-                  ? s.progressSegmentActive
-                  : s.progressSegmentInactive,
-            ]}
-          />
-        ))}
-      </View>
-    </View>
+      }
+    />
   );
 
   if (loading) {
@@ -776,40 +848,166 @@ export default function UserKYCScreen() {
   }
 
   return (
-    <SafeAreaView style={s.container} edges={['top', 'bottom']}>
+    <View style={s.container}>
+      <StatusBar style="light" />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
 
         {/* ======================================================== */}
-        {/* INTRO SCREEN */}
+        {/* INTRO SCREEN (FLAGSHIP 3D DIGITAL IDENTITY PASS) */}
         {/* ======================================================== */}
         {currentStep === 'intro' && (
           <View style={s.screenWrapper}>
-            <View style={s.introTopBar}>
-              <TouchableOpacity onPress={() => router.back()} style={s.headerBackBtn}>
-                <View style={s.backBtnCircle}>
-                  <Ionicons name="chevron-back" size={20} color={C.navy} />
-                </View>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                <Text style={s.skipBtnTxt}>Skip</Text>
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView contentContainerStyle={s.introContent} showsVerticalScrollIndicator={false}>
-
-              {/* Hero Panel */}
-              <View style={s.introHeroPanel}>
-                <View style={s.introShieldGlow} />
-                <View style={s.introShieldOuter}>
-                  <View style={s.introShieldInner}>
-                    <Ionicons name="shield-checkmark" size={44} color={C.gold} />
+            <NinFlagshipHeader
+              title="Identity KYC Hub"
+              badge="CBN & NDPR"
+              badgeColor="#4ADE80"
+              icon="shield-checkmark"
+              balance={Number(userProfile?.balance || 0)}
+              onBack={() => router.back()}
+              onGuidePress={guide.openGuide}
+              walletRef={guide.registerTarget('wallet')}
+              walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+              onHeaderLayout={(y) => {
+                guide.headerBottomRef.current = y;
+              }}
+              subBar={
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    <Ionicons name="lock-closed" size={12} color="#4ADE80" />
+                    <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' }}>
+                      256-Bit Encrypted Identity Vault
+                    </Text>
                   </View>
+                  <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                    <Text style={{ color: '#FDE68A', fontSize: 11, fontWeight: '800' }}>Skip</Text>
+                  </TouchableOpacity>
                 </View>
-                <View style={s.introBrandRow}>
-                  <View style={s.introBrandDot} />
-                  <Text style={s.introBrandTxt}>ABU <Text style={{ color: C.gold }}>MAFHAL</Text> SUB</Text>
-                </View>
-              </View>
+              }
+            />
+
+            <ScrollView
+              ref={guide.scrollViewRef}
+              onScroll={guide.handleScroll}
+              scrollEventThrottle={16}
+              contentContainerStyle={[s.introContent, Platform.OS === 'web' && s.webContainer]}
+              showsVerticalScrollIndicator={false}
+            >
+
+              {/* 3D Flippable Digital Identity Pass */}
+              <Animated.View
+                ref={guide.registerTarget('idPass')}
+                collapsable={false}
+                onLayout={guide.registerLayoutY('idPass')}
+                style={[s.kycPassOuter, guide.getSpotlightAnimStyle('idPass')]}
+              >
+                {/* FRONT FACE */}
+                <Animated.View
+                  pointerEvents={passFlipped ? 'none' : 'auto'}
+                  style={[
+                    s.kycPassFace,
+                    {
+                      opacity: passFrontOpacity,
+                      transform: [{ perspective: 1100 }, { rotateY: passFrontRotate }],
+                    },
+                  ]}
+                >
+                  <TouchableOpacity activeOpacity={0.95} onPress={handleTogglePassFlip} style={{ flex: 1 }}>
+                    <LinearGradient
+                      colors={['#050C1F', '#0F2254', '#1B3880']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={s.kycPassFrontGrad}
+                    >
+                      <View pointerEvents="none" style={s.kycOrbTopRight} />
+                      <View pointerEvents="none" style={s.kycOrbBottomLeft} />
+
+                      <View style={s.kycPassTopRow}>
+                        <View style={s.kycPassPill}>
+                          <View style={s.introBrandDot} />
+                          <Text style={s.kycPassPillTxt}>TIER {userProfile?.kyc_tier || 1} IDENTITY PASS</Text>
+                        </View>
+                        <View style={s.kycFlipChip}>
+                          <Ionicons name="sync" size={11} color="#FDE68A" />
+                          <Text style={s.kycFlipChipTxt}>Tier Limits 3D</Text>
+                        </View>
+                      </View>
+
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                        <View style={s.introShieldInner}>
+                          <Ionicons name="shield-checkmark" size={34} color="#F5A623" />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: '#CBD5E1', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.7 }}>
+                            ABU MAFHAL DIGITAL KYC
+                          </Text>
+                          <Text style={{ color: '#FFFFFF', fontSize: 16.5, fontWeight: '900', marginTop: 2 }} numberOfLines={1}>
+                            {(userProfile?.full_name || 'Account Holder').toUpperCase()}
+                          </Text>
+                          <Text style={{ color: '#FDE68A', fontSize: 11, fontWeight: '700', marginTop: 2 }}>
+                            Upgrade to Tier 2 &amp; Tier 3 Full Access
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={s.kycPassBottomRow}>
+                        <Text style={{ color: '#94A3B8', fontSize: 10, fontWeight: '700' }}>
+                          NIMC + NIBSS + Real-Human Biometrics
+                        </Text>
+                        <Text style={{ color: '#4ADE80', fontSize: 10, fontWeight: '900' }}>7 Fast Steps →</Text>
+                      </View>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </Animated.View>
+
+                {/* BACK FACE: TIER LIMITS COMPARISON */}
+                <Animated.View
+                  pointerEvents={passFlipped ? 'auto' : 'none'}
+                  style={[
+                    s.kycPassFace,
+                    s.kycPassFaceBack,
+                    {
+                      opacity: passBackOpacity,
+                      transform: [{ perspective: 1100 }, { rotateY: passBackRotate }],
+                    },
+                  ]}
+                >
+                  <TouchableOpacity activeOpacity={0.95} onPress={handleTogglePassFlip} style={{ flex: 1 }}>
+                    <LinearGradient
+                      colors={['#061A2C', '#0A2E47', '#064E3B']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={s.kycPassBackGrad}
+                    >
+                      <View style={s.kycPassTopRow}>
+                        <Text style={[s.kycPassPillTxt, { color: '#A7F3D0' }]}>ACCOUNT TIER PRIVILEGES</Text>
+                        <View style={s.kycFlipChip}>
+                          <Ionicons name="return-up-back" size={11} color="#A7F3D0" />
+                          <Text style={[s.kycFlipChipTxt, { color: '#A7F3D0' }]}>Return</Text>
+                        </View>
+                      </View>
+
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <View style={s.kycTierMiniBox}>
+                          <Text style={s.kycTierMiniLbl}>TIER 1</Text>
+                          <Text style={s.kycTierMiniVal}>₦50k/day</Text>
+                        </View>
+                        <View style={[s.kycTierMiniBox, { borderColor: 'rgba(245, 166, 35, 0.5)' }]}>
+                          <Text style={[s.kycTierMiniLbl, { color: '#FDE68A' }]}>TIER 2</Text>
+                          <Text style={[s.kycTierMiniVal, { color: '#FDE68A' }]}>₦500k+</Text>
+                        </View>
+                        <View style={[s.kycTierMiniBox, { borderColor: 'rgba(52, 211, 153, 0.5)' }]}>
+                          <Text style={[s.kycTierMiniLbl, { color: '#6EE7B7' }]}>TIER 3</Text>
+                          <Text style={[s.kycTierMiniVal, { color: '#6EE7B7' }]}>₦5M+ Pro</Text>
+                        </View>
+                      </View>
+
+                      <Text style={{ color: '#CBD5E1', fontSize: 10, fontWeight: '700' }}>
+                        ✓ Unlocks Bank Transfers, Virtual Cards &amp; Dedicated Bank Accounts
+                      </Text>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </Animated.View>
+              </Animated.View>
 
               <Text style={s.introHeading}>Verify Your Identity</Text>
               <Text style={s.introSubheading}>
@@ -817,7 +1015,12 @@ export default function UserKYCScreen() {
               </Text>
 
               {/* Step roadmap */}
-              <View style={s.introRoadmap}>
+              <Animated.View
+                ref={guide.registerTarget('roadmap')}
+                collapsable={false}
+                onLayout={guide.registerLayoutY('roadmap')}
+                style={[s.introRoadmap, guide.getSpotlightAnimStyle('roadmap')]}
+              >
                 {[
                   { icon: 'document-text-outline', label: 'Consent & Privacy', sub: 'Review data usage policy' },
                   { icon: 'card-outline',           label: 'NIN Verification',  sub: '11-digit national ID number' },
@@ -827,7 +1030,7 @@ export default function UserKYCScreen() {
                   { icon: 'location-outline',        label: 'Residential Address',sub: 'Your current state & LGA' },
                   { icon: 'checkmark-circle-outline',label: 'Review & Submit',   sub: 'Confirm all your details' },
                 ].map((step, i) => (
-                  <View key={i} style={s.introRoadmapRow}>
+                  <View key={i} style={[s.introRoadmapRow, i === 6 && { borderBottomWidth: 0 }]}>
                     <View style={s.introRoadmapNum}>
                       <Text style={s.introRoadmapNumTxt}>{i + 1}</Text>
                     </View>
@@ -841,12 +1044,12 @@ export default function UserKYCScreen() {
                     </View>
                   </View>
                 ))}
-              </View>
+              </Animated.View>
 
             </ScrollView>
 
-            {/* Bottom Action */}
-            <View style={s.introBottomBar}>
+            {/* Bottom Action elevated cleanly above Bottom Navigation Bar */}
+            <View style={[s.introBottomBar, Platform.OS === 'web' && s.webContainer]}>
               <TouchableOpacity
                 style={s.btnGold}
                 onPress={() => setCurrentStep(1)}
@@ -858,7 +1061,7 @@ export default function UserKYCScreen() {
               </TouchableOpacity>
               <View style={s.footnoteRow}>
                 <Ionicons name="lock-closed" size={13} color={C.textSub} />
-                <Text style={s.footnoteTxt}>256-bit encrypted · NDPR & CBN compliant</Text>
+                <Text style={s.footnoteTxt}>256-bit encrypted · NDPR &amp; CBN compliant</Text>
               </View>
             </View>
           </View>
@@ -1095,8 +1298,26 @@ export default function UserKYCScreen() {
                           if (ninError) setNinError(null);
                         }}
                       />
-                      {ninInput.trim().length === 11 && (
+                      {ninInput.trim().length === 11 ? (
                         <Ionicons name="checkmark-circle" size={18} color="#10B981" />
+                      ) : (
+                        <TouchableOpacity
+                          onPress={async () => {
+                            try {
+                              const raw = await Clipboard.getStringAsync();
+                              const cleaned = cleanNigerianDigits(raw, 'nin');
+                              if (cleaned) {
+                                setNinInput(cleaned);
+                                if (ninError) setNinError(null);
+                              }
+                            } catch (_) {}
+                          }}
+                          style={s.smartPastePill}
+                          activeOpacity={0.75}
+                        >
+                          <Ionicons name="clipboard-outline" size={12} color={C.navy} />
+                          <Text style={s.smartPasteTxt}>Paste</Text>
+                        </TouchableOpacity>
                       )}
                     </View>
                   </View>
@@ -1368,8 +1589,26 @@ export default function UserKYCScreen() {
                           if (bvnError) setBvnError(null);
                         }}
                       />
-                      {bvnInput.trim().length === 11 && (
+                      {bvnInput.trim().length === 11 ? (
                         <Ionicons name="checkmark-circle" size={18} color="#10B981" />
+                      ) : (
+                        <TouchableOpacity
+                          onPress={async () => {
+                            try {
+                              const raw = await Clipboard.getStringAsync();
+                              const cleaned = cleanNigerianDigits(raw, 'nin');
+                              if (cleaned) {
+                                setBvnInput(cleaned);
+                                if (bvnError) setBvnError(null);
+                              }
+                            } catch (_) {}
+                          }}
+                          style={s.smartPastePill}
+                          activeOpacity={0.75}
+                        >
+                          <Ionicons name="clipboard-outline" size={12} color={C.navy} />
+                          <Text style={s.smartPasteTxt}>Paste</Text>
+                        </TouchableOpacity>
                       )}
                     </View>
                   </View>
@@ -2023,7 +2262,21 @@ export default function UserKYCScreen() {
         {/* ======================================================== */}
         {currentStep === 'in_progress' && (
           <View style={s.screenWrapper}>
-            <View style={{ flex: 1, padding: 24, justifyContent: 'center', alignItems: 'center' }}>
+            <NinFlagshipHeader
+              title="KYC Audit Status"
+              badge="IN REVIEW"
+              badgeColor="#FDE68A"
+              icon="hourglass"
+              balance={Number(userProfile?.balance || 0)}
+              onBack={() => router.back()}
+              onGuidePress={guide.openGuide}
+              walletRef={guide.registerTarget('wallet')}
+              walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+              onHeaderLayout={(y) => {
+                guide.headerBottomRef.current = y;
+              }}
+            />
+            <ScrollView contentContainerStyle={[{ padding: 20, alignItems: 'center', paddingBottom: 30 }, Platform.OS === 'web' && s.webContainer]} showsVerticalScrollIndicator={false}>
               
               {/* Shield with Magnifying Glass / Radiant Checkmark */}
               <View style={s.progressShieldGraphicOuter}>
@@ -2098,7 +2351,7 @@ export default function UserKYCScreen() {
                 <Text style={s.noticeBannerTxt}>You will be notified once verification is complete.</Text>
               </View>
 
-            </View>
+            </ScrollView>
 
             <View style={s.fixedBottomBar}>
               <TouchableOpacity 
@@ -2113,26 +2366,140 @@ export default function UserKYCScreen() {
         )}
 
         {/* ======================================================== */}
-        {/* POST-SUBMIT: KYC VERIFIED! */}
+        {/* POST-SUBMIT: KYC VERIFIED! (3D FLIPPABLE IDENTITY PASS) */}
         {/* ======================================================== */}
         {currentStep === 'verified' && (
           <View style={s.screenWrapper}>
-            <ScrollView contentContainerStyle={s.verifiedContent} showsVerticalScrollIndicator={false}>
-              
-              {/* Celebratory Green Check */}
-              <View style={s.verifiedCheckOuter}>
-                <View style={s.verifiedCheckCircle}>
-                  <Ionicons name="checkmark" size={48} color={C.white} />
-                </View>
-              </View>
+            <NinFlagshipHeader
+              title="Identity KYC Hub"
+              badge={`TIER ${userProfile?.kyc_tier || 2} VERIFIED`}
+              badgeColor="#4ADE80"
+              icon="shield-checkmark"
+              balance={Number(userProfile?.balance || 0)}
+              onBack={() => router.back()}
+              onGuidePress={guide.openGuide}
+              walletRef={guide.registerTarget('wallet')}
+              walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+              onHeaderLayout={(y) => {
+                guide.headerBottomRef.current = y;
+              }}
+            />
+            <ScrollView
+              ref={guide.scrollViewRef}
+              onScroll={guide.handleScroll}
+              scrollEventThrottle={16}
+              contentContainerStyle={[s.verifiedContent, Platform.OS === 'web' && s.webContainer]}
+              showsVerticalScrollIndicator={false}
+            >
+
+              {/* Official 3D Flippable Verified Digital Identity Pass */}
+              <Animated.View
+                ref={guide.registerTarget('idPass')}
+                collapsable={false}
+                onLayout={guide.registerLayoutY('idPass')}
+                style={[s.kycPassOuter, { width: '100%' }, guide.getSpotlightAnimStyle('idPass')]}
+              >
+                <Animated.View
+                  pointerEvents={passFlipped ? 'none' : 'auto'}
+                  style={[
+                    s.kycPassFace,
+                    {
+                      opacity: passFrontOpacity,
+                      transform: [{ perspective: 1100 }, { rotateY: passFrontRotate }],
+                    },
+                  ]}
+                >
+                  <TouchableOpacity activeOpacity={0.95} onPress={handleTogglePassFlip} style={{ flex: 1 }}>
+                    <LinearGradient
+                      colors={['#042F2E', '#065F46', '#0D1B3E']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={s.kycPassFrontGrad}
+                    >
+                      <View pointerEvents="none" style={s.kycOrbTopRight} />
+                      <View style={s.kycPassTopRow}>
+                        <View style={[s.kycPassPill, { borderColor: 'rgba(52, 211, 153, 0.48)', backgroundColor: 'rgba(16, 185, 129, 0.20)' }]}>
+                          <Ionicons name="checkmark-circle" size={12} color="#4ADE80" />
+                          <Text style={[s.kycPassPillTxt, { color: '#A7F3D0' }]}>VERIFIED TIER {userProfile?.kyc_tier || 2}</Text>
+                        </View>
+                        <View style={s.kycFlipChip}>
+                          <Ionicons name="sync" size={11} color="#FDE68A" />
+                          <Text style={s.kycFlipChipTxt}>Flip 3D</Text>
+                        </View>
+                      </View>
+
+                      <View>
+                        <Text style={{ color: '#A7F3D0', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.7 }}>
+                          OFFICIAL VERIFIED ACCOUNT HOLDER
+                        </Text>
+                        <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '900', marginTop: 2 }} numberOfLines={1}>
+                          {(userProfile?.full_name || 'Verified Member').toUpperCase()}
+                        </Text>
+                      </View>
+
+                      <View style={s.kycPassBottomRow}>
+                        <Text style={{ color: '#E2E8F0', fontSize: 10.5, fontWeight: '800' }}>
+                          {userProfile?.nin ? `NIN: ${String(userProfile.nin).slice(0, 4)} •••• ${String(userProfile.nin).slice(8)}` : 'NIMC & NIBSS Linked ✓'}
+                        </Text>
+                        <Text style={{ color: '#FDE68A', fontSize: 10.5, fontWeight: '900' }}>FULL ACCESS ✓</Text>
+                      </View>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </Animated.View>
+
+                <Animated.View
+                  pointerEvents={passFlipped ? 'auto' : 'none'}
+                  style={[
+                    s.kycPassFace,
+                    s.kycPassFaceBack,
+                    {
+                      opacity: passBackOpacity,
+                      transform: [{ perspective: 1100 }, { rotateY: passBackRotate }],
+                    },
+                  ]}
+                >
+                  <TouchableOpacity activeOpacity={0.95} onPress={handleTogglePassFlip} style={{ flex: 1 }}>
+                    <LinearGradient
+                      colors={['#050C1F', '#0F2254', '#1B3880']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={s.kycPassBackGrad}
+                    >
+                      <View style={s.kycPassTopRow}>
+                        <Text style={[s.kycPassPillTxt, { color: '#FDE68A' }]}>NDPR &amp; CBN COMPLIANCE SEAL</Text>
+                        <View style={s.kycFlipChip}>
+                          <Ionicons name="return-up-back" size={11} color="#FDE68A" />
+                          <Text style={s.kycFlipChipTxt}>Return</Text>
+                        </View>
+                      </View>
+                      <View style={{ gap: 4 }}>
+                        <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>
+                          ✓ Instant Dedicated Virtual Accounts Active
+                        </Text>
+                        <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '600' }}>
+                          ✓ Priority Support, Higher Limits &amp; Bank-Grade Encryption
+                        </Text>
+                      </View>
+                      <Text style={{ color: '#4ADE80', fontSize: 10, fontWeight: '900' }}>
+                        Verified by ABU MAFHAL Compliance Engine
+                      </Text>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </Animated.View>
+              </Animated.View>
 
               <Text style={s.verifiedHeading}>KYC Verified!</Text>
               <Text style={s.verifiedSubheading}>
                 Your identity has been successfully verified. You can now enjoy all features on ABU MAFHAL SUB.
               </Text>
 
-              {/* Unlocked Benefits */}
-              <View style={s.benefitsCard}>
+              {/* Unlocked Benefits (Spotlight Target: roadmap) */}
+              <Animated.View
+                ref={guide.registerTarget('roadmap')}
+                collapsable={false}
+                onLayout={guide.registerLayoutY('roadmap')}
+                style={[s.benefitsCard, guide.getSpotlightAnimStyle('roadmap')]}
+              >
                 <View style={s.benefitRow}>
                   <Ionicons name="checkmark-circle" size={20} color={C.green} />
                   <Text style={s.benefitTxt}>Higher Transaction Limits</Text>
@@ -2149,7 +2516,7 @@ export default function UserKYCScreen() {
                   <Ionicons name="checkmark-circle" size={20} color={C.green} />
                   <Text style={s.benefitTxt}>Faster Transactions</Text>
                 </View>
-              </View>
+              </Animated.View>
 
               {/* Verified Badge Summary */}
               {userProfile?.nin && (
@@ -2419,7 +2786,10 @@ export default function UserKYCScreen() {
         </Modal>
 
       </KeyboardAvoidingView>
-    </SafeAreaView>
+
+      {/* ── LUMINOUS 3D FROSTED LIGHT-GLASS SPOTLIGHT GUIDE ── */}
+      <NinSpotlightGuideOverlay {...guide.overlayProps} />
+    </View>
   );
 }
 
@@ -2448,10 +2818,163 @@ const s = StyleSheet.create({
     color: C.navy,
   },
   introContent: {
-    paddingHorizontal: 24,
+    paddingHorizontal: 18,
     alignItems: 'center',
-    paddingTop: 10,
+    paddingTop: 14,
     paddingBottom: 24,
+  },
+  webContainer: {
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 680,
+  },
+  kycPassOuter: {
+    width: '100%',
+    height: 168,
+    marginBottom: 18,
+    position: 'relative',
+  },
+  kycPassFace: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backfaceVisibility: 'hidden',
+  },
+  kycPassFaceBack: {
+    zIndex: 2,
+  },
+  kycPassFrontGrad: {
+    flex: 1,
+    borderRadius: 22,
+    padding: 16,
+    borderWidth: 1.5,
+    borderBottomWidth: 4,
+    borderColor: 'rgba(245, 166, 35, 0.55)',
+    justifyContent: 'space-between',
+    overflow: 'hidden',
+    shadowColor: '#050C1F',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 7,
+  },
+  kycPassBackGrad: {
+    flex: 1,
+    borderRadius: 22,
+    padding: 16,
+    borderWidth: 1.5,
+    borderBottomWidth: 4,
+    borderColor: 'rgba(52, 211, 153, 0.52)',
+    justifyContent: 'space-between',
+    overflow: 'hidden',
+    shadowColor: '#061A2C',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 7,
+  },
+  kycOrbTopRight: {
+    position: 'absolute',
+    right: -28,
+    top: -28,
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    borderWidth: 12,
+    borderColor: 'rgba(245, 166, 35, 0.14)',
+  },
+  kycOrbBottomLeft: {
+    position: 'absolute',
+    left: -26,
+    bottom: -32,
+    width: 90,
+    height: 90,
+    borderRadius: 45,
+    backgroundColor: 'rgba(16, 185, 129, 0.11)',
+  },
+  kycPassTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  kycPassPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.11)',
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  kycPassPillTxt: {
+    color: '#E2E8F0',
+    fontSize: 8.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  kycFlipChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(245, 166, 35, 0.18)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 166, 35, 0.42)',
+  },
+  kycFlipChipTxt: {
+    color: '#FDE68A',
+    fontSize: 9.5,
+    fontWeight: '900',
+  },
+  kycPassBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  kycTierMiniBox: {
+    flex: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+    borderRadius: 11,
+    paddingVertical: 7,
+    paddingHorizontal: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+  },
+  kycTierMiniLbl: {
+    color: '#94A3B8',
+    fontSize: 8.5,
+    fontWeight: '900',
+  },
+  kycTierMiniVal: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '900',
+    marginTop: 2,
+  },
+  smartPastePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderBottomWidth: 2,
+    borderColor: '#F59E0B',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    marginLeft: 4,
+  },
+  smartPasteTxt: {
+    color: '#0D1B3E',
+    fontSize: 10.5,
+    fontWeight: '900',
   },
   // Intro hero panel
   introHeroPanel: {
@@ -2524,14 +3047,15 @@ const s = StyleSheet.create({
     paddingHorizontal: 10,
     marginBottom: 22,
   },
-  // Roadmap list
+  // Roadmap list (3D Beveled Card)
   introRoadmap: {
     width: '100%',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 16,
-    padding: 14,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 15,
     borderWidth: 1,
-    borderColor: C.border,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
     gap: 0,
   },
   introRoadmapRow: {
@@ -2594,8 +3118,12 @@ const s = StyleSheet.create({
   featureTitle: { fontSize: 14, fontWeight: '700', color: C.navy },
   featureDesc: { fontSize: 12, color: C.textSub, marginTop: 2 },
   introBottomBar: {
-    paddingHorizontal: 24,
-    paddingBottom: 16,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: Platform.OS === 'web' ? 24 : 98,
+    backgroundColor: C.white,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
   },
   footnoteRow: {
     flexDirection: 'row',
@@ -2713,11 +3241,11 @@ const s = StyleSheet.create({
   },
   fixedBottomBar: {
     paddingHorizontal: 20,
-    paddingBottom: 18,
+    paddingBottom: Platform.OS === 'web' ? 24 : 98,
     paddingTop: 10,
     backgroundColor: C.white,
     borderTopWidth: 1,
-    borderTopColor: '#F8FAFC',
+    borderTopColor: '#E2E8F0',
   },
 
   // Step 1: Consent & Privacy Graphic
@@ -3200,12 +3728,13 @@ const s = StyleSheet.create({
     color: C.navy,
   },
 
-  // Step 7: Review Your Information
+  // Step 7: Review Your Information (3D Beveled)
   reviewCard: {
     backgroundColor: C.white,
-    borderRadius: 14,
-    borderWidth: 1.2,
-    borderColor: C.border,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
     padding: 16,
     gap: 12,
   },
@@ -3291,11 +3820,12 @@ const s = StyleSheet.create({
   },
   milestoneCard: {
     width: '100%',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
     padding: 16,
     borderWidth: 1,
-    borderColor: C.border,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
   },
   milestoneRow: {
     flexDirection: 'row',
@@ -3335,10 +3865,10 @@ const s = StyleSheet.create({
 
   // Verified Screen
   verifiedContent: {
-    paddingHorizontal: 24,
+    paddingHorizontal: 18,
     alignItems: 'center',
-    paddingTop: 36,
-    paddingBottom: 24,
+    paddingTop: 16,
+    paddingBottom: 28,
   },
   verifiedCheckOuter: {
     width: 80,
@@ -3379,8 +3909,9 @@ const s = StyleSheet.create({
     width: '100%',
     backgroundColor: '#F0FDF4',
     borderWidth: 1,
-    borderColor: '#DCFCE7',
-    borderRadius: 16,
+    borderBottomWidth: 4,
+    borderColor: '#A7F3D0',
+    borderRadius: 20,
     padding: 16,
     gap: 12,
     marginBottom: 16,
@@ -3399,9 +3930,10 @@ const s = StyleSheet.create({
     width: '100%',
     backgroundColor: C.white,
     borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 14,
-    padding: 14,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
+    borderRadius: 20,
+    padding: 15,
   },
   verifiedIdBadgeRow: {
     flexDirection: 'row',
@@ -3419,11 +3951,13 @@ const s = StyleSheet.create({
     fontWeight: '700',
   },
 
-  // Buttons
+  // 3D Beveled Buttons
   btnNavy: {
     backgroundColor: C.navy,
-    height: 48,
-    borderRadius: 12,
+    height: 50,
+    borderRadius: 16,
+    borderBottomWidth: 4,
+    borderBottomColor: '#F5A623',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -3433,12 +3967,14 @@ const s = StyleSheet.create({
   btnNavyTxt: {
     color: C.white,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '900',
   },
   btnGold: {
     backgroundColor: C.gold,
-    height: 48,
-    borderRadius: 12,
+    height: 50,
+    borderRadius: 16,
+    borderBottomWidth: 4,
+    borderBottomColor: '#92400E',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -3448,13 +3984,14 @@ const s = StyleSheet.create({
   btnGoldTxt: {
     color: C.white,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '900',
   },
   btnOutlined: {
-    height: 46,
-    borderRadius: 12,
-    borderWidth: 1.2,
-    borderColor: C.borderDark,
+    height: 48,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderBottomWidth: 3.5,
+    borderColor: '#CBD5E1',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
