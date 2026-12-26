@@ -12,6 +12,7 @@ import {
     Platform,
     Modal,
     ActivityIndicator,
+    Animated,
 } from 'react-native';
 import { Stack, useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,9 +24,79 @@ import { useAppSettings } from '../../hooks/useAppSettings';
 import DynamicBanners from '../../components/DynamicBanners';
 import PaystackPayment from '../../components/PaystackPayment';
 import * as Haptics from 'expo-haptics';
+import NinFlagshipHeader from '../../components/nin/NinFlagshipHeader';
+import {
+    useNinSpotlightGuide,
+    NinSpotlightGuideOverlay,
+    NinTourStep,
+} from '../../components/nin/NinSpotlightGuide';
+
+const WALLET_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#0D1B3E', '#1E3A8A'],
+        accentColor: '#F59E0B',
+        tag: 'STEP 1 • REALTIME LIVE SYNC',
+        title: 'Instant Auto-Crediting Wallet',
+        desc: 'Your ABU MAFHAL wallet updates in real time the instant any bank transfer or Paystack card payment arrives — zero refresh needed.',
+    },
+    {
+        key: 'atmCard',
+        icon: 'card',
+        accent: ['#0B1736', '#1D4ED8'],
+        accentColor: '#3B82F6',
+        tag: 'STEP 2 • 3D METALLIC ATM PASS',
+        title: 'Tap to Flip Your 3D Wallet Card',
+        desc: 'Fund your wallet or start a transfer on the front. Tap the 3D ATM card to flip for your live Total Deposits, Total Spent & fee rules.',
+    },
+    {
+        key: 'accounts',
+        icon: 'business',
+        accent: ['#065F46', '#059669'],
+        accentColor: '#10B981',
+        tag: 'STEP 3 • 1-CLICK BANK ACCOUNTS',
+        title: 'Dedicated Automated Accounts',
+        desc: 'Tap Copy once on any of your dedicated bank accounts and transfer from any Nigerian bank app to credit your wallet automatically.',
+    },
+    {
+        key: 'activity',
+        icon: 'receipt',
+        accent: ['#92400E', '#D97706'],
+        accentColor: '#F59E0B',
+        tag: 'STEP 4 • LIVE FINANCIAL INSIGHTS',
+        title: 'Deposits, Spend & Receipts',
+        desc: 'Track your live cashflow KPIs and tap any recent transaction to inspect or export your official receipt in History.',
+        finishLabel: 'Manage My Wallet 💳',
+    },
+];
 
 export default function WalletScreen() {
     const router = useRouter();
+    const guide = useNinSpotlightGuide('@wallet_hub_spotlight_v1', WALLET_TOUR_STEPS);
+    const [atmFlipped, setAtmFlipped] = useState(false);
+    const atmFlipAnim = useRef(new Animated.Value(0)).current;
+    const [copiedAcct, setCopiedAcct] = useState<string | null>(null);
+
+    const handleToggleAtmFlip = useCallback(() => {
+        if (Platform.OS !== 'web') {
+            try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+        }
+        const next = !atmFlipped;
+        setAtmFlipped(next);
+        Animated.spring(atmFlipAnim, {
+            toValue: next ? 1 : 0,
+            friction: 7,
+            tension: 58,
+            useNativeDriver: true,
+        }).start();
+    }, [atmFlipped, atmFlipAnim]);
+
+    const atmFrontRotate = atmFlipAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
+    const atmBackRotate = atmFlipAnim.interpolate({ inputRange: [0, 1], outputRange: ['180deg', '360deg'] });
+    const atmFrontOpacity = atmFlipAnim.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [1, 1, 0, 0] });
+    const atmBackOpacity = atmFlipAnim.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [0, 0, 1, 1] });
+
     const [balance, setBalance] = useState(0);
     const [virtualAccount, setVirtualAccount] = useState<any>(null);
     const [virtualAccounts, setVirtualAccounts] = useState<any[]>([]);
@@ -275,12 +346,23 @@ export default function WalletScreen() {
     };
 
     const copyToClipboard = async (text: string) => {
-        await Clipboard.setStringAsync(text);
-        if (Platform.OS !== 'web') {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        if (!text) return;
+        try {
+            if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(text);
+            } else {
+                await Clipboard.setStringAsync(text);
+            }
+        } catch {
+            try { await Clipboard.setStringAsync(text); } catch {}
         }
-        if (Platform.OS === 'web') alert('Account Number Copied!');
-        else Alert.alert("Copied!", "Account number copied to clipboard.");
+        if (Platform.OS !== 'web') {
+            try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
+        }
+        setCopiedAcct(text);
+        setTimeout(() => {
+            setCopiedAcct((prev) => (prev === text ? null : prev));
+        }, 2400);
     };
 
     const formatCurrency = (val?: number | string) => {
@@ -448,108 +530,235 @@ export default function WalletScreen() {
             <Stack.Screen options={{ headerShown: false }} />
             <StatusBar style="light" />
 
-            {/* Decorative Gold Top Accent Line */}
-            <View style={s.topGoldLine} />
-
-            {/* Header Banner */}
-            <LinearGradient colors={['#020617', '#0F172A', '#1E293B']} style={s.headerContainer}>
-                <View style={s.headerNavRow}>
-                    <View style={s.brandCol}>
-                        <Image
-                            source={(settings?.app_logo ? { uri: typeof settings.app_logo === 'string' ? settings.app_logo : settings.app_logo.url } : require('../../assets/images/logo.png'))}
-                            style={s.headerLogo}
-                            resizeMode="contain"
-                        />
-                        <View>
-                            <Text style={s.brandTitle}>ABU MAFHAL</Text>
-                            <Text style={s.brandSub}>HUB 👑</Text>
-                        </View>
-                    </View>
-
-                    <View style={s.headerIconsRow}>
-                        <TouchableOpacity onPress={() => router.push('/notifications')} style={s.iconBadgeBtn} activeOpacity={0.75}>
-                            <Ionicons name="notifications-outline" size={16} color="#FFFFFF" />
-                            <View style={s.badgeDot} />
-                        </TouchableOpacity>
-
-                        <TouchableOpacity onPress={() => router.push('/profile')} style={s.iconBadgeBtn} activeOpacity={0.75}>
-                            <Ionicons name="person-outline" size={16} color="#FFFFFF" />
-                        </TouchableOpacity>
-                    </View>
-                </View>
-
-                <Text style={s.screenTitle}>My Wallet</Text>
-            </LinearGradient>
-
-            {/* Decorated Floating Balance Card */}
-            <View style={s.balanceCardWrapper}>
-                <LinearGradient
-                    colors={['#0B132B', '#1C2541', '#0F172A']}
-                    style={s.balanceCard}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                >
-                    {/* Decorative Ambient Radial Glow Circle */}
-                    <View style={s.ambientGlowCircle} />
-
-                    <View style={s.cardTopRow}>
-                        <View style={s.balanceTitleRow}>
-                            <View style={s.goldCoinBadge}>
-                                <Text style={s.goldCoinBadgeText}>₦</Text>
-                            </View>
-                            <Text style={s.balanceTitleText}>AVAILABLE BALANCE</Text>
-                            <TouchableOpacity onPress={() => setShowBalance(!showBalance)} activeOpacity={0.7} style={s.eyeBtn}>
-                                <Ionicons name={showBalance ? "eye-outline" : "eye-off-outline"} size={14} color="#F59E0B" />
-                            </TouchableOpacity>
-                        </View>
-
-                        <View style={s.statusPill}>
-                            <View style={s.statusDot} />
-                            <Text style={s.statusPillText}>Active</Text>
-                        </View>
-                    </View>
-
-                    {/* Numeric Balance Display */}
-                    <View style={s.balanceAmountRow}>
-                        <Text style={s.currencySymbol}>₦</Text>
-                        {showBalance ? (
-                            <View style={s.balanceValueRow}>
-                                <Text style={s.balanceMainText}>{balanceWhole}</Text>
-                                <Text style={s.balanceDecText}>.{balanceDecimal}</Text>
-                            </View>
-                        ) : (
-                            <Text style={s.balanceMainText}>••••••••</Text>
-                        )}
-                    </View>
-
-                    {/* Quick Action Buttons - Withdraw Completely Removed */}
-                    <View style={s.actionButtonsRow}>
+            {/* FLAGSHIP 3D MOTION ROYAL NAVY & GOLD HEADER */}
+            <NinFlagshipHeader
+                title="My Wallet"
+                badge="LIVE SYNC"
+                badgeColor="#4ADE80"
+                icon="wallet"
+                balance={balance}
+                onBack={() => router.replace('/(app)/dashboard')}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(bottomY) => {
+                    guide.headerBottomRef.current = bottomY;
+                }}
+                subBar={
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.headerUtilityStrip}>
                         <TouchableOpacity
-                            onPress={() => setFundModalVisible(true)}
-                            style={s.fundWalletBtnFull}
-                            activeOpacity={0.85}
+                            onPress={() => setShowVerifyModal(true)}
+                            style={s.headerUtilityPill}
+                            activeOpacity={0.8}
                         >
-                            <Ionicons name="add-circle" size={18} color="#020617" />
-                            <Text style={s.fundWalletBtnFullText}>Fund Wallet / Add Cash</Text>
+                            <Ionicons name="receipt-outline" size={13} color="#FDE68A" />
+                            <Text style={s.headerUtilityText}>Reconcile Ref</Text>
                         </TouchableOpacity>
-                    </View>
-                </LinearGradient>
-            </View>
+                        <TouchableOpacity
+                            onPress={() => router.push('/(app)/history')}
+                            style={s.headerUtilityPill}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="time-outline" size={13} color="#93C5FD" />
+                            <Text style={s.headerUtilityText}>History</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            onPress={() => router.push('/(app)/notifications')}
+                            style={s.headerUtilityPill}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="notifications-outline" size={13} color="#FCA5A5" />
+                            <Text style={s.headerUtilityText}>Alerts</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            onPress={() => router.push('/(app)/profile')}
+                            style={s.headerUtilityPill}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="person-outline" size={13} color="#6EE7B7" />
+                            <Text style={s.headerUtilityText}>Profile</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            onPress={handleRefresh}
+                            style={s.headerUtilityPill}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="reload" size={12.5} color="#E2E8F0" />
+                            <Text style={s.headerUtilityText}>Sync</Text>
+                        </TouchableOpacity>
+                    </ScrollView>
+                }
+            />
 
-            {/* Scrollable Content Body */}
+            {/* Scrollable 3D Content Body */}
             <ScrollView
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={16}
                 style={s.scrollBody}
-                contentContainerStyle={s.scrollContentPadding}
+                contentContainerStyle={[s.scrollContentPadding, Platform.OS === 'web' && s.webContainer]}
                 showsVerticalScrollIndicator={false}
                 refreshControl={
-                    <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#F59E0B" />
+                    <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#0D1B3E" />
                 }
             >
+                {/* ── 3D FLIPPABLE METALLIC ATM WALLET CARD ── */}
+                <Animated.View
+                    ref={guide.registerTarget('atmCard')}
+                    collapsable={false}
+                    onLayout={guide.registerLayoutY('atmCard')}
+                    style={[s.atmOuter, guide.getSpotlightAnimStyle('atmCard')]}
+                >
+                    {/* FRONT FACE: METALLIC NAVY & GOLD ATM CARD */}
+                    <Animated.View
+                        pointerEvents={atmFlipped ? 'none' : 'auto'}
+                        style={[
+                            s.atmFace,
+                            {
+                                opacity: atmFrontOpacity,
+                                transform: [{ perspective: 1100 }, { rotateY: atmFrontRotate }],
+                            },
+                        ]}
+                    >
+                        <TouchableOpacity activeOpacity={0.95} onPress={handleToggleAtmFlip} style={{ flex: 1 }}>
+                            <LinearGradient
+                                colors={['#050C1F', '#0F2254', '#1B3880']}
+                                style={s.balanceCard}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 1 }}
+                            >
+                                <View pointerEvents="none" style={s.ambientGlowCircle} />
+                                <View pointerEvents="none" style={s.atmOrbBottomLeft} />
+
+                                <View style={s.cardTopRow}>
+                                    <View style={s.balanceTitleRow}>
+                                        <LinearGradient
+                                            colors={['#FDE68A', '#D97706', '#FCD34D']}
+                                            start={{ x: 0, y: 0 }}
+                                            end={{ x: 1, y: 1 }}
+                                            style={s.emvChipMini}
+                                        />
+                                        <Text style={s.balanceTitleText}>AVAILABLE BALANCE</Text>
+                                        <TouchableOpacity onPress={() => setShowBalance(!showBalance)} activeOpacity={0.7} style={s.eyeBtn}>
+                                            <Ionicons name={showBalance ? "eye-outline" : "eye-off-outline"} size={14} color="#FDE68A" />
+                                        </TouchableOpacity>
+                                    </View>
+
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                        <View style={s.statusPill}>
+                                            <View style={s.statusDot} />
+                                            <Text style={s.statusPillText}>Active</Text>
+                                        </View>
+                                        <View style={s.atmFlipChip}>
+                                            <Ionicons name="sync" size={10.5} color="#FDE68A" />
+                                            <Text style={s.atmFlipChipTxt}>3D</Text>
+                                        </View>
+                                    </View>
+                                </View>
+
+                                {/* Numeric Balance Display */}
+                                <View style={s.balanceAmountRow}>
+                                    <Text style={s.currencySymbol}>₦</Text>
+                                    {showBalance ? (
+                                        <View style={s.balanceValueRow}>
+                                            <Text style={s.balanceMainText}>{balanceWhole}</Text>
+                                            <Text style={s.balanceDecText}>.{balanceDecimal}</Text>
+                                        </View>
+                                    ) : (
+                                        <Text style={s.balanceMainText}>••••••••</Text>
+                                    )}
+                                </View>
+
+                                {/* Quick Action Buttons — Fund Wallet & Transfer (NO Withdraw) */}
+                                <View style={s.actionButtonsRow}>
+                                    <TouchableOpacity
+                                        onPress={() => setFundModalVisible(true)}
+                                        style={s.fundWalletBtn}
+                                        activeOpacity={0.85}
+                                    >
+                                        <Ionicons name="add-circle" size={16} color="#020617" />
+                                        <Text style={s.fundWalletBtnText}>Fund Wallet</Text>
+                                    </TouchableOpacity>
+
+                                    <TouchableOpacity
+                                        onPress={() => router.push('/(app)/transfer')}
+                                        style={s.transferGhostBtn}
+                                        activeOpacity={0.85}
+                                    >
+                                        <Ionicons name="paper-plane" size={14} color="#FDE68A" />
+                                        <Text style={s.transferGhostBtnText}>Transfer</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            </LinearGradient>
+                        </TouchableOpacity>
+                    </Animated.View>
+
+                    {/* BACK FACE: LIVE INFLOW/OUTFLOW & AUTOMATED DEPOSIT FEE RULES */}
+                    <Animated.View
+                        pointerEvents={atmFlipped ? 'auto' : 'none'}
+                        style={[
+                            s.atmFace,
+                            s.atmFaceBack,
+                            {
+                                opacity: atmBackOpacity,
+                                transform: [{ perspective: 1100 }, { rotateY: atmBackRotate }],
+                            },
+                        ]}
+                    >
+                        <TouchableOpacity activeOpacity={0.95} onPress={handleToggleAtmFlip} style={{ flex: 1 }}>
+                            <LinearGradient
+                                colors={['#061A2C', '#0A2E47', '#064E3B']}
+                                style={s.atmBackGrad}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 1 }}
+                            >
+                                <View style={s.cardTopRow}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                                        <Ionicons name="stats-chart" size={13} color="#34D399" />
+                                        <Text style={[s.balanceTitleText, { color: '#A7F3D0' }]}>CASHFLOW &amp; DEPOSIT FEES</Text>
+                                    </View>
+                                    <View style={s.atmFlipChip}>
+                                        <Ionicons name="return-up-back" size={11} color="#A7F3D0" />
+                                        <Text style={[s.atmFlipChipTxt, { color: '#A7F3D0' }]}>Return</Text>
+                                    </View>
+                                </View>
+
+                                <View style={{ flexDirection: 'row', gap: 8 }}>
+                                    <View style={s.atmBackStatBox}>
+                                        <Text style={s.atmBackStatLbl}>TOTAL INFLOW</Text>
+                                        <Text style={[s.atmBackStatVal, { color: '#6EE7B7' }]} numberOfLines={1}>
+                                            ₦{totalIn.toLocaleString('en-NG', { minimumFractionDigits: 0 })}
+                                        </Text>
+                                    </View>
+                                    <View style={s.atmBackStatBox}>
+                                        <Text style={s.atmBackStatLbl}>TOTAL SPENT</Text>
+                                        <Text style={[s.atmBackStatVal, { color: '#FDE68A' }]} numberOfLines={1}>
+                                            ₦{totalOut.toLocaleString('en-NG', { minimumFractionDigits: 0 })}
+                                        </Text>
+                                    </View>
+                                </View>
+
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <Text style={{ color: '#CBD5E1', fontSize: 10, fontWeight: '700' }}>
+                                        Fee: &lt;₦{feeThreshold.toLocaleString()} = ₦{feeUnder} • ₦{feeThreshold.toLocaleString()}+ = {feeAbove}%
+                                    </Text>
+                                    <Text style={{ color: '#4ADE80', fontSize: 9.5, fontWeight: '900' }}>AUTO-CREDIT ⚡</Text>
+                                </View>
+                            </LinearGradient>
+                        </TouchableOpacity>
+                    </Animated.View>
+                </Animated.View>
+
                 {/* Dynamic Banners */}
                 <DynamicBanners placement="wallet" />
 
                 {/* Automated Dedicated Bank Accounts (Dual / Multi Bank Support) */}
-                <View style={s.sectionBox}>
+                <Animated.View
+                    ref={guide.registerTarget('accounts')}
+                    collapsable={false}
+                    onLayout={guide.registerLayoutY('accounts')}
+                    style={[s.sectionBox, guide.getSpotlightAnimStyle('accounts')]}
+                >
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                         <Text style={s.sectionHeaderTitle}>
                             Automated Dedicated Bank Account{virtualAccounts.length > 1 ? 's' : ''}
@@ -563,7 +772,9 @@ export default function WalletScreen() {
 
                     {virtualAccounts.length > 0 ? (
                         <View style={{ gap: 10 }}>
-                            {virtualAccounts.map((va, idx) => (
+                            {virtualAccounts.map((va, idx) => {
+                                const isCopied = copiedAcct === va.account_number;
+                                return (
                                 <View key={va.id || idx} style={s.virtualBankCard}>
                                     <View style={s.vCardTopRow}>
                                         <View style={s.bankNamePill}>
@@ -592,15 +803,26 @@ export default function WalletScreen() {
 
                                         <TouchableOpacity
                                             onPress={() => copyToClipboard(va.account_number)}
-                                            style={s.copyPillBtn}
+                                            style={[
+                                                s.copyPillBtn,
+                                                isCopied && { backgroundColor: 'rgba(16, 185, 129, 0.24)', borderColor: '#34D399' }
+                                            ]}
                                             activeOpacity={0.75}
                                         >
-                                            <Ionicons name="copy-outline" size={12} color="#F59E0B" style={{ marginRight: 3 }} />
-                                            <Text style={s.copyPillBtnText}>Copy</Text>
+                                            <Ionicons
+                                                name={isCopied ? "checkmark-circle" : "copy-outline"}
+                                                size={12}
+                                                color={isCopied ? "#34D399" : "#F59E0B"}
+                                                style={{ marginRight: 4 }}
+                                            />
+                                            <Text style={[s.copyPillBtnText, isCopied && { color: '#6EE7B7' }]}>
+                                                {isCopied ? 'Copied!' : 'Copy'}
+                                            </Text>
                                         </TouchableOpacity>
                                     </View>
                                 </View>
-                            ))}
+                                );
+                            })}
 
                             {/* Prompt to unlock 2nd account if user only has 1 account and no BVN yet */}
                             {virtualAccounts.length === 1 && !userBvn && (
@@ -653,10 +875,15 @@ export default function WalletScreen() {
                             </Text>
                         </View>
                     </View>
-                </View>
+                </Animated.View>
 
-
-                {/* Compact Financial KPI Summary */}
+                {/* Compact Financial KPI Summary & Recent Activity (Spotlight Target: activity) */}
+                <Animated.View
+                    ref={guide.registerTarget('activity')}
+                    collapsable={false}
+                    onLayout={guide.registerLayoutY('activity')}
+                    style={guide.getSpotlightAnimStyle('activity')}
+                >
                 <View style={s.kpiGridRow}>
                     <View style={[s.kpiCard, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
                         <View style={[s.kpiIconCircle, { backgroundColor: '#10B981' }]}>
@@ -699,8 +926,10 @@ export default function WalletScreen() {
                                 const iconConfig = getTransactionIcon(tx.type);
 
                                 return (
-                                    <View
+                                    <TouchableOpacity
                                         key={tx.id || index}
+                                        onPress={() => router.push('/(app)/history')}
+                                        activeOpacity={0.75}
                                         style={[
                                             s.txItemRow,
                                             index === recentTransactions.length - 1 && { borderBottomWidth: 0 },
@@ -731,7 +960,7 @@ export default function WalletScreen() {
                                                 </Text>
                                             </View>
                                         </View>
-                                    </View>
+                                    </TouchableOpacity>
                                 );
                             })}
                         </View>
@@ -743,6 +972,7 @@ export default function WalletScreen() {
                         </View>
                     )}
                 </View>
+                </Animated.View>
             </ScrollView>
 
             {/* FUND WALLET INTERACTIVE MODAL OVERLAY */}
@@ -1281,6 +1511,9 @@ export default function WalletScreen() {
                     </View>
                 </View>
             </Modal>
+
+            {/* ── LUMINOUS 3D FROSTED LIGHT-GLASS SPOTLIGHT GUIDE ── */}
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
         </View>
     );
 }
@@ -1372,13 +1605,152 @@ const s = StyleSheet.create({
         elevation: 6,
         zIndex: 30,
     },
+    headerUtilityStrip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 7,
+        paddingVertical: 2,
+    },
+    headerUtilityPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        backgroundColor: 'rgba(255, 255, 255, 0.11)',
+        paddingHorizontal: 10,
+        paddingVertical: 5.5,
+        borderRadius: 11,
+        borderWidth: 1,
+        borderBottomWidth: 2,
+        borderColor: 'rgba(255, 255, 255, 0.18)',
+    },
+    headerUtilityText: {
+        color: '#F8FAFC',
+        fontSize: 10.5,
+        fontWeight: '800',
+    },
+    webContainer: {
+        alignSelf: 'center',
+        width: '100%',
+        maxWidth: 680,
+    },
+    atmOuter: {
+        height: 178,
+        marginTop: 12,
+        marginBottom: 14,
+        position: 'relative',
+    },
+    atmFace: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backfaceVisibility: 'hidden',
+    },
+    atmFaceBack: {
+        zIndex: 2,
+    },
     balanceCard: {
-        borderRadius: 18,
-        padding: 14,
-        borderColor: 'rgba(245, 158, 11, 0.35)',
-        borderWidth: 1.2,
+        flex: 1,
+        borderRadius: 22,
+        padding: 16,
+        borderColor: 'rgba(245, 166, 35, 0.56)',
+        borderWidth: 1.5,
+        borderBottomWidth: 4,
         position: 'relative',
         overflow: 'hidden',
+        justifyContent: 'space-between',
+        shadowColor: '#050C1F',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.24,
+        shadowRadius: 14,
+        elevation: 8,
+    },
+    atmBackGrad: {
+        flex: 1,
+        borderRadius: 22,
+        padding: 16,
+        borderColor: 'rgba(52, 211, 153, 0.52)',
+        borderWidth: 1.5,
+        borderBottomWidth: 4,
+        position: 'relative',
+        overflow: 'hidden',
+        justifyContent: 'space-between',
+        shadowColor: '#061A2C',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.24,
+        shadowRadius: 14,
+        elevation: 8,
+    },
+    atmOrbBottomLeft: {
+        position: 'absolute',
+        left: -28,
+        bottom: -36,
+        width: 96,
+        height: 96,
+        borderRadius: 48,
+        backgroundColor: 'rgba(16, 185, 129, 0.11)',
+    },
+    emvChipMini: {
+        width: 24,
+        height: 17,
+        borderRadius: 4,
+        borderWidth: 0.8,
+        borderColor: 'rgba(255, 255, 255, 0.45)',
+    },
+    atmFlipChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 3,
+        backgroundColor: 'rgba(245, 166, 35, 0.18)',
+        paddingHorizontal: 7,
+        paddingVertical: 3,
+        borderRadius: 9,
+        borderWidth: 1,
+        borderColor: 'rgba(245, 166, 35, 0.45)',
+    },
+    atmFlipChipTxt: {
+        color: '#FDE68A',
+        fontSize: 9,
+        fontWeight: '900',
+    },
+    atmBackStatBox: {
+        flex: 1,
+        backgroundColor: 'rgba(255, 255, 255, 0.09)',
+        borderRadius: 12,
+        paddingHorizontal: 11,
+        paddingVertical: 8,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.16)',
+    },
+    atmBackStatLbl: {
+        color: '#94A3B8',
+        fontSize: 8.5,
+        fontWeight: '800',
+        letterSpacing: 0.5,
+    },
+    atmBackStatVal: {
+        fontSize: 15,
+        fontWeight: '900',
+        marginTop: 2,
+    },
+    transferGhostBtn: {
+        flex: 0.85,
+        height: 40,
+        borderRadius: 13,
+        backgroundColor: 'rgba(255, 255, 255, 0.10)',
+        borderColor: 'rgba(245, 166, 35, 0.45)',
+        borderWidth: 1,
+        borderBottomWidth: 3,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 5,
+    },
+    transferGhostBtnText: {
+        color: '#FDE68A',
+        fontSize: 12,
+        fontWeight: '900',
     },
     ambientGlowCircle: {
         position: 'absolute',
@@ -1478,23 +1850,25 @@ const s = StyleSheet.create({
         gap: 10,
     },
     fundWalletBtn: {
-        flex: 1,
-        height: 38,
-        borderRadius: 11,
+        flex: 1.25,
+        height: 40,
+        borderRadius: 13,
         backgroundColor: '#F59E0B',
+        borderBottomWidth: 3.5,
+        borderBottomColor: '#B45309',
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 5,
         shadowColor: '#F59E0B',
         shadowOffset: { width: 0, height: 3 },
-        shadowOpacity: 0.2,
+        shadowOpacity: 0.25,
         shadowRadius: 6,
         elevation: 3,
     },
     fundWalletBtnText: {
         color: '#020617',
-        fontSize: 11.5,
+        fontSize: 12,
         fontWeight: '900',
     },
     withdrawBtn: {
@@ -1519,29 +1893,30 @@ const s = StyleSheet.create({
     },
     scrollContentPadding: {
         paddingHorizontal: 16,
-        paddingBottom: 90,
+        paddingBottom: 120,
     },
     sectionBox: {
-        marginBottom: 12,
+        marginBottom: 14,
     },
     sectionHeaderTitle: {
         color: '#0F172A',
-        fontSize: 12.5,
+        fontSize: 13,
         fontWeight: '900',
         marginBottom: 8,
         letterSpacing: -0.2,
     },
     virtualBankCard: {
-        backgroundColor: '#0F172A',
-        borderRadius: 14,
-        padding: 12,
-        borderWidth: 1,
-        borderColor: 'rgba(245, 158, 11, 0.35)',
-        shadowColor: '#0F172A',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.08,
-        shadowRadius: 8,
-        elevation: 2,
+        backgroundColor: '#0B1736',
+        borderRadius: 20,
+        padding: 14,
+        borderWidth: 1.2,
+        borderBottomWidth: 4,
+        borderColor: 'rgba(245, 166, 35, 0.48)',
+        shadowColor: '#050C1F',
+        shadowOffset: { width: 0, height: 5 },
+        shadowOpacity: 0.14,
+        shadowRadius: 10,
+        elevation: 4,
     },
     vCardTopRow: {
         flexDirection: 'row',
@@ -1736,9 +2111,10 @@ const s = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        padding: 10,
-        borderRadius: 14,
+        padding: 12,
+        borderRadius: 18,
         borderWidth: 1,
+        borderBottomWidth: 4,
     },
     kpiIconCircle: {
         width: 28,
@@ -1771,15 +2147,16 @@ const s = StyleSheet.create({
     },
     txListCard: {
         backgroundColor: '#FFFFFF',
-        borderRadius: 16,
-        padding: 4,
+        borderRadius: 20,
+        padding: 6,
         borderWidth: 1,
-        borderColor: '#E2E8F0',
-        shadowColor: '#0F172A',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.03,
-        shadowRadius: 4,
-        elevation: 1,
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
+        shadowColor: '#0D1B3E',
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.05,
+        shadowRadius: 6,
+        elevation: 2,
     },
     txItemRow: {
         flexDirection: 'row',
@@ -1833,12 +2210,13 @@ const s = StyleSheet.create({
     },
     emptyTxBox: {
         backgroundColor: '#FFFFFF',
-        borderRadius: 16,
-        padding: 20,
+        borderRadius: 20,
+        padding: 22,
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: 1,
-        borderColor: '#E2E8F0',
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
     },
     emptyTxTitle: {
         color: '#0F172A',
