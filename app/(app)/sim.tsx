@@ -1,4 +1,4 @@
-import { View, Text, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Image, Platform, StyleSheet, RefreshControl, Modal, Pressable, Animated, Easing, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Image, Platform, StyleSheet, RefreshControl, Modal, Pressable, Animated, Easing, useWindowDimensions } from 'react-native';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -30,6 +30,21 @@ const T = {
     blue: '#2563eb',
 };
 
+type CardFinishId = 'signature' | 'royal_gold' | 'obsidian' | 'emerald';
+
+const CARD_FINISHES: Array<{
+    id: CardFinishId;
+    label: string;
+    swatch: string;
+    grad: [string, string, string] | null;
+    border: string;
+}> = [
+    { id: 'signature', label: 'Carrier', swatch: '#2563EB', grad: null, border: 'rgba(245, 166, 35, 0.62)' },
+    { id: 'royal_gold', label: 'Royal Gold', swatch: '#F59E0B', grad: ['#451A03', '#92400E', '#0F172A'], border: '#FDE047' },
+    { id: 'obsidian', label: 'Obsidian', swatch: '#0F172A', grad: ['#020617', '#1E293B', '#090D1F'], border: '#94A3B8' },
+    { id: 'emerald', label: 'Emerald', swatch: '#059669', grad: ['#064E3B', '#0F766E', '#042F2E'], border: '#34D399' },
+];
+
 const SIM_NETWORKS_META: Record<string, {
     logo: any;
     color: string;
@@ -38,6 +53,9 @@ const SIM_NETWORKS_META: Record<string, {
     lightBg: string;
     tag: string;
     speed: string;
+    category: 'broadband' | 'voice';
+    signalBars: number;
+    iccidPrefix: string;
     features: string[];
 }> = {
     ratel: {
@@ -48,7 +66,10 @@ const SIM_NETWORKS_META: Record<string, {
         lightBg: '#FEF3C7',
         tag: 'Instant 4G/LTE',
         speed: 'High Speed LTE',
-        features: ['Instant API Line Assignment', 'Voice & Unlimited Data'],
+        category: 'voice',
+        signalBars: 4,
+        iccidPrefix: '8923 4018',
+        features: ['Instant API Line', 'HD Voice & Data', 'Router Ready'],
     },
     kirani: {
         logo: require('../../assets/images/kirani.png'),
@@ -57,8 +78,11 @@ const SIM_NETWORKS_META: Record<string, {
         gradMid: '#0F1F4B',
         lightBg: '#EFF6FF',
         tag: 'Fast 4G Broadband',
-        speed: 'Multi-band 4G',
-        features: ['Nationwide Coverage', 'HD Voice & Bundles'],
+        speed: 'Multi-band 4G+',
+        category: 'broadband',
+        signalBars: 4,
+        iccidPrefix: '8923 4025',
+        features: ['Nationwide 4G', 'HD Voice & Data', 'Fast Provision'],
     },
     alpha: {
         logo: require('../../assets/images/alpha_logo.png'),
@@ -68,7 +92,10 @@ const SIM_NETWORKS_META: Record<string, {
         lightBg: '#FEF2F2',
         tag: 'Unlimited Telecom',
         speed: 'Ultra Fast Data',
-        features: ['Zero Buffering', 'Unlimited Bundles'],
+        category: 'broadband',
+        signalBars: 4,
+        iccidPrefix: '8923 4031',
+        features: ['Zero Buffering', 'Unlimited Plans', 'MiFi Support'],
     },
     smile: {
         logo: require('../../assets/images/smile_logo.png'),
@@ -78,7 +105,10 @@ const SIM_NETWORKS_META: Record<string, {
         lightBg: '#FDF2F8',
         tag: 'SuperFast 4G LTE',
         speed: '4G LTE Broadband',
-        features: ['Broadband & Router Ready', 'SmileVoice Compatible'],
+        category: 'broadband',
+        signalBars: 4,
+        iccidPrefix: '8923 4049',
+        features: ['Router & MiFi Ready', 'SmileVoice HD', 'True 4G LTE'],
     },
     sahal: {
         logo: require('../../assets/images/sahal.png'),
@@ -88,7 +118,10 @@ const SIM_NETWORKS_META: Record<string, {
         lightBg: '#FFF1F2',
         tag: 'Sahal Telecom 4G',
         speed: '4G LTE Cellular',
-        features: ['Dedicated SIM', 'Instant Provisioning'],
+        category: 'voice',
+        signalBars: 4,
+        iccidPrefix: '8923 4052',
+        features: ['Dedicated SIM', 'Instant Provision', 'Low-Cost Data'],
     },
     vitel: {
         logo: require('../../assets/images/vitel.png'),
@@ -98,7 +131,10 @@ const SIM_NETWORKS_META: Record<string, {
         lightBg: '#EEF2FF',
         tag: 'Special Carrier',
         speed: '4G LTE Voice',
-        features: ['Corporate Ready', 'Multi-device Compatible'],
+        category: 'voice',
+        signalBars: 4,
+        iccidPrefix: '8923 4067',
+        features: ['Corporate Ready', 'Multi-Device', 'Priority Line'],
     },
 };
 
@@ -118,6 +154,13 @@ function SimCardScreenContent() {
     const [loadingPlans, setLoadingPlans] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [showNetworkModal, setShowNetworkModal] = useState(false);
+
+    // Interactive Studio States
+    const [cardFinish, setCardFinish] = useState<CardFinishId>('signature');
+    const [isCardFlipped, setIsCardFlipped] = useState(false);
+    const [carrierFilter, setCarrierFilter] = useState<'all' | 'broadband' | 'voice' | 'lowest'>('all');
+    const [recentSimOrders, setRecentSimOrders] = useState<any[]>([]);
+    const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
     // Flow states
     const [showSecurityModal, setShowSecurityModal] = useState(false);
@@ -148,8 +191,8 @@ function SimCardScreenContent() {
     const targetRefs = useRef<Partial<Record<SimTourKey, any>>>({});
     const sectionYRef = useRef<{ card: number; providers: number; summary: number }>({
         card: 0,
-        providers: 220,
-        summary: 520,
+        providers: 260,
+        summary: 580,
     });
 
     // 3D Motion & Spring Animations
@@ -169,6 +212,7 @@ function SimCardScreenContent() {
 
     const headerShimmer = useRef(new Animated.Value(-1)).current;
     const cardPop = useRef(new Animated.Value(1)).current;
+    const cardFlipAnim = useRef(new Animated.Value(0)).current;
     const cardSheen = useRef(new Animated.Value(-160)).current;
     const payPop = useRef(new Animated.Value(1)).current;
     const progressAnim = useRef(new Animated.Value(0)).current;
@@ -184,9 +228,44 @@ function SimCardScreenContent() {
         payPop.setValue(0.95);
         Animated.parallel([
             Animated.spring(cardPop, { toValue: 1, friction: 5.2, tension: 95, useNativeDriver: useNative }),
-            Animated.timing(cardSheen, { toValue: 440, duration: 760, easing: Easing.out(Easing.cubic), useNativeDriver: useNative }),
+            Animated.timing(cardSheen, { toValue: 460, duration: 760, easing: Easing.out(Easing.cubic), useNativeDriver: useNative }),
             Animated.spring(payPop, { toValue: 1, friction: 5.5, tension: 110, useNativeDriver: useNative }),
         ]).start();
+    };
+
+    const handleFlipCard = () => {
+        try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+        const nextFlipped = !isCardFlipped;
+        setIsCardFlipped(nextFlipped);
+        const useNative = Platform.OS !== 'web';
+        cardSheen.setValue(-160);
+        Animated.parallel([
+            Animated.spring(cardFlipAnim, {
+                toValue: nextFlipped ? 1 : 0,
+                friction: 7,
+                tension: 65,
+                useNativeDriver: useNative,
+            }),
+            Animated.timing(cardSheen, {
+                toValue: 460,
+                duration: 720,
+                easing: Easing.out(Easing.cubic),
+                useNativeDriver: useNative,
+            }),
+        ]).start();
+    };
+
+    const handleCopyText = async (value: string, key: string) => {
+        const clean = String(value || '').trim();
+        if (!clean) return;
+        try {
+            await Clipboard.setStringAsync(clean);
+            try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
+            setCopiedKey(key);
+            setTimeout(() => {
+                setCopiedKey(prev => (prev === key ? null : prev));
+            }, 2000);
+        } catch {}
     };
 
     // Staggered 3D cascade entrance on screen open
@@ -197,7 +276,11 @@ function SimCardScreenContent() {
             Animated.spring(enter2, { toValue: 1, friction: 7, tension: 75, useNativeDriver: useNative }),
             Animated.spring(enter3, { toValue: 1, friction: 7, tension: 75, useNativeDriver: useNative }),
         ]).start();
-    }, [enter1, enter2, enter3]);
+        // Initial specular sheen across the 3D SIM card
+        setTimeout(() => {
+            Animated.timing(cardSheen, { toValue: 460, duration: 900, easing: Easing.out(Easing.cubic), useNativeDriver: useNative }).start();
+        }, 450);
+    }, [enter1, enter2, enter3, cardSheen]);
 
     // Native-only diagonal header sheen (zero JS loop lag on Web!)
     useEffect(() => {
@@ -239,9 +322,9 @@ function SimCardScreenContent() {
                 icon: 'hardware-chip' as const,
                 accent: ['#0EA5E9', '#0369A1'] as [string, string],
                 accentColor: '#0284C7',
-                tag: '3D SIM PREVIEW',
-                title: 'Interactive 3D SIM Card',
-                desc: 'Watch your live metallic 3D SIM card update instantly with your chosen carrier logo, speed tier, assigned line, and activation fee.',
+                tag: '3D FLIP SIM CARD',
+                title: 'Interactive 3D Metallic SIM',
+                desc: 'Tap the 3D metallic SIM card to flip it in 3D and inspect full carrier specs, or switch metallic finishes (Carrier, Royal Gold, Obsidian, Emerald)!',
             },
             {
                 key: 'providers' as SimTourKey,
@@ -249,17 +332,17 @@ function SimCardScreenContent() {
                 accent: ['#8B5CF6', '#6D28D9'] as [string, string],
                 accentColor: '#7C3AED',
                 tag: 'STEP 1 • CARRIER',
-                title: 'Select 3D SIM Provider',
-                desc: 'Tap any 3D carrier card (Kirani, Ratel, Alpha, Smile, Sahal, or VITEL) in 1 click to compare features and live activation pricing.',
+                title: 'Filter & Pick 3D Carrier',
+                desc: 'Filter by Broadband, Voice & Data, or Lowest Price — then tap any 3D carrier card (Kirani, Ratel, Alpha, Smile, Sahal, VITEL) in 1 click.',
             },
             {
                 key: 'summary' as SimTourKey,
                 icon: 'shield-checkmark' as const,
                 accent: ['#10B981', '#047857'] as [string, string],
                 accentColor: '#059669',
-                tag: 'ORDER DETAILS',
-                title: 'Instant API Provisioning',
-                desc: 'Review included carrier perks and your live balance check here. Protected by our 100% Zero-Deduction Guarantee if activation fails.',
+                tag: 'ACTIVATION VAULT',
+                title: 'Coverage Meter & Escrow',
+                desc: 'Review included perks, live wallet coverage meter, and quick Buy Data / History links. Protected by 100% Zero-Deduction Escrow.',
             },
             {
                 key: 'pay' as SimTourKey,
@@ -268,7 +351,7 @@ function SimCardScreenContent() {
                 accentColor: '#2563EB',
                 tag: 'INSTANT ACTIVATE',
                 title: 'Pay & Activate in Seconds',
-                desc: 'Tap Pay & Activate below, enter your 4-digit security PIN, and receive your assigned SIM line number immediately!',
+                desc: 'Tap Pay & Activate below, enter your 4-digit security PIN, and receive your live assigned SIM line number immediately!',
             },
         ],
         []
@@ -575,15 +658,28 @@ function SimCardScreenContent() {
             const { data: { user: authUser } } = await supabase.auth.getUser();
             if (authUser) {
                 setUser(authUser);
-                const { data: profile } = await supabase
-                    .from('profiles')
-                    .select('balance, phone, full_name, email')
-                    .eq('id', authUser.id)
-                    .maybeSingle();
-
-                if (profile) {
-                    setBalance(Number(profile.balance || 0));
-                }
+                await Promise.allSettled([
+                    supabase
+                        .from('profiles')
+                        .select('balance, phone, full_name, email')
+                        .eq('id', authUser.id)
+                        .maybeSingle()
+                        .then(({ data: profile }) => {
+                            if (profile) setBalance(Number(profile.balance || 0));
+                        }),
+                    supabase
+                        .from('transactions')
+                        .select('id, amount, status, reference, description, created_at')
+                        .eq('user_id', authUser.id)
+                        .ilike('type', '%sim%')
+                        .order('created_at', { ascending: false })
+                        .limit(5)
+                        .then(({ data: txns }) => {
+                            if (txns && Array.isArray(txns)) {
+                                setRecentSimOrders(txns);
+                            }
+                        }),
+                ]);
             }
 
             const plans = await KetawancyService.getSimPlans();
@@ -650,7 +746,7 @@ function SimCardScreenContent() {
         loadData();
     };
 
-    const getPlanMeta = (plan: KetawancySimPlan) => {
+    const getPlanMeta = useCallback((plan: KetawancySimPlan) => {
         const key = (plan.network || plan.name || '').toLowerCase();
         if (key.includes('ratel')) return SIM_NETWORKS_META.ratel;
         if (key.includes('kirani')) return SIM_NETWORKS_META.kirani;
@@ -659,13 +755,35 @@ function SimCardScreenContent() {
         if (key.includes('sahal')) return SIM_NETWORKS_META.sahal;
         if (key.includes('vitel')) return SIM_NETWORKS_META.vitel;
         return SIM_NETWORKS_META.kirani;
-    };
+    }, []);
+
+    // Lowest price & filtered carriers for smart comparison
+    const lowestPriceId = useMemo(() => {
+        if (!simPlans.length) return null;
+        return simPlans.reduce((best, cur) => (cur.price < best.price ? cur : best), simPlans[0])._id;
+    }, [simPlans]);
+
+    const displayedPlans = useMemo(() => {
+        let list = [...simPlans];
+        if (carrierFilter === 'broadband') {
+            list = list.filter(p => getPlanMeta(p).category === 'broadband');
+        } else if (carrierFilter === 'voice') {
+            list = list.filter(p => getPlanMeta(p).category === 'voice');
+        } else if (carrierFilter === 'lowest') {
+            list.sort((a, b) => a.price - b.price);
+        }
+        return list.length > 0 ? list : simPlans;
+    }, [simPlans, carrierFilter, getPlanMeta]);
 
     const handleSelectPlan = (plan: KetawancySimPlan) => {
         try {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         } catch {}
         setSelectedPlan(plan);
+        if (isCardFlipped) {
+            setIsCardFlipped(false);
+            Animated.spring(cardFlipAnim, { toValue: 0, friction: 7, tension: 65, useNativeDriver: Platform.OS !== 'web' }).start();
+        }
         triggerCardPop();
     };
 
@@ -723,6 +841,7 @@ function SimCardScreenContent() {
                     date: new Date().toLocaleDateString(),
                 };
                 setPurchasedSim(assignedSim);
+                loadData();
 
                 const assignedPhone = result.simCard?.number || 'Assigned by Provider';
                 showAlert(
@@ -742,8 +861,24 @@ function SimCardScreenContent() {
     };
 
     const activeMeta = selectedPlan ? getPlanMeta(selectedPlan) : SIM_NETWORKS_META.kirani;
+    const activeFinish = CARD_FINISHES.find(f => f.id === cardFinish) || CARD_FINISHES[0];
+    const activeCardGradient: [string, string, string] = activeFinish.grad || [activeMeta.gradStart, activeMeta.gradMid, '#050B1D'];
     const isSufficientBalance = balance === null || !selectedPlan || balance >= selectedPlan.price;
+    const balanceCoveragePct = selectedPlan && balance !== null && selectedPlan.price > 0
+        ? Math.min(100, Math.round((balance / selectedPlan.price) * 100))
+        : 100;
+    const shortfallAmount = selectedPlan && balance !== null ? Math.max(0, selectedPlan.price - balance) : 0;
     const isPayReady = Boolean(selectedPlan && !processing && !isMaintenance && isSufficientBalance);
+
+    // 3D Card Flip Interpolations
+    const flipRotateY = cardFlipAnim.interpolate({
+        inputRange: [0, 0.5, 1],
+        outputRange: ['0deg', '90deg', '0deg'],
+    });
+    const flipScale = cardFlipAnim.interpolate({
+        inputRange: [0, 0.5, 1],
+        outputRange: [1, 0.94, 1],
+    });
 
     return (
         <View style={s.pageWrapper}>
@@ -893,8 +1028,8 @@ function SimCardScreenContent() {
                 >
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
                         {[
-                            { n: '1', label: 'Provider', done: Boolean(selectedPlan) },
-                            { n: '2', label: 'Preview', done: Boolean(selectedPlan) },
+                            { n: '1', label: 'Carrier', done: Boolean(selectedPlan) },
+                            { n: '2', label: '3D Card', done: Boolean(selectedPlan) },
                             { n: '3', label: 'Activate', done: Boolean(purchasedSim) },
                         ].map((st, idx) => (
                             <View key={st.n} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -967,7 +1102,7 @@ function SimCardScreenContent() {
                     </View>
                 )}
 
-                {/* ── 2. FLAGSHIP 3D METALLIC INTERACTIVE SIM CARD SHOWCASE ── */}
+                {/* ── 2. FLAGSHIP 3D FLIPPABLE METALLIC SIM CARD STUDIO ── */}
                 {selectedPlan && (
                     <Animated.View
                         ref={(el) => { targetRefs.current.card = el; }}
@@ -977,116 +1112,229 @@ function SimCardScreenContent() {
                         }}
                         style={[{ marginBottom: 15 }, getSpotlightAnimStyle('card', enter1)]}
                     >
-                        <Animated.View style={{ transform: [{ scale: cardPop }] }}>
-                            <View
+                        <TouchableOpacity onPress={handleFlipCard} activeOpacity={0.94}>
+                            <Animated.View
                                 style={{
-                                    borderRadius: 24,
-                                    overflow: 'hidden',
-                                    borderWidth: 1.5,
-                                    borderBottomWidth: 5,
-                                    borderColor: 'rgba(245, 166, 35, 0.55)',
-                                    shadowColor: activeMeta.color,
-                                    shadowOffset: { width: 0, height: 10 },
-                                    shadowOpacity: 0.28,
-                                    shadowRadius: 16,
-                                    elevation: 10,
+                                    transform: [
+                                        { perspective: 1100 },
+                                        { scale: cardPop },
+                                        { scale: flipScale },
+                                        { rotateY: flipRotateY },
+                                    ],
                                 }}
                             >
-                                <LinearGradient
-                                    colors={[activeMeta.gradStart, activeMeta.gradMid, '#050B1D']}
-                                    start={{ x: 0, y: 0 }}
-                                    end={{ x: 1, y: 1 }}
-                                    style={{ padding: 18, position: 'relative', overflow: 'hidden' }}
+                                <View
+                                    style={{
+                                        borderRadius: 24,
+                                        borderTopRightRadius: 42,
+                                        overflow: 'hidden',
+                                        borderWidth: 1.5,
+                                        borderBottomWidth: 5.5,
+                                        borderColor: activeFinish.border,
+                                        shadowColor: activeMeta.color,
+                                        shadowOffset: { width: 0, height: 12 },
+                                        shadowOpacity: 0.30,
+                                        shadowRadius: 18,
+                                        elevation: 11,
+                                    }}
                                 >
-                                    {/* 3D Decorative Metallic Rings & One-Shot Specular Sheen */}
-                                    <View pointerEvents="none" style={{ position: 'absolute', right: -30, top: -32, width: 136, height: 136, borderRadius: 68, borderWidth: 16, borderColor: 'rgba(255,255,255,0.08)' }} />
-                                    <View pointerEvents="none" style={{ position: 'absolute', left: -24, bottom: -36, width: 112, height: 112, borderRadius: 56, backgroundColor: 'rgba(245, 166, 35, 0.10)' }} />
-                                    <Animated.View
-                                        pointerEvents="none"
-                                        style={{
-                                            position: 'absolute',
-                                            top: -40,
-                                            bottom: -40,
-                                            width: 58,
-                                            backgroundColor: 'rgba(255, 255, 255, 0.16)',
-                                            transform: [{ translateX: cardSheen }, { rotate: '22deg' }],
-                                        }}
-                                    />
+                                    <LinearGradient
+                                        colors={activeCardGradient}
+                                        start={{ x: 0, y: 0 }}
+                                        end={{ x: 1, y: 1 }}
+                                        style={{ padding: 18, minHeight: 204, justifyContent: 'space-between', position: 'relative', overflow: 'hidden' }}
+                                    >
+                                        {/* Holographic Metallic Rings & Specular Glint Sweep */}
+                                        <View pointerEvents="none" style={{ position: 'absolute', right: -34, top: -34, width: 148, height: 148, borderRadius: 74, borderWidth: 16, borderColor: 'rgba(255,255,255,0.08)' }} />
+                                        <View pointerEvents="none" style={{ position: 'absolute', left: -28, bottom: -38, width: 120, height: 120, borderRadius: 60, backgroundColor: 'rgba(245, 166, 35, 0.12)' }} />
+                                        <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 20, right: 44, height: 1.5, backgroundColor: 'rgba(255,255,255,0.28)' }} />
+                                        <Animated.View
+                                            pointerEvents="none"
+                                            style={{
+                                                position: 'absolute',
+                                                top: -45,
+                                                bottom: -45,
+                                                width: 64,
+                                                backgroundColor: 'rgba(255, 255, 255, 0.18)',
+                                                transform: [{ translateX: cardSheen }, { rotate: '22deg' }],
+                                            }}
+                                        />
 
-                                    {/* Top Row: 3D Gold SIM Chip + Live Badge + Carrier Logo Pedestal */}
-                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                                            <LinearGradient
-                                                colors={['#FDE68A', '#F5A623', '#B45309']}
-                                                start={{ x: 0, y: 0 }}
-                                                end={{ x: 1, y: 1 }}
-                                                style={s.chipGraphic}
-                                            >
-                                                <View style={s.chipLineHoriz} />
-                                                <View style={s.chipLineVert} />
-                                                <Ionicons name="hardware-chip" size={18} color="#451A03" />
-                                            </LinearGradient>
-                                            <View>
-                                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                                    <View style={{ width: 6.5, height: 6.5, borderRadius: 3.5, backgroundColor: '#4ADE80' }} />
-                                                    <Text style={{ fontSize: 9.5, fontWeight: '900', color: '#86EFAC', letterSpacing: 0.7 }}>
-                                                        API INSTANT SIM
+                                        {!isCardFlipped ? (
+                                            /* ── FRONT FACE: HOLOGRAPHIC 3D METALLIC SIM CARD ── */
+                                            <>
+                                                {/* Top Row: 3D Gold Multi-Pad Chip + Live Signal + Carrier Logo */}
+                                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                                                        <LinearGradient
+                                                            colors={['#FEF08A', '#F5A623', '#B45309']}
+                                                            start={{ x: 0, y: 0 }}
+                                                            end={{ x: 1, y: 1 }}
+                                                            style={s.chipGraphic}
+                                                        >
+                                                            <View style={s.chipLineHoriz} />
+                                                            <View style={s.chipLineVert} />
+                                                            <View style={s.chipInnerPad} />
+                                                            <Ionicons name="hardware-chip" size={17} color="#451A03" />
+                                                        </LinearGradient>
+                                                        <View>
+                                                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                                                                <View style={{ width: 6.5, height: 6.5, borderRadius: 3.5, backgroundColor: '#4ADE80' }} />
+                                                                <Text style={{ fontSize: 9.5, fontWeight: '900', color: '#86EFAC', letterSpacing: 0.8 }}>
+                                                                    3D DIGITAL SIM
+                                                                </Text>
+                                                                {/* 4 Live Signal Bars */}
+                                                                <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 1.5, marginLeft: 3 }}>
+                                                                    {[5, 8, 11, 14].map((h, i) => (
+                                                                        <View key={i} style={{ width: 2.5, height: h, borderRadius: 1, backgroundColor: i < activeMeta.signalBars ? '#4ADE80' : 'rgba(255,255,255,0.25)' }} />
+                                                                    ))}
+                                                                </View>
+                                                            </View>
+                                                            <Text style={{ fontSize: 10.5, fontWeight: '700', color: 'rgba(255,255,255,0.78)', marginTop: 2 }}>
+                                                                {activeMeta.speed} • Instant API
+                                                            </Text>
+                                                        </View>
+                                                    </View>
+
+                                                    <View style={s.networkLogoWrap}>
+                                                        <Image source={activeMeta.logo} style={s.previewLogo} resizeMode="contain" />
+                                                    </View>
+                                                </View>
+
+                                                {/* Middle: Embossed Plan Title + Monospace ICCID / Live Number */}
+                                                <View style={{ marginVertical: 14 }}>
+                                                    <Text style={s.previewPlanName}>{selectedPlan.name.toUpperCase()}</Text>
+                                                    <Text style={s.previewPhoneNum}>
+                                                        {purchasedSim?.number ? purchasedSim.number : `${activeMeta.iccidPrefix} •••• 4G`}
+                                                    </Text>
+                                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 8 }}>
+                                                        {activeMeta.features.map((feat, idx) => (
+                                                            <View
+                                                                key={idx}
+                                                                style={{
+                                                                    flexDirection: 'row',
+                                                                    alignItems: 'center',
+                                                                    gap: 3.5,
+                                                                    backgroundColor: 'rgba(255,255,255,0.13)',
+                                                                    paddingHorizontal: 7.5,
+                                                                    paddingVertical: 3,
+                                                                    borderRadius: 8,
+                                                                    borderWidth: 1,
+                                                                    borderColor: 'rgba(255,255,255,0.18)',
+                                                                }}
+                                                            >
+                                                                <Ionicons name="checkmark-circle" size={10} color="#4ADE80" />
+                                                                <Text style={{ fontSize: 9, fontWeight: '800', color: '#FFFFFF' }}>{feat}</Text>
+                                                            </View>
+                                                        ))}
+                                                    </View>
+                                                </View>
+
+                                                {/* Bottom Row: Carrier Tier • Flip Hint Pill • Activation Fee */}
+                                                <View style={s.previewBottom}>
+                                                    <View>
+                                                        <Text style={s.previewSubLabel}>CARRIER TIER</Text>
+                                                        <Text style={s.previewSubVal}>{activeMeta.tag}</Text>
+                                                    </View>
+
+                                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.14)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' }}>
+                                                        <Ionicons name="sync" size={11} color="#FDE047" />
+                                                        <Text style={{ fontSize: 9, fontWeight: '800', color: '#FFFFFF' }}>Flip 3D</Text>
+                                                    </View>
+
+                                                    <View style={{ alignItems: 'flex-end' }}>
+                                                        <Text style={s.previewSubLabel}>ACTIVATION FEE</Text>
+                                                        <Text style={s.previewPrice}>₦{selectedPlan.price.toLocaleString()}</Text>
+                                                    </View>
+                                                </View>
+                                            </>
+                                        ) : (
+                                            /* ── BACK FACE: TECHNICAL SPECS & ESCROW SEAL ── */
+                                            <>
+                                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                                        <Ionicons name="shield-checkmark" size={16} color="#4ADE80" />
+                                                        <Text style={{ fontSize: 11, fontWeight: '900', color: '#FFFFFF', letterSpacing: 0.7 }}>
+                                                            ABU MAFHAL VERIFIED SIM SPECS
+                                                        </Text>
+                                                    </View>
+                                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(245,166,35,0.22)', paddingHorizontal: 8, paddingVertical: 3.5, borderRadius: 9, borderWidth: 1, borderColor: 'rgba(245,166,35,0.45)' }}>
+                                                        <Ionicons name="sync" size={11} color="#FDE047" />
+                                                        <Text style={{ fontSize: 9, fontWeight: '900', color: '#FDE68A' }}>Front</Text>
+                                                    </View>
+                                                </View>
+
+                                                {/* Metallic Magnetic Strip */}
+                                                <View style={{ height: 18, backgroundColor: 'rgba(0,0,0,0.42)', borderRadius: 6, marginBottom: 12, justifyContent: 'center', paddingHorizontal: 10 }}>
+                                                    <Text style={{ fontSize: 8.5, fontWeight: '800', color: 'rgba(255,255,255,0.55)', letterSpacing: 1.2 }}>
+                                                        GATEWAY: KETAWANCY DIRECT TELECOM API • SSL 256-BIT
                                                     </Text>
                                                 </View>
-                                                <Text style={{ fontSize: 10.5, fontWeight: '700', color: 'rgba(255,255,255,0.72)', marginTop: 1 }}>
-                                                    {activeMeta.speed}
-                                                </Text>
-                                            </View>
-                                        </View>
 
-                                        <View style={s.networkLogoWrap}>
-                                            <Image source={activeMeta.logo} style={s.previewLogo} resizeMode="contain" />
-                                        </View>
-                                    </View>
-
-                                    {/* Center: Carrier Name & Live Provisioning Line */}
-                                    <View style={{ marginVertical: 16 }}>
-                                        <Text style={s.previewPlanName}>{selectedPlan.name.toUpperCase()}</Text>
-                                        <Text style={s.previewPhoneNum}>
-                                            {purchasedSim?.number ? purchasedSim.number : 'INSTANT ONLINE LINE'}
-                                        </Text>
-                                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 7 }}>
-                                            {activeMeta.features.map((feat, idx) => (
-                                                <View
-                                                    key={idx}
-                                                    style={{
-                                                        flexDirection: 'row',
-                                                        alignItems: 'center',
-                                                        gap: 4,
-                                                        backgroundColor: 'rgba(255,255,255,0.12)',
-                                                        paddingHorizontal: 8,
-                                                        paddingVertical: 3,
-                                                        borderRadius: 8,
-                                                        borderWidth: 1,
-                                                        borderColor: 'rgba(255,255,255,0.15)',
-                                                    }}
-                                                >
-                                                    <Ionicons name="checkmark-circle" size={10.5} color="#4ADE80" />
-                                                    <Text style={{ fontSize: 9.5, fontWeight: '700', color: '#FFFFFF' }}>{feat}</Text>
+                                                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+                                                    <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.10)', borderRadius: 12, padding: 9, borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)' }}>
+                                                        <Text style={{ fontSize: 8.5, fontWeight: '800', color: '#FDE68A' }}>PROVISIONING SLA</Text>
+                                                        <Text style={{ fontSize: 13, fontWeight: '900', color: '#FFFFFF', marginTop: 2 }}>{'< 5 Seconds'}</Text>
+                                                        <Text style={{ fontSize: 9, color: 'rgba(255,255,255,0.7)' }}>Auto line assign</Text>
+                                                    </View>
+                                                    <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.10)', borderRadius: 12, padding: 9, borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)' }}>
+                                                        <Text style={{ fontSize: 8.5, fontWeight: '800', color: '#86EFAC' }}>COMPATIBILITY</Text>
+                                                        <Text style={{ fontSize: 13, fontWeight: '900', color: '#FFFFFF', marginTop: 2 }}>4G / 5G LTE</Text>
+                                                        <Text style={{ fontSize: 9, color: 'rgba(255,255,255,0.7)' }}>Phone • MiFi • Router</Text>
+                                                    </View>
                                                 </View>
-                                            ))}
-                                        </View>
-                                    </View>
 
-                                    {/* Bottom Strip: Network Tag & Bold Gold Activation Fee */}
-                                    <View style={s.previewBottom}>
-                                        <View>
-                                            <Text style={s.previewSubLabel}>CARRIER TIER</Text>
-                                            <Text style={s.previewSubVal}>{activeMeta.tag}</Text>
-                                        </View>
-                                        <View style={{ alignItems: 'flex-end' }}>
-                                            <Text style={s.previewSubLabel}>ACTIVATION FEE</Text>
-                                            <Text style={s.previewPrice}>₦{selectedPlan.price.toLocaleString()}</Text>
-                                        </View>
-                                    </View>
-                                </LinearGradient>
+                                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.14)', paddingTop: 9 }}>
+                                                    <Text style={{ fontSize: 9.5, fontWeight: '700', color: 'rgba(255,255,255,0.8)' }}>
+                                                        🛡️ Zero-Deduction Guarantee Active
+                                                    </Text>
+                                                    <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#FDE047' }}>
+                                                        ₦{selectedPlan.price.toLocaleString()}
+                                                    </Text>
+                                                </View>
+                                            </>
+                                        )}
+                                    </LinearGradient>
+                                </View>
+                            </Animated.View>
+                        </TouchableOpacity>
+
+                        {/* 3D Metallic Card Finish Switcher Bar */}
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 9, paddingHorizontal: 2 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                {CARD_FINISHES.map((fin) => {
+                                    const active = cardFinish === fin.id;
+                                    return (
+                                        <TouchableOpacity
+                                            key={fin.id}
+                                            onPress={() => {
+                                                try { Haptics.selectionAsync(); } catch {}
+                                                setCardFinish(fin.id);
+                                                triggerCardPop();
+                                            }}
+                                            activeOpacity={0.8}
+                                            style={{
+                                                flexDirection: 'row',
+                                                alignItems: 'center',
+                                                gap: 4.5,
+                                                paddingHorizontal: 8.5,
+                                                paddingVertical: 4.5,
+                                                borderRadius: 11,
+                                                backgroundColor: active ? '#0D1B3E' : '#FFFFFF',
+                                                borderWidth: 1,
+                                                borderBottomWidth: active ? 2.5 : 1.5,
+                                                borderColor: active ? '#F5A623' : '#CBD5E1',
+                                            }}
+                                        >
+                                            <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: fin.id === 'signature' ? activeMeta.color : fin.swatch, borderWidth: 1, borderColor: 'rgba(255,255,255,0.85)' }} />
+                                            <Text style={{ fontSize: 9.5, fontWeight: '800', color: active ? '#FFFFFF' : '#475569' }}>
+                                                {fin.label}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
                             </View>
-                        </Animated.View>
+                        </View>
                     </Animated.View>
                 )}
 
@@ -1107,26 +1355,30 @@ function SimCardScreenContent() {
                                 <Text style={s.assignedValue}>{purchasedSim.number || 'Provisioned'}</Text>
                                 {purchasedSim.number && (
                                     <TouchableOpacity
-                                        onPress={() => {
-                                            Clipboard.setStringAsync(purchasedSim.number || '');
-                                            Alert.alert('Copied', 'SIM line number copied to clipboard');
-                                        }}
-                                        style={s.copyBtn}
+                                        onPress={() => handleCopyText(purchasedSim.number, 'inline-num')}
+                                        style={[s.copyBtn, copiedKey === 'inline-num' && { backgroundColor: '#DCFCE7' }]}
                                     >
-                                        <Ionicons name="copy-outline" size={15} color="#2563eb" />
-                                        <Text style={s.copyBtnTxt}>Copy</Text>
+                                        <Ionicons name={copiedKey === 'inline-num' ? 'checkmark' : 'copy-outline'} size={14} color={copiedKey === 'inline-num' ? '#16A34A' : '#2563eb'} />
+                                        <Text style={[s.copyBtnTxt, copiedKey === 'inline-num' && { color: '#16A34A' }]}>
+                                            {copiedKey === 'inline-num' ? 'Copied' : 'Copy'}
+                                        </Text>
                                     </TouchableOpacity>
                                 )}
                             </View>
                         </View>
 
-                        <TouchableOpacity onPress={() => setPurchasedSim(null)} style={s.dismissSuccessBtn}>
-                            <Text style={s.dismissSuccessText}>Dismiss</Text>
-                        </TouchableOpacity>
+                        <View style={{ flexDirection: 'row', gap: 8, marginTop: 11 }}>
+                            <TouchableOpacity onPress={() => router.push('/(app)/data')} style={{ flex: 1, backgroundColor: '#0D1B3E', borderRadius: 11, paddingVertical: 10, alignItems: 'center' }}>
+                                <Text style={{ color: '#FDE047', fontWeight: '900', fontSize: 12.5 }}>Buy Data Now →</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity onPress={() => setPurchasedSim(null)} style={{ paddingHorizontal: 16, backgroundColor: '#DCFCE7', borderRadius: 11, paddingVertical: 10, alignItems: 'center' }}>
+                                <Text style={{ color: '#166534', fontWeight: '800', fontSize: 12.5 }}>Close</Text>
+                            </TouchableOpacity>
+                        </View>
                     </View>
                 )}
 
-                {/* ── 3. STEP 1: INTERACTIVE 3D FLOATING SIM PROVIDER CARDS GRID ── */}
+                {/* ── 3. STEP 1: INTERACTIVE 3D FLOATING SIM PROVIDER CARDS GRID + SMART FILTERS ── */}
                 <Animated.View
                     ref={(el) => { targetRefs.current.providers = el; }}
                     collapsable={false}
@@ -1135,7 +1387,7 @@ function SimCardScreenContent() {
                     }}
                     style={[{ marginBottom: 15 }, getSpotlightAnimStyle('providers', enter2)]}
                 >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 9 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <View style={{ width: 20, height: 20, borderRadius: 7, backgroundColor: selectedPlan ? '#16A34A' : '#0D1B3E', alignItems: 'center', justifyContent: 'center' }}>
                                 {selectedPlan ? (
@@ -1145,7 +1397,7 @@ function SimCardScreenContent() {
                                 )}
                             </View>
                             <Text style={{ fontSize: 12.5, fontWeight: '900', color: '#0F172A', letterSpacing: 0.2 }}>
-                                Select SIM Provider {simPlans.length > 0 ? `(${simPlans.length})` : ''}
+                                Select SIM Provider {simPlans.length > 0 ? `(${displayedPlans.length})` : ''}
                             </Text>
                         </View>
 
@@ -1166,18 +1418,59 @@ function SimCardScreenContent() {
                                 }}
                                 activeOpacity={0.8}
                             >
-                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#334155' }}>List View</Text>
+                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#334155' }}>All Plans</Text>
                                 <Ionicons name="list" size={12} color="#64748B" />
                             </TouchableOpacity>
                         )}
                     </View>
+
+                    {/* Smart Filter Pills */}
+                    {simPlans.length > 1 && (
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 10 }}>
+                            {([
+                                { id: 'all', label: 'All Carriers', icon: 'apps' },
+                                { id: 'broadband', label: '4G Broadband', icon: 'wifi' },
+                                { id: 'voice', label: 'Voice & LTE', icon: 'call' },
+                                { id: 'lowest', label: 'Lowest Price', icon: 'pricetag' },
+                            ] as const).map((tab) => {
+                                const active = carrierFilter === tab.id;
+                                return (
+                                    <TouchableOpacity
+                                        key={tab.id}
+                                        onPress={() => {
+                                            try { Haptics.selectionAsync(); } catch {}
+                                            setCarrierFilter(tab.id);
+                                        }}
+                                        activeOpacity={0.8}
+                                        style={{
+                                            flexDirection: 'row',
+                                            alignItems: 'center',
+                                            gap: 5,
+                                            paddingHorizontal: 11,
+                                            paddingVertical: 6,
+                                            borderRadius: 13,
+                                            backgroundColor: active ? '#0D1B3E' : '#FFFFFF',
+                                            borderWidth: 1,
+                                            borderBottomWidth: active ? 2.5 : 1.5,
+                                            borderColor: active ? '#F5A623' : '#CBD5E1',
+                                        }}
+                                    >
+                                        <Ionicons name={tab.icon} size={11.5} color={active ? '#FDE047' : '#64748B'} />
+                                        <Text style={{ fontSize: 10.5, fontWeight: '800', color: active ? '#FFFFFF' : '#475569' }}>
+                                            {tab.label}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </ScrollView>
+                    )}
 
                     {loadingPlans ? (
                         <View style={{ height: 130, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderRadius: 20, borderWidth: 1, borderColor: '#E2E8F0' }}>
                             <ActivityIndicator size="large" color={T.navy} />
                             <Text style={{ color: '#64748B', marginTop: 8, fontSize: 12, fontWeight: '700' }}>Loading live SIM providers...</Text>
                         </View>
-                    ) : simPlans.length === 0 ? (
+                    ) : displayedPlans.length === 0 ? (
                         <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 28, backgroundColor: '#FFFFFF', borderRadius: 20, borderWidth: 1, borderColor: '#E2E8F0' }}>
                             <Ionicons name="hardware-chip-outline" size={28} color="#94A3B8" />
                             <Text style={{ color: '#64748B', fontSize: 13, fontWeight: '700', marginTop: 6 }}>No SIM providers available right now</Text>
@@ -1187,9 +1480,11 @@ function SimCardScreenContent() {
                         </View>
                     ) : (
                         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 9 }}>
-                            {simPlans.map((plan) => {
+                            {displayedPlans.map((plan) => {
                                 const meta = getPlanMeta(plan);
                                 const isSel = selectedPlan?._id === plan._id;
+                                const isBestPrice = plan._id === lowestPriceId && simPlans.length > 1;
+                                const isPopular = (plan.name || '').toLowerCase().includes('kirani');
                                 return (
                                     <Animated.View
                                         key={plan._id}
@@ -1203,10 +1498,11 @@ function SimCardScreenContent() {
                                             activeOpacity={0.82}
                                             style={{
                                                 borderRadius: 18,
+                                                borderTopRightRadius: 26,
                                                 overflow: 'hidden',
                                                 borderWidth: isSel ? 2 : 1,
                                                 borderBottomWidth: isSel ? 4.5 : 3.5,
-                                                borderColor: isSel ? '#F5A623' : '#CBD5E1',
+                                                borderColor: isSel ? '#F5A623' : isBestPrice ? '#F59E0B' : '#CBD5E1',
                                                 backgroundColor: isSel ? '#0B1636' : '#FFFFFF',
                                                 shadowColor: isSel ? '#F5A623' : '#0D1B3E',
                                                 shadowOffset: { width: 0, height: isSel ? 7 : 3 },
@@ -1220,36 +1516,43 @@ function SimCardScreenContent() {
                                                 colors={isSel ? ['#071230', '#122761', '#1A367E'] : ['#FFFFFF', '#F8FAFC']}
                                                 start={{ x: 0, y: 0 }}
                                                 end={{ x: 1, y: 1 }}
-                                                style={{ padding: 11, minHeight: 112, justifyContent: 'space-between', overflow: 'hidden' }}
+                                                style={{ padding: 11, minHeight: 118, justifyContent: 'space-between', overflow: 'hidden' }}
                                             >
                                                 {isSel && (
-                                                    <View pointerEvents="none" style={{ position: 'absolute', top: -18, right: -18, width: 58, height: 58, borderRadius: 29, backgroundColor: 'rgba(245, 166, 35, 0.14)' }} />
+                                                    <View pointerEvents="none" style={{ position: 'absolute', top: -18, right: -18, width: 58, height: 58, borderRadius: 29, backgroundColor: 'rgba(245, 166, 35, 0.16)' }} />
                                                 )}
 
                                                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                                                     <View
                                                         style={{
-                                                            width: 36,
-                                                            height: 36,
-                                                            borderRadius: 11,
+                                                            width: 38,
+                                                            height: 38,
+                                                            borderRadius: 12,
                                                             backgroundColor: '#FFFFFF',
                                                             alignItems: 'center',
                                                             justifyContent: 'center',
                                                             borderWidth: 1.5,
                                                             borderColor: isSel ? '#F5A623' : '#E2E8F0',
                                                             overflow: 'hidden',
+                                                            shadowColor: '#0D1B3E',
+                                                            shadowOffset: { width: 0, height: 2 },
+                                                            shadowOpacity: 0.1,
+                                                            shadowRadius: 3,
+                                                            elevation: 2,
                                                         }}
                                                     >
                                                         <Image source={meta.logo} style={{ width: '80%', height: '80%' }} resizeMode="contain" />
                                                     </View>
 
                                                     {isSel ? (
-                                                        <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: '#22C55E', alignItems: 'center', justifyContent: 'center' }}>
+                                                        <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: '#22C55E', alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#FFFFFF' }}>
                                                             <Ionicons name="checkmark" size={12} color="#FFFFFF" />
                                                         </View>
                                                     ) : (
-                                                        <View style={{ backgroundColor: meta.lightBg, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                                                            <Text style={{ fontSize: 7.5, fontWeight: '900', color: meta.color }}>4G LTE</Text>
+                                                        <View style={{ backgroundColor: isBestPrice ? '#FEF3C7' : isPopular ? '#DBEAFE' : meta.lightBg, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 7 }}>
+                                                            <Text style={{ fontSize: 7.5, fontWeight: '900', color: isBestPrice ? '#B45309' : isPopular ? '#1D4ED8' : meta.color }}>
+                                                                {isBestPrice ? '⚡ BEST VALUE' : isPopular ? '★ POPULAR' : '4G LTE'}
+                                                            </Text>
                                                         </View>
                                                     )}
                                                 </View>
@@ -1263,13 +1566,16 @@ function SimCardScreenContent() {
                                                     </Text>
                                                 </View>
 
-                                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 7 }}>
-                                                    <Text style={{ fontSize: 14, fontWeight: '900', color: isSel ? '#FDE047' : '#0D1B3E' }}>
+                                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
+                                                    <Text style={{ fontSize: 14.5, fontWeight: '900', color: isSel ? '#FDE047' : '#0D1B3E' }}>
                                                         ₦{plan.price.toLocaleString()}
                                                     </Text>
-                                                    <Text style={{ fontSize: 8.5, fontWeight: '800', color: isSel ? '#86EFAC' : '#059669' }}>
-                                                        Instant
-                                                    </Text>
+                                                    {/* Mini Signal Indicator */}
+                                                    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 1.5 }}>
+                                                        {[4, 6, 8, 10].map((h, i) => (
+                                                            <View key={i} style={{ width: 2, height: h, borderRadius: 1, backgroundColor: isSel ? '#4ADE80' : '#22C55E' }} />
+                                                        ))}
+                                                    </View>
                                                 </View>
                                             </LinearGradient>
                                         </TouchableOpacity>
@@ -1280,7 +1586,7 @@ function SimCardScreenContent() {
                     )}
                 </Animated.View>
 
-                {/* ── 4. STEP 2: 3D ACTIVATION ORDER SUMMARY & QUICK LINKS ── */}
+                {/* ── 4. STEP 2: 3D ACTIVATION VAULT, COVERAGE METER & RECENT SIM VAULT ── */}
                 {selectedPlan && (
                     <Animated.View
                         ref={(el) => { targetRefs.current.summary = el; }}
@@ -1305,21 +1611,90 @@ function SimCardScreenContent() {
                                 elevation: 4,
                             }}
                         >
-                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                            {/* Header Row */}
+                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 11 }}>
                                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                                     <View style={{ width: 20, height: 20, borderRadius: 7, backgroundColor: '#0D1B3E', alignItems: 'center', justifyContent: 'center' }}>
                                         <Text style={{ fontSize: 10, fontWeight: '900', color: '#FDE047' }}>2</Text>
                                     </View>
                                     <Text style={{ fontSize: 12.5, fontWeight: '900', color: '#0F172A' }}>
-                                        Activation Summary
+                                        Activation Vault & Perks
                                     </Text>
                                 </View>
                                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#ECFDF5', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 }}>
                                     <Ionicons name="shield-checkmark" size={11} color="#059669" />
-                                    <Text style={{ fontSize: 9.5, fontWeight: '800', color: '#059669' }}>Zero-Risk API</Text>
+                                    <Text style={{ fontSize: 9.5, fontWeight: '800', color: '#059669' }}>Escrow Safe</Text>
                                 </View>
                             </View>
 
+                            {/* 3D Mini Perks Badges Row */}
+                            <View style={{ flexDirection: 'row', gap: 7, marginBottom: 12 }}>
+                                {[
+                                    { icon: 'flash', color: '#D97706', bg: '#FFFBEB', title: '< 5 Sec', sub: 'API Speed' },
+                                    { icon: 'shield-checkmark', color: '#059669', bg: '#ECFDF5', title: 'Zero-Risk', sub: 'Auto Refund' },
+                                    { icon: 'globe-outline', color: '#2563EB', bg: '#EFF6FF', title: '4G / 5G', sub: 'Router & Phone' },
+                                ].map((perk, idx) => (
+                                    <View
+                                        key={idx}
+                                        style={{
+                                            flex: 1,
+                                            backgroundColor: perk.bg,
+                                            borderRadius: 13,
+                                            paddingVertical: 8,
+                                            paddingHorizontal: 6,
+                                            alignItems: 'center',
+                                            borderWidth: 1,
+                                            borderColor: perk.color + '28',
+                                        }}
+                                    >
+                                        <Ionicons name={perk.icon as any} size={15} color={perk.color} />
+                                        <Text style={{ fontSize: 10.5, fontWeight: '900', color: '#0F172A', marginTop: 3 }}>{perk.title}</Text>
+                                        <Text style={{ fontSize: 8.5, fontWeight: '700', color: '#64748B' }}>{perk.sub}</Text>
+                                    </View>
+                                ))}
+                            </View>
+
+                            {/* Live Wallet Balance Coverage Bar */}
+                            {balance !== null && (
+                                <View
+                                    style={{
+                                        backgroundColor: isSufficientBalance ? '#F0FDF4' : '#FEF2F2',
+                                        borderRadius: 13,
+                                        padding: 10,
+                                        borderWidth: 1,
+                                        borderColor: isSufficientBalance ? '#BBF7D0' : '#FECACA',
+                                        marginBottom: 11,
+                                    }}
+                                >
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                                        <Text style={{ fontSize: 10.5, fontWeight: '800', color: isSufficientBalance ? '#166534' : '#991B1B' }}>
+                                            {isSufficientBalance
+                                                ? `✓ Wallet ready (₦${balance.toLocaleString()})`
+                                                : `Short by ₦${shortfallAmount.toLocaleString()} for activation`}
+                                        </Text>
+                                        {!isSufficientBalance && (
+                                            <TouchableOpacity
+                                                onPress={() => router.push('/(app)/wallet')}
+                                                style={{ backgroundColor: '#DC2626', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 7 }}
+                                            >
+                                                <Text style={{ fontSize: 9.5, fontWeight: '900', color: '#FFFFFF' }}>Top Up</Text>
+                                            </TouchableOpacity>
+                                        )}
+                                    </View>
+                                    <View style={{ height: 5, borderRadius: 3, backgroundColor: 'rgba(15,23,42,0.08)', overflow: 'hidden' }}>
+                                        <View
+                                            style={{
+                                                height: '100%',
+                                                borderRadius: 3,
+                                                width: `${balanceCoveragePct}%`,
+                                                backgroundColor: isSufficientBalance ? '#22C55E' : '#EF4444',
+                                            }}
+                                        />
+                                    </View>
+                                </View>
+                            )}
+
+                            {/* Breakdown Rows */}
                             <View style={s.summaryRow}>
                                 <Text style={s.summaryLabel}>Selected Carrier</Text>
                                 <Text style={s.summaryVal}>{selectedPlan.name}</Text>
@@ -1331,12 +1706,7 @@ function SimCardScreenContent() {
                             </View>
                             <View style={s.divider} />
                             <View style={s.summaryRow}>
-                                <Text style={s.summaryLabel}>Payment Method</Text>
-                                <Text style={s.summaryVal}>Main Wallet Balance</Text>
-                            </View>
-                            <View style={s.divider} />
-                            <View style={s.summaryRow}>
-                                <Text style={[s.summaryLabel, { fontWeight: '900', color: '#0F172A' }]}>Activation Fee</Text>
+                                <Text style={[s.summaryLabel, { fontWeight: '900', color: '#0F172A' }]}>Total Activation Fee</Text>
                                 <Text style={s.summaryTotal}>₦{selectedPlan.price.toLocaleString()}</Text>
                             </View>
 
@@ -1344,14 +1714,14 @@ function SimCardScreenContent() {
                             <View style={{ flexDirection: 'row', gap: 8, marginTop: 11, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
                                 <TouchableOpacity
                                     onPress={() => router.push('/(app)/data')}
-                                    style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: '#EFF6FF', paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: '#BFDBFE' }}
+                                    style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: '#EFF6FF', paddingVertical: 8.5, borderRadius: 11, borderWidth: 1, borderBottomWidth: 2.5, borderColor: '#93C5FD' }}
                                 >
                                     <Ionicons name="wifi" size={13} color="#1D4ED8" />
                                     <Text style={{ fontSize: 11, fontWeight: '800', color: '#0D1B3E' }}>Buy SIM Data</Text>
                                 </TouchableOpacity>
                                 <TouchableOpacity
                                     onPress={() => router.push('/(app)/history')}
-                                    style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: '#FFFBEB', paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: '#FDE68A' }}
+                                    style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: '#FFFBEB', paddingVertical: 8.5, borderRadius: 11, borderWidth: 1, borderBottomWidth: 2.5, borderColor: '#FCD34D' }}
                                 >
                                     <Ionicons name="receipt-outline" size={13} color="#B45309" />
                                     <Text style={{ fontSize: 11, fontWeight: '800', color: '#B45309' }}>SIM History</Text>
@@ -1359,6 +1729,75 @@ function SimCardScreenContent() {
                             </View>
                         </View>
                     </Animated.View>
+                )}
+
+                {/* ── MY ACTIVATED SIM VAULT (If user has prior SIM orders) OR 3-Step Instant Guide Strip ── */}
+                {recentSimOrders.length > 0 ? (
+                    <View style={{ backgroundColor: '#FFFFFF', borderRadius: 18, padding: 13, borderWidth: 1, borderBottomWidth: 3, borderColor: '#E2E8F0', marginBottom: 14 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                <Ionicons name="albums" size={14} color="#0D1B3E" />
+                                <Text style={{ fontSize: 12, fontWeight: '900', color: '#0F172A' }}>My Activated SIM Vault</Text>
+                            </View>
+                            <TouchableOpacity onPress={() => router.push('/(app)/history')}>
+                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#2563EB' }}>View All →</Text>
+                            </TouchableOpacity>
+                        </View>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                            {recentSimOrders.map((ord, idx) => {
+                                const ordKey = `vault-${ord.id || idx}`;
+                                return (
+                                    <TouchableOpacity
+                                        key={ordKey}
+                                        onPress={() => handleCopyText(ord.reference || ord.description || '', ordKey)}
+                                        activeOpacity={0.8}
+                                        style={{
+                                            width: 195,
+                                            backgroundColor: '#F8FAFC',
+                                            borderRadius: 13,
+                                            padding: 10,
+                                            borderWidth: 1,
+                                            borderColor: copiedKey === ordKey ? '#22C55E' : '#E2E8F0',
+                                        }}
+                                    >
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                                            <Text style={{ fontSize: 10.5, fontWeight: '900', color: '#0D1B3E', flex: 1 }} numberOfLines={1}>
+                                                {ord.description || 'SIM Order'}
+                                            </Text>
+                                            <Ionicons name={copiedKey === ordKey ? 'checkmark-circle' : 'copy-outline'} size={13} color={copiedKey === ordKey ? '#16A34A' : '#64748B'} />
+                                        </View>
+                                        <Text style={{ fontSize: 9.5, fontWeight: '700', color: '#64748B' }} numberOfLines={1}>
+                                            Ref: {ord.reference || 'N/A'}
+                                        </Text>
+                                        <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#16A34A', marginTop: 3 }}>
+                                            ₦{Number(ord.amount || 0).toLocaleString()}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </ScrollView>
+                    </View>
+                ) : (
+                    <View style={{ backgroundColor: '#FFFFFF', borderRadius: 18, padding: 13, borderWidth: 1, borderBottomWidth: 3, borderColor: '#E2E8F0', marginBottom: 14 }}>
+                        <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#0F172A', marginBottom: 9 }}>
+                            How Instant Digital SIM Activation Works
+                        </Text>
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                            {[
+                                { n: '1', title: 'Pick Carrier', desc: 'Choose Kirani, Ratel, Smile & more' },
+                                { n: '2', title: 'Authorize PIN', desc: 'Confirm securely with 4-digit PIN' },
+                                { n: '3', title: 'Line Active', desc: 'Get assigned line & ref instantly' },
+                            ].map((st) => (
+                                <View key={st.n} style={{ flex: 1, backgroundColor: '#F8FAFC', borderRadius: 12, padding: 9, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                                    <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: '#0D1B3E', alignItems: 'center', justifyContent: 'center', marginBottom: 5 }}>
+                                        <Text style={{ fontSize: 10, fontWeight: '900', color: '#FDE047' }}>{st.n}</Text>
+                                    </View>
+                                    <Text style={{ fontSize: 10.5, fontWeight: '900', color: '#0F172A' }}>{st.title}</Text>
+                                    <Text style={{ fontSize: 9, color: '#64748B', marginTop: 2, lineHeight: 12.5 }}>{st.desc}</Text>
+                                </View>
+                            ))}
+                        </View>
+                    </View>
                 )}
 
                 {/* Compact Zero-Deduction Guarantee Footer */}
@@ -1891,12 +2330,15 @@ function SimCardScreenContent() {
                     <View style={s.modalOverlay}>
                         <View style={[s.modalContent, { maxWidth: 440, alignSelf: 'center', width: '100%', padding: 22 }]}>
                             <View style={{ alignItems: 'center', marginBottom: 14 }}>
-                                <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: '#DCFCE7', alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}>
-                                    <Ionicons name="checkmark-done" size={32} color="#16A34A" />
-                                </View>
-                                <Text style={{ fontSize: 18, fontWeight: '900', color: T.navy }}>SIM Purchased Successfully</Text>
+                                <LinearGradient
+                                    colors={['#22C55E', '#15803D']}
+                                    style={{ width: 62, height: 62, borderRadius: 31, alignItems: 'center', justifyContent: 'center', marginBottom: 10, borderWidth: 3, borderColor: '#DCFCE7' }}
+                                >
+                                    <Ionicons name="checkmark-done" size={32} color="#FFFFFF" />
+                                </LinearGradient>
+                                <Text style={{ fontSize: 18, fontWeight: '900', color: T.navy }}>SIM Activated Successfully</Text>
                                 <Text style={{ fontSize: 12, color: T.sub, textAlign: 'center', marginTop: 4 }}>
-                                    Your line is assigned and activated on the telecom provider gateway.
+                                    Your line is assigned and live on the telecom provider gateway.
                                 </Text>
                             </View>
 
@@ -1909,35 +2351,52 @@ function SimCardScreenContent() {
                                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <Text style={{ fontSize: 12, color: T.sub }}>Assigned Number</Text>
                                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                        <Text style={{ fontSize: 13, fontWeight: '900', color: '#2563EB' }}>
+                                        <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#2563EB' }}>
                                             {purchasedSim.number || 'Provisioned Online'}
                                         </Text>
                                         {purchasedSim.number && (
-                                            <TouchableOpacity onPress={() => Clipboard.setStringAsync(purchasedSim.number)}>
-                                                <Ionicons name="copy-outline" size={14} color="#2563EB" />
+                                            <TouchableOpacity onPress={() => handleCopyText(purchasedSim.number, 'modal-num')}>
+                                                <Ionicons name={copiedKey === 'modal-num' ? 'checkmark-circle' : 'copy-outline'} size={15} color={copiedKey === 'modal-num' ? '#16A34A' : '#2563EB'} />
                                             </TouchableOpacity>
                                         )}
                                     </View>
                                 </View>
                                 <View style={{ height: 1, backgroundColor: '#E2E8F0' }} />
-                                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <Text style={{ fontSize: 12, color: T.sub }}>Reference ID</Text>
-                                    <Text style={{ fontSize: 11, fontWeight: '700', color: T.navy }}>{purchasedSim.refNo}</Text>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                        <Text style={{ fontSize: 11, fontWeight: '700', color: T.navy }}>{purchasedSim.refNo}</Text>
+                                        <TouchableOpacity onPress={() => handleCopyText(purchasedSim.refNo || '', 'modal-ref')}>
+                                            <Ionicons name={copiedKey === 'modal-ref' ? 'checkmark-circle' : 'copy-outline'} size={14} color={copiedKey === 'modal-ref' ? '#16A34A' : '#64748B'} />
+                                        </TouchableOpacity>
+                                    </View>
                                 </View>
                                 <View style={{ height: 1, backgroundColor: '#E2E8F0' }} />
                                 <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                                     <Text style={{ fontSize: 12, color: T.sub }}>Amount Debited</Text>
-                                    <Text style={{ fontSize: 13, fontWeight: '900', color: '#16A34A' }}>₦{Number(purchasedSim.price || 0).toLocaleString()}</Text>
+                                    <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#16A34A' }}>₦{Number(purchasedSim.price || 0).toLocaleString()}</Text>
                                 </View>
                             </View>
 
-                            <TouchableOpacity
-                                onPress={() => setPurchasedSim(null)}
-                                style={{ backgroundColor: T.navy, borderRadius: 14, paddingVertical: 14, alignItems: 'center', marginTop: 18 }}
-                                activeOpacity={0.85}
-                            >
-                                <Text style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>Done</Text>
-                            </TouchableOpacity>
+                            <View style={{ flexDirection: 'row', gap: 8, marginTop: 18 }}>
+                                <TouchableOpacity
+                                    onPress={() => {
+                                        setPurchasedSim(null);
+                                        router.push('/(app)/data');
+                                    }}
+                                    style={{ flex: 1, backgroundColor: '#EFF6FF', borderRadius: 14, paddingVertical: 14, alignItems: 'center', borderWidth: 1, borderColor: '#BFDBFE' }}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text style={{ color: '#1D4ED8', fontSize: 13.5, fontWeight: '900' }}>Buy Data</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    onPress={() => setPurchasedSim(null)}
+                                    style={{ flex: 1, backgroundColor: T.navy, borderRadius: 14, paddingVertical: 14, alignItems: 'center' }}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text style={{ color: '#fff', fontSize: 13.5, fontWeight: '900' }}>Done</Text>
+                                </TouchableOpacity>
+                            </View>
                         </View>
                     </View>
                 </Modal>
@@ -1988,11 +2447,11 @@ const s = StyleSheet.create({
         marginTop: 2,
     },
     chipGraphic: {
-        width: 42,
-        height: 32,
+        width: 44,
+        height: 33,
         borderRadius: 8,
         borderWidth: 1.5,
-        borderColor: '#FDE68A',
+        borderColor: '#FEF08A',
         alignItems: 'center',
         justifyContent: 'center',
         position: 'relative',
@@ -2009,6 +2468,14 @@ const s = StyleSheet.create({
         height: '100%',
         width: 1,
         backgroundColor: 'rgba(69, 26, 3, 0.28)',
+    },
+    chipInnerPad: {
+        position: 'absolute',
+        width: 22,
+        height: 16,
+        borderRadius: 4,
+        borderWidth: 1,
+        borderColor: 'rgba(69, 26, 3, 0.22)',
     },
     networkLogoWrap: {
         width: 46,
@@ -2124,18 +2591,6 @@ const s = StyleSheet.create({
         fontSize: 11.5,
         fontWeight: '800',
         color: '#2563eb',
-    },
-    dismissSuccessBtn: {
-        backgroundColor: '#16a34a',
-        borderRadius: 11,
-        paddingVertical: 10,
-        alignItems: 'center',
-        marginTop: 12,
-    },
-    dismissSuccessText: {
-        color: '#FFFFFF',
-        fontWeight: '800',
-        fontSize: 13,
     },
     summaryRow: {
         flexDirection: 'row',
