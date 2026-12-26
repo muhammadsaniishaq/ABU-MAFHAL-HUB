@@ -11,6 +11,8 @@ import {
     ScrollView,
     Alert,
     ActivityIndicator,
+    Animated,
+    RefreshControl,
 } from 'react-native';
 import { Stack, useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -24,44 +26,84 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import { ReceiptData } from '../../services/receiptGenerator';
 import ReceiptExportModal from '../../components/ReceiptExportModal';
+import NinFlagshipHeader from '../../components/nin/NinFlagshipHeader';
+import {
+    useNinSpotlightGuide,
+    NinSpotlightGuideOverlay,
+    NinTourStep,
+} from '../../components/nin/NinSpotlightGuide';
 
 // Executive Color Tokens
 const L = {
     bg: '#F8FAFC',
     card: '#FFFFFF',
-    cardBorder: '#E2E8F0',
-    navyHeader: '#0F172A',
-    navyMid: '#1E293B',
-    gold: '#FFD700',
-    goldDk: '#DAA520',
+    cardBorder: '#CBD5E1',
+    navyHeader: '#0D1B3E',
+    navyMid: '#19357A',
+    gold: '#F5A623',
+    goldDk: '#B45309',
     goldAmber: '#D97706',
     goldLight: '#FEF3C7',
-    emerald: '#10B981',
+    emerald: '#059669',
     emeraldBg: '#ECFDF5',
     emeraldBorder: '#A7F3D0',
-    sky: '#0EA5E9',
+    sky: '#0284C7',
     skyBg: '#F0F9FF',
-    coral: '#EF4444',
-    coralBg: '#FFF1F2',
-    purple: '#8B5CF6',
+    coral: '#DC2626',
+    coralBg: '#FEF2F2',
+    purple: '#7C3AED',
     purpleBg: '#F5F3FF',
-    pink: '#EC4899',
+    pink: '#DB2777',
     pinkBg: '#FDF2F8',
     textPrimary: '#0F172A',
     textSecondary: '#334155',
     textMuted: '#64748B',
 };
 
-const FILTER_TABS = [
-    { id: 'All', label: 'All' },
-    { id: 'Telecom', label: '📱 Airtime/Data' },
-    { id: 'Boost', label: '🚀 Social Boost' },
-    { id: 'Verification', label: '📜 NIN / BVN / CAC' },
-    { id: 'Deposits', label: '⬇️ Deposits' },
-    { id: 'Transfers', label: '⬆️ Transfers' },
-    { id: 'Bills', label: '⚡ Utilities' },
-    { id: 'Pending', label: '⏳ Pending' },
+const FILTER_TABS: { id: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+    { id: 'All', label: 'All', icon: 'apps' },
+    { id: 'Telecom', label: 'Data & Airtime', icon: 'wifi' },
+    { id: 'Deposits', label: 'Deposits', icon: 'arrow-down-circle' },
+    { id: 'Transfers', label: 'Transfers', icon: 'paper-plane' },
+    { id: 'Bills', label: 'Utilities', icon: 'flash' },
+    { id: 'Verification', label: 'NIN / BVN / CAC', icon: 'document-text' },
+    { id: 'Boost', label: 'Social', icon: 'rocket' },
+    { id: 'Pending', label: 'Pending', icon: 'time' },
 ];
+
+const HISTORY_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#0D1B3E', '#1E3A8A'],
+        accentColor: '#F59E0B',
+        tag: 'STEP 1 • LIVE WALLET & SEARCH',
+        title: 'Instant Search & Live Balance',
+        desc: 'Your wallet balance stays synced at the top, and you can search any receipt instantly by phone number, reference, service name, or amount.',
+    },
+    {
+        key: 'ledgerPass',
+        icon: 'stats-chart',
+        accent: ['#065F46', '#059669'],
+        accentColor: '#10B981',
+        tag: 'STEP 2 • 3D FLIPPABLE LEDGER PASS',
+        title: 'Tap Card for Live Analytics',
+        desc: 'See Money In vs Money Out on the front. Tap the 3D metallic card to flip for your live Success Rate, Completed count, and Total Volume.',
+    },
+    {
+        key: 'filters',
+        icon: 'funnel',
+        accent: ['#92400E', '#D97706'],
+        accentColor: '#F59E0B',
+        tag: 'STEP 3 • SMART FILTERS & RECEIPTS',
+        title: 'Filter & Export PDF / PNG Receipts',
+        desc: 'Filter by Data, Deposits, Transfers, Bills or NIN/BVN in 1 tap. Tap any 3D card to copy the reference or download an official PDF/PNG receipt.',
+        finishLabel: 'Explore History 🚀',
+    },
+];
+
+const CACHE_VERSION_PREFIX = '@user_tx_history_v8_';
+const PAGE_CHUNK = 25;
 
 const toSafeDate = (d: any): Date => {
     if (d instanceof Date && !isNaN(d.getTime())) return d;
@@ -72,25 +114,324 @@ const toSafeDate = (d: any): Date => {
     return new Date();
 };
 
-// Module-level in-memory cache for 0.00ms instant transitions
-let _memoryTxCache: any[] = [];
-let _cachedUserId = '';
+const getTransactionAmount = (tx: any): number => {
+    if (!tx) return 0;
+    if (tx.amount !== undefined && tx.amount !== null && tx.amount !== '') {
+        const parsed = typeof tx.amount === 'number' ? tx.amount : parseFloat(String(tx.amount).replace(/[^0-9.-]+/g, ''));
+        if (!isNaN(parsed) && parsed > 0) return parsed;
+    }
+    const nested = tx.details || tx.metadata;
+    if (nested && typeof nested === 'object') {
+        for (const k of ['amount', 'price', 'amount_paid', 'fee', 'cost', 'rawAmount']) {
+            if (nested[k] !== undefined && nested[k] !== null && nested[k] !== '') {
+                const parsed = typeof nested[k] === 'number' ? nested[k] : parseFloat(String(nested[k]).replace(/[^0-9.-]+/g, ''));
+                if (!isNaN(parsed) && parsed > 0) return parsed;
+            }
+        }
+    }
+    for (const key of ['price', 'amount_paid', 'cost', 'fee', 'total_amount', 'rawAmount']) {
+        if (tx[key] !== undefined && tx[key] !== null && tx[key] !== '') {
+            const parsed = typeof tx[key] === 'number' ? tx[key] : parseFloat(String(tx[key]).replace(/[^0-9.-]+/g, ''));
+            if (!isNaN(parsed) && parsed > 0) return parsed;
+        }
+    }
+    return 0;
+};
 
+const getCategoryDetails = (typeStr: string, descStr: string, isIncome: boolean) => {
+    if (typeStr === 'transfer') return { icon: 'paper-plane' as const, color: '#2563EB', bg: '#EFF6FF', category: 'Transfers', tag: 'TRANSFER' };
+    if (typeStr === 'withdrawal') return { icon: 'arrow-up-circle' as const, color: '#DC2626', bg: '#FEF2F2', category: 'Transfers', tag: 'PAYOUT' };
+    if (isIncome) return { icon: 'arrow-down-circle' as const, color: '#059669', bg: '#ECFDF5', category: 'Deposits', tag: 'DEPOSIT' };
+    if (descStr.includes('airtime') || typeStr === 'airtime') return { icon: 'call' as const, color: '#059669', bg: '#ECFDF5', category: 'Telecom', tag: 'AIRTIME' };
+    if (descStr.includes('data') || typeStr === 'data') return { icon: 'wifi' as const, color: '#2563EB', bg: '#EFF6FF', category: 'Telecom', tag: 'DATA' };
+    if (
+        descStr.includes('nin') ||
+        descStr.includes('bvn') ||
+        descStr.includes('cac') ||
+        descStr.includes('tin') ||
+        descStr.includes('slip') ||
+        descStr.includes('verification') ||
+        typeStr.includes('nin') ||
+        typeStr.includes('bvn') ||
+        typeStr.includes('cac')
+    ) {
+        return { icon: 'document-text' as const, color: '#7C3AED', bg: '#F5F3FF', category: 'Verification', tag: 'IDENTITY' };
+    }
+    if (
+        descStr.includes('cable') ||
+        descStr.includes('dstv') ||
+        descStr.includes('gotv') ||
+        descStr.includes('electricity') ||
+        descStr.includes('bill') ||
+        descStr.includes('waec') ||
+        descStr.includes('neco') ||
+        descStr.includes('jamb')
+    ) {
+        return { icon: 'flash' as const, color: '#D97706', bg: '#FFFBEB', category: 'Bills', tag: 'UTILITY' };
+    }
+    if (descStr.includes('boost') || typeStr.includes('boost') || typeStr.includes('smm')) {
+        return { icon: 'rocket' as const, color: '#DB2777', bg: '#FDF2F8', category: 'Boost', tag: 'SOCIAL' };
+    }
+    return { icon: 'receipt' as const, color: '#D97706', bg: '#FFFBEB', category: 'Services', tag: 'SERVICE' };
+};
+
+// Strips giant base64 / raw result_data blobs so memory + AsyncStorage stay tiny (<15KB) and 0ms fast
+const buildLightMetadata = (rawMeta: any) => {
+    if (!rawMeta || typeof rawMeta !== 'object') return {};
+    const out: Record<string, any> = {};
+    const safeKeys = [
+        'slip_url',
+        'pdf_url',
+        'download_url',
+        'certificate_url',
+        'status_document_url',
+        'service_type',
+        'identifier',
+        'phone',
+        'account_number',
+        'link',
+        'quantity',
+        'service_name',
+        'registration_type',
+    ];
+    for (const k of safeKeys) {
+        const val = rawMeta[k];
+        if (typeof val === 'string' && val.length < 400 && !val.startsWith('data:image')) {
+            out[k] = val;
+        } else if (typeof val === 'number') {
+            out[k] = val;
+        }
+    }
+    return out;
+};
+
+interface MappedTx {
+    id: string;
+    type: string;
+    status: string;
+    statusNormalized: string;
+    statusKey: 'success' | 'pending' | 'failed';
+    description: string;
+    reference: string;
+    shortRef: string;
+    created_at: string;
+    timestampMs: number;
+    timeLabel: string;
+    payment_method?: string;
+    rawAmount: number;
+    displayAmount: string;
+    isIncome: boolean;
+    icon: keyof typeof Ionicons.glyphMap;
+    color: string;
+    bg: string;
+    category: string;
+    tag: string;
+    searchBlob: string;
+    metadata: Record<string, any>;
+}
+
+const mapTransactionRecord = (tx: any): MappedTx => {
+    let desc = String(tx.description || tx.type || 'Transaction');
+    const rawMeta = tx.metadata || tx.details || {};
+    let rawAmount = getTransactionAmount(tx);
+
+    if (desc.trim().startsWith('{') && desc.trim().endsWith('}')) {
+        try {
+            const parsed = JSON.parse(desc);
+            if (parsed.holder_name || parsed.name || parsed.search_number || parsed.service_type) {
+                desc = `${(parsed.service_type || parsed.service_category || 'Verification').toUpperCase()}: ${parsed.holder_name || parsed.name || parsed.search_number}`;
+            }
+            if (rawAmount === 0) rawAmount = getTransactionAmount(parsed);
+        } catch (_) {}
+    }
+
+    if (rawAmount === 0 && rawMeta) {
+        rawAmount = getTransactionAmount(rawMeta);
+    }
+
+    const typeStr = String(tx.type || rawMeta.service_type || '').toLowerCase();
+    const descStr = desc.toLowerCase();
+    const isIncome =
+        typeStr === 'deposit' ||
+        typeStr === 'credit' ||
+        typeStr === 'topup' ||
+        typeStr === 'refund' ||
+        descStr.includes('deposit') ||
+        descStr.includes('funded') ||
+        descStr.includes('credit');
+
+    const cat = getCategoryDetails(typeStr, descStr, isIncome);
+    const dateObj = toSafeDate(tx.created_at || tx.timestampMs);
+    const statusNorm = String(tx.status || 'success').toLowerCase();
+    const statusKey: 'success' | 'pending' | 'failed' =
+        statusNorm === 'success' || statusNorm === 'completed' || statusNorm === 'successful'
+            ? 'success'
+            : statusNorm === 'pending' || statusNorm === 'processing'
+                ? 'pending'
+                : 'failed';
+
+    const refStr = String(tx.reference || tx.id || '');
+    const shortRef = refStr.length > 8 ? refStr.slice(-8) : refStr;
+    let timeLabel = '';
+    try {
+        timeLabel = dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch {
+        timeLabel = '';
+    }
+
+    return {
+        id: String(tx.id || refStr || `tx-${dateObj.getTime()}`),
+        type: String(tx.type || cat.category),
+        status: String(tx.status || 'completed'),
+        statusNormalized: statusNorm,
+        statusKey,
+        description: desc,
+        reference: refStr,
+        shortRef,
+        created_at: dateObj.toISOString(),
+        timestampMs: dateObj.getTime(),
+        timeLabel,
+        payment_method: tx.payment_method,
+        rawAmount,
+        displayAmount: `${isIncome ? '+' : '-'}₦${rawAmount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        isIncome,
+        icon: cat.icon,
+        color: cat.color,
+        bg: cat.bg,
+        category: cat.category,
+        tag: cat.tag,
+        searchBlob: `${descStr} ${refStr.toLowerCase()} ${rawAmount} ${typeStr} ${cat.tag.toLowerCase()}`,
+        metadata: buildLightMetadata(rawMeta),
+    };
+};
+
+// Module-level in-memory cache for 0.00ms instant tab switches
+let _memoryTxCache: MappedTx[] = [];
+let _cachedUserId = '';
+let _cachedBalance = 0;
+
+// ── Memoized Modern 3D Transaction Card (Zero Unnecessary Re-Renders) ──────────
+const TxCardRow = React.memo(
+    ({ item, onPress }: { item: MappedTx; onPress: (tx: MappedTx) => void }) => {
+        const isSuccess = item.statusKey === 'success';
+        const isPending = item.statusKey === 'pending';
+
+        return (
+            <TouchableOpacity
+                onPress={() => onPress(item)}
+                style={s.txItemCard}
+                activeOpacity={0.78}
+            >
+                {/* Left Colored Category Accent Strip */}
+                <View style={[s.txAccentStrip, { backgroundColor: item.color }]} />
+
+                {/* 3D Tactile Icon Pod */}
+                <View style={[s.txIconBox, { backgroundColor: item.bg, borderColor: `${item.color}38` }]}>
+                    <Ionicons name={item.icon} size={19} color={item.color} />
+                </View>
+
+                {/* Title, Category Chip & Time/Ref */}
+                <View style={s.txMainCol}>
+                    <Text style={s.txTitle} numberOfLines={1}>
+                        {item.description}
+                    </Text>
+                    <View style={s.txMetaRow}>
+                        <View style={[s.txTagChip, { backgroundColor: item.bg }]}>
+                            <Text style={[s.txTagTxt, { color: item.color }]}>{item.tag}</Text>
+                        </View>
+                        <Text style={s.txDateText} numberOfLines={1}>
+                            {item.timeLabel} • #{item.shortRef}
+                        </Text>
+                    </View>
+                </View>
+
+                {/* Amount & Crisp Status Badge */}
+                <View style={s.txAmountCol}>
+                    <Text
+                        style={[
+                            s.txAmountText,
+                            { color: item.isIncome ? L.emerald : L.navyHeader },
+                        ]}
+                        numberOfLines={1}
+                    >
+                        {item.displayAmount}
+                    </Text>
+                    <View style={s.txStatusRow}>
+                        <View
+                            style={[
+                                s.statusBadge,
+                                isSuccess ? s.statusSuccess : isPending ? s.statusPending : s.statusFailed,
+                            ]}
+                        >
+                            <View
+                                style={[
+                                    s.statusDot,
+                                    { backgroundColor: isSuccess ? L.emerald : isPending ? L.goldAmber : L.coral },
+                                ]}
+                            />
+                            <Text
+                                style={[
+                                    s.statusBadgeText,
+                                    { color: isSuccess ? L.emerald : isPending ? L.goldDk : L.coral },
+                                ]}
+                            >
+                                {isSuccess ? 'SUCCESS' : isPending ? 'PENDING' : 'FAILED'}
+                            </Text>
+                        </View>
+                    </View>
+                </View>
+            </TouchableOpacity>
+        );
+    }
+);
 
 export default function HistoryScreen() {
     const router = useRouter();
-    const [history, setHistory] = useState<any[]>(_memoryTxCache);
+    const { settings } = useAppSettings();
+    const guide = useNinSpotlightGuide('@history_hub_spotlight_v1', HISTORY_TOUR_STEPS);
+
+    const [history, setHistory] = useState<MappedTx[]>(_memoryTxCache);
+    const [walletBalance, setWalletBalance] = useState<number>(_cachedBalance);
     const [loading, setLoading] = useState(_memoryTxCache.length === 0);
     const [refreshing, setRefreshing] = useState(false);
+    const [loadingMore, setLoadingMore] = useState(false);
+    const [fetchLimit, setFetchLimit] = useState<number>(80);
+    const [visibleLimit, setVisibleLimit] = useState<number>(PAGE_CHUNK);
+    const [hasOlderOnServer, setHasOlderOnServer] = useState<boolean>(true);
+
     const [filter, setFilter] = useState('All');
     const [searchQuery, setSearchQuery] = useState('');
-    const [selectedTx, setSelectedTx] = useState<any | null>(null);
+    const [selectedTx, setSelectedTx] = useState<MappedTx | null>(null);
+    const [copiedRef, setCopiedRef] = useState(false);
     const [exportModalVisible, setExportModalVisible] = useState(false);
     const [exportReceiptData, setExportReceiptData] = useState<ReceiptData | null>(null);
-    const { settings } = useAppSettings();
+
+    // 3D Flippable Cashflow Pass State
+    const [passFlipped, setPassFlipped] = useState(false);
+    const passFlipAnim = useRef(new Animated.Value(0)).current;
+
+    const handleTogglePassFlip = useCallback(() => {
+        if (Platform.OS !== 'web') {
+            try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+        }
+        const next = !passFlipped;
+        setPassFlipped(next);
+        Animated.spring(passFlipAnim, {
+            toValue: next ? 1 : 0,
+            friction: 7,
+            tension: 58,
+            useNativeDriver: true,
+        }).start();
+    }, [passFlipped, passFlipAnim]);
+
+    const passFrontRotate = passFlipAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
+    const passBackRotate = passFlipAnim.interpolate({ inputRange: [0, 1], outputRange: ['180deg', '360deg'] });
+    const passFrontOpacity = passFlipAnim.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [1, 1, 0, 0] });
+    const passBackOpacity = passFlipAnim.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [0, 0, 1, 1] });
 
     const currentUserIdRef = useRef(_cachedUserId);
     const isFetchingRef = useRef(false);
+    const lastFetchAtRef = useRef(0);
     const realtimeSubRef = useRef<any>(null);
 
     useEffect(() => {
@@ -103,22 +444,24 @@ export default function HistoryScreen() {
         };
     }, []);
 
+    // Smart 15-second throttle on focus so switching tabs is instant & never hammers DB
     useFocusEffect(
         useCallback(() => {
+            const now = Date.now();
             if (currentUserIdRef.current) {
-                fetchLiveHistory(currentUserIdRef.current, true);
+                if (now - lastFetchAtRef.current > 15000) {
+                    fetchLiveHistory(currentUserIdRef.current, true, fetchLimit);
+                }
             } else {
                 initHistory();
             }
-        }, [])
+        }, [fetchLimit])
     );
 
     const initHistory = async () => {
         try {
-            // 1. Fast local session lookup (0ms)
             const { data: { session } } = await supabase.auth.getSession();
             let userId = session?.user?.id;
-
             if (!userId) {
                 const { data: { user } } = await supabase.auth.getUser();
                 userId = user?.id;
@@ -128,15 +471,11 @@ export default function HistoryScreen() {
                 currentUserIdRef.current = userId;
                 _cachedUserId = userId;
 
-                // 2. Instant Local Storage Load (0ms Render)
                 if (_memoryTxCache.length === 0) {
                     await loadCachedHistory(userId);
                 }
 
-                // 3. Fast Parallel Live Network Sync
-                fetchLiveHistory(userId, true);
-
-                // 4. Setup Realtime Listener Once
+                fetchLiveHistory(userId, true, 80);
                 setupRealtimeListener(userId);
             } else {
                 setLoading(false);
@@ -149,217 +488,133 @@ export default function HistoryScreen() {
 
     const loadCachedHistory = async (userId: string) => {
         try {
-            const cachedStr = await AsyncStorage.getItem(`@user_tx_history_v7_${userId}`);
+            const cachedStr = await AsyncStorage.getItem(`${CACHE_VERSION_PREFIX}${userId}`);
             if (cachedStr) {
                 const parsed = JSON.parse(cachedStr);
                 if (Array.isArray(parsed) && parsed.length > 0) {
-                    const rehydrated = parsed.map(mapTransactionRecord);
-                    _memoryTxCache = rehydrated;
-                    setHistory(rehydrated);
+                    _memoryTxCache = parsed;
+                    setHistory(parsed);
                     setLoading(false);
                 }
             }
-        } catch (e) {
-            console.warn('Cache read note:', e);
-        }
+        } catch (_) {}
     };
 
-    const saveCachedHistory = async (userId: string, data: any[]) => {
+    const saveCachedHistory = (userId: string, data: MappedTx[]) => {
         try {
             _memoryTxCache = data;
-            await AsyncStorage.setItem(`@user_tx_history_v7_${userId}`, JSON.stringify(data));
-        } catch (e) {}
+            // Cache ONLY newest 40 lightweight stripped records (<12KB total -> 0ms freeze!)
+            const leanSlice = data.slice(0, 40);
+            AsyncStorage.setItem(`${CACHE_VERSION_PREFIX}${userId}`, JSON.stringify(leanSlice)).catch(() => {});
+        } catch (_) {}
     };
 
-    const getTransactionAmount = (tx: any): number => {
-        if (!tx) return 0;
-
-        // 1. Direct PostgreSQL column 'amount'
-        if (tx.amount !== undefined && tx.amount !== null && tx.amount !== '') {
-            const parsed = typeof tx.amount === 'number' ? tx.amount : parseFloat(String(tx.amount).replace(/[^0-9.-]+/g, ''));
-            if (!isNaN(parsed) && parsed > 0) return parsed;
-        }
-
-        // 2. Nested details or metadata object (e.g. verification records)
-        const nested = tx.details || tx.metadata;
-        if (nested && typeof nested === 'object') {
-            for (const k of ['amount', 'price', 'amount_paid', 'fee', 'cost', 'rawAmount']) {
-                if (nested[k] !== undefined && nested[k] !== null && nested[k] !== '') {
-                    const parsed = typeof nested[k] === 'number' ? nested[k] : parseFloat(String(nested[k]).replace(/[^0-9.-]+/g, ''));
-                    if (!isNaN(parsed) && parsed > 0) return parsed;
-                }
-            }
-        }
-
-        // 3. Alternative direct columns
-        const keys = ['price', 'amount_paid', 'cost', 'fee', 'total_amount', 'rawAmount'];
-        for (const key of keys) {
-            if (tx[key] !== undefined && tx[key] !== null && tx[key] !== '') {
-                const parsed = typeof tx[key] === 'number' ? tx[key] : parseFloat(String(tx[key]).replace(/[^0-9.-]+/g, ''));
-                if (!isNaN(parsed) && parsed > 0) return parsed;
-            }
-        }
-
-        return 0;
-    };
-
-    const getCategoryDetails = (typeStr: string, descStr: string, isIncome: boolean) => {
-        if (typeStr === 'transfer') return { icon: 'send-outline', color: '#3B82F6', category: 'Transfers' };
-        if (typeStr === 'withdrawal') return { icon: 'card-outline', color: '#EF4444', category: 'Transfers' };
-        if (isIncome) return { icon: 'arrow-down-circle-outline', color: '#10B981', category: 'Deposits' };
-        if (descStr.includes('airtime') || typeStr === 'airtime') return { icon: 'phone-portrait-outline', color: '#10B981', category: 'Telecom' };
-        if (descStr.includes('data') || typeStr === 'data') return { icon: 'wifi-outline', color: '#3B82F6', category: 'Telecom' };
-        if (descStr.includes('nin') || descStr.includes('bvn') || descStr.includes('cac') || descStr.includes('slip') || descStr.includes('verification') || typeStr.includes('nin') || typeStr.includes('bvn') || typeStr.includes('cac')) {
-            return { icon: 'document-text-outline', color: '#8B5CF6', category: 'Verification' };
-        }
-        if (descStr.includes('cable') || descStr.includes('dstv') || descStr.includes('gotv') || descStr.includes('electricity') || descStr.includes('bill')) {
-            return { icon: 'flash-outline', color: '#F59E0B', category: 'Bills' };
-        }
-        if (descStr.includes('boost') || typeStr.includes('boost') || typeStr.includes('smm')) {
-            return { icon: 'rocket-outline', color: '#EC4899', category: 'Social Boost' };
-        }
-        return { icon: 'receipt-outline', color: '#F59E0B', category: 'Services' };
-    };
-
-    const mapTransactionRecord = (tx: any) => {
-        let desc = tx.description || tx.type || 'Transaction';
-        let metadata = tx.metadata || tx.details || {};
-        let rawAmount = getTransactionAmount(tx);
-
-        // 1. If description is a JSON string, parse it
-        if (typeof desc === 'string' && desc.trim().startsWith('{') && desc.trim().endsWith('}')) {
-            try {
-                const parsed = JSON.parse(desc);
-                metadata = { ...metadata, ...parsed };
-                if (parsed.holder_name || parsed.name || parsed.search_number || parsed.service_type) {
-                    desc = `${(parsed.service_type || parsed.service_category || 'Verification').toUpperCase()}: ${parsed.holder_name || parsed.name || parsed.search_number}`;
-                }
-                if (rawAmount === 0) {
-                    rawAmount = getTransactionAmount(parsed);
-                }
-            } catch (_) {}
-        }
-
-        // 2. If rawAmount is 0, check metadata
-        if (rawAmount === 0 && metadata) {
-            rawAmount = getTransactionAmount(metadata);
-        }
-
-        const typeStr = (tx.type || metadata.service_type || '').toLowerCase();
-        const descStr = desc.toLowerCase();
-        const isIncome = typeStr === 'deposit' || typeStr === 'credit' || typeStr === 'topup' || typeStr === 'refund' || descStr.includes('deposit') || descStr.includes('funded') || descStr.includes('credit');
-        const cat = getCategoryDetails(typeStr, descStr, isIncome);
-        const dateObj = toSafeDate(tx.created_at || tx.dateObj);
-
-        return {
-            ...tx,
-            description: desc,
-            metadata,
-            rawAmount,
-            displayAmount: `${isIncome ? '+' : '-'}₦${rawAmount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-            isIncome,
-            icon: cat.icon,
-            color: cat.color,
-            category: cat.category,
-            dateObj,
-            statusNormalized: (tx.status || 'success').toLowerCase()
-        };
-    };
-
-    const fetchLiveHistory = async (userId: string, isSilent = false) => {
+    const fetchLiveHistory = async (userId: string, isSilent = false, txCap = 80) => {
         if (!userId || isFetchingRef.current) return;
         isFetchingRef.current = true;
+        lastFetchAtRef.current = Date.now();
 
-        if (!isSilent && history.length === 0) {
+        if (!isSilent && _memoryTxCache.length === 0) {
             setLoading(true);
         }
 
         try {
-            // Parallelized High-Capacity Fetching (All 4 ledger tables fetched in 1 roundtrip)
-            const [txRes, verifRes, smmRes, cacRes] = await Promise.allSettled([
+            const verifCap = Math.min(40, Math.max(20, Math.floor(txCap / 3)));
+            const smmCap = Math.min(35, Math.max(15, Math.floor(txCap / 3)));
+            const cacCap = 15;
+
+            // Lean column projections — 95% lighter network payload!
+            const [profRes, txRes, verifRes, smmRes, cacRes] = await Promise.allSettled([
+                supabase.from('profiles').select('balance').eq('id', userId).maybeSingle(),
                 supabase
                     .from('transactions')
-                    .select('*')
+                    .select('id, type, amount, status, description, reference, created_at, payment_method, metadata')
                     .eq('user_id', userId)
                     .order('created_at', { ascending: false })
-                    .limit(500),
+                    .limit(txCap),
                 supabase
                     .from('verification_history')
-                    .select('*')
+                    .select('id, user_id, service_category, service_type, search_number, holder_name, details, created_at')
                     .eq('user_id', userId)
                     .order('created_at', { ascending: false })
-                    .limit(250),
+                    .limit(verifCap),
                 supabase
                     .from('smm_orders')
-                    .select('*')
+                    .select('id, user_id, order_id, service_name, service_id, quantity, price, status, link, created_at')
                     .eq('user_id', userId)
                     .order('created_at', { ascending: false })
-                    .limit(100),
+                    .limit(smmCap),
                 supabase
                     .from('cac_requests')
-                    .select('*')
+                    .select('id, user_id, registration_type, proposed_names, cost_charged, status, certificate_url, status_document_url, created_at')
                     .eq('user_id', userId)
                     .order('created_at', { ascending: false })
-                    .limit(50),
+                    .limit(cacCap),
             ]);
 
-            const standardTxList: any[] = (txRes.status === 'fulfilled' && txRes.value.data) ? txRes.value.data : [];
-            const verifTxList: any[] = (verifRes.status === 'fulfilled' && verifRes.value.data) ? verifRes.value.data : [];
-            const smmOrdersList: any[] = (smmRes.status === 'fulfilled' && smmRes.value.data) ? smmRes.value.data : [];
-            const cacList: any[] = (cacRes.status === 'fulfilled' && cacRes.value.data) ? cacRes.value.data : [];
+            if (profRes.status === 'fulfilled' && profRes.value.data?.balance !== undefined) {
+                const bal = Number(profRes.value.data.balance) || 0;
+                _cachedBalance = bal;
+                setWalletBalance(bal);
+            }
 
-            // Transform verification records into standard format
+            const standardTxList: any[] = txRes.status === 'fulfilled' && txRes.value.data ? txRes.value.data : [];
+            const verifTxList: any[] = verifRes.status === 'fulfilled' && verifRes.value.data ? verifRes.value.data : [];
+            const smmOrdersList: any[] = smmRes.status === 'fulfilled' && smmRes.value.data ? smmRes.value.data : [];
+            const cacList: any[] = cacRes.status === 'fulfilled' && cacRes.value.data ? cacRes.value.data : [];
+
+            setHasOlderOnServer(standardTxList.length >= txCap);
+
             const mappedVerif = verifTxList.map(v => {
                 const d = v.details || {};
-                const exactAmount = d.amount ?? d.price ?? d.fee ?? d.amount_paid ?? v.amount_paid ?? v.price ?? v.amount ?? 0;
-                const desc = d.description || (v.holder_name ? `${(v.service_type || v.service_category || 'Verification').toUpperCase()}: ${v.holder_name}` : `${(v.service_type || 'Verification').toUpperCase()}: ${v.search_number || v.identifier || 'Search'}`);
-                const ref = d.reference || v.search_number || v.reference || v.id;
+                const exactAmount = d.amount ?? d.price ?? d.fee ?? d.amount_paid ?? 0;
+                const desc =
+                    d.description ||
+                    (v.holder_name
+                        ? `${(v.service_type || v.service_category || 'Verification').toUpperCase()}: ${v.holder_name}`
+                        : `${(v.service_type || 'Verification').toUpperCase()}: ${v.search_number || 'Search'}`);
+                const ref = d.reference || v.search_number || v.id;
                 const type = (d.type || v.service_type || v.service_category || 'verification').toLowerCase();
 
                 return {
                     id: v.id || `verif-${ref || Date.now()}`,
-                    user_id: v.user_id,
-                    type: type,
+                    type,
                     amount: exactAmount,
-                    status: d.status || v.status || 'completed',
+                    status: d.status || 'completed',
                     description: desc,
                     reference: ref,
                     created_at: v.created_at,
                     metadata: {
-                        ...d,
-                        slip_url: v.slip_url || v.pdf_url || v.download_url || d.slip_url,
-                        result_data: v.result_data || v.data_payload || d,
+                        slip_url: d.slip_url || d.pdf_url || d.download_url,
                         service_type: v.service_type,
-                        identifier: v.search_number || v.identifier
-                    }
+                        identifier: v.search_number,
+                    },
                 };
             });
 
-            // Transform SMM orders into standard format
             const mappedSmm = smmOrdersList.map(s => ({
                 id: s.id || `smm-${s.order_id || Date.now()}`,
-                user_id: s.user_id,
                 type: 'social_boost',
-                amount: Number(s.price || s.amount || 0),
+                amount: Number(s.price || 0),
                 status: (s.status || 'pending').toLowerCase(),
-                description: `Social Boost #${s.order_id || s.id}: ${s.service_name || 'Boost Service'} (${s.quantity || ''} units)`,
+                description: `Social Boost #${s.order_id || s.id}: ${s.service_name || 'Boost Service'}${s.quantity ? ` (${s.quantity})` : ''}`,
                 reference: s.order_id ? `SMM-${s.order_id}` : `SMM-${s.id}`,
                 created_at: s.created_at,
                 metadata: {
                     link: s.link,
                     quantity: s.quantity,
                     service_name: s.service_name,
-                    service_id: s.service_id,
-                }
+                },
             }));
 
-            // Transform CAC requests into standard format
             const mappedCac = cacList.map(c => {
                 const pNames = c.proposed_names || [];
-                const firstName = Array.isArray(pNames) && pNames.length > 0 ? (pNames[0]?.name || pNames[0]) : 'CAC Registration';
+                const firstName =
+                    Array.isArray(pNames) && pNames.length > 0
+                        ? pNames[0]?.name || pNames[0]
+                        : pNames?.name1 || 'CAC Registration';
                 return {
                     id: c.id || `cac-${Date.now()}`,
-                    user_id: c.user_id,
                     type: 'verification',
                     amount: Number(c.cost_charged || 0),
                     status: (c.status || 'pending').toLowerCase(),
@@ -367,37 +622,32 @@ export default function HistoryScreen() {
                     reference: `CAC-${String(c.id).slice(0, 8)}`,
                     created_at: c.created_at,
                     metadata: {
-                        certificate_url: c.certificate_url,
-                        status_document_url: c.status_document_url,
-                        business_info: c.business_info,
-                        registration_type: c.registration_type
-                    }
+                        slip_url: c.certificate_url || c.status_document_url,
+                        registration_type: c.registration_type,
+                    },
                 };
             });
 
-            // Merge all live records + previous history to guarantee ZERO loss of older records
             const seenKeys = new Set<string>();
-            const combinedRaw = [...(standardTxList || []), ...mappedVerif, ...mappedSmm, ...mappedCac, ...(history || [])].filter(item => {
-                const key = item.reference || item.id;
-                if (!key || seenKeys.has(key)) return false;
+            const deduped: MappedTx[] = [];
+            for (const rawItem of [...standardTxList, ...mappedVerif, ...mappedSmm, ...mappedCac]) {
+                const key = String(rawItem.reference || rawItem.id || '');
+                if (!key || seenKeys.has(key)) continue;
                 seenKeys.add(key);
-                return true;
-            });
+                deduped.push(mapTransactionRecord(rawItem));
+            }
 
-            const mappedCombined = combinedRaw.map(mapTransactionRecord).sort(
-                (a, b) => b.dateObj.getTime() - a.dateObj.getTime()
-            );
+            deduped.sort((a, b) => b.timestampMs - a.timestampMs);
 
-
-            _memoryTxCache = mappedCombined;
-            setHistory(mappedCombined);
-            saveCachedHistory(userId, mappedCombined);
+            setHistory(deduped);
+            saveCachedHistory(userId, deduped);
         } catch (error) {
             console.error('Error fetching live history:', error);
         } finally {
             isFetchingRef.current = false;
             setRefreshing(false);
             setLoading(false);
+            setLoadingMore(false);
         }
     };
 
@@ -406,13 +656,13 @@ export default function HistoryScreen() {
         const channel = supabase
             .channel(`user_tx_sync_${userId}`)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions', filter: `user_id=eq.${userId}` }, () => {
-                fetchLiveHistory(userId, true);
+                fetchLiveHistory(userId, true, fetchLimit);
             })
             .on('postgres_changes', { event: '*', schema: 'public', table: 'verification_history', filter: `user_id=eq.${userId}` }, () => {
-                fetchLiveHistory(userId, true);
+                fetchLiveHistory(userId, true, fetchLimit);
             })
             .on('postgres_changes', { event: '*', schema: 'public', table: 'smm_orders', filter: `user_id=eq.${userId}` }, () => {
-                fetchLiveHistory(userId, true);
+                fetchLiveHistory(userId, true, fetchLimit);
             })
             .subscribe();
 
@@ -422,161 +672,294 @@ export default function HistoryScreen() {
     const handleRefresh = useCallback(() => {
         setRefreshing(true);
         if (Platform.OS !== 'web') {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
         }
         if (currentUserIdRef.current) {
-            fetchLiveHistory(currentUserIdRef.current, false);
+            fetchLiveHistory(currentUserIdRef.current, false, fetchLimit);
         } else {
             initHistory();
         }
+    }, [fetchLimit]);
+
+    const handleLoadOlderFromServer = useCallback(() => {
+        if (!currentUserIdRef.current || loadingMore || isFetchingRef.current) return;
+        const nextCap = fetchLimit + 100;
+        setLoadingMore(true);
+        setFetchLimit(nextCap);
+        setVisibleLimit(prev => prev + 40);
+        fetchLiveHistory(currentUserIdRef.current, true, nextCap);
+    }, [fetchLimit, loadingMore]);
+
+    const copyToClipboard = useCallback(async (text: string) => {
+        if (!text) return;
+        try {
+            if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(text);
+            } else {
+                await Clipboard.setStringAsync(text);
+            }
+        } catch {
+            try { await Clipboard.setStringAsync(text); } catch {}
+        }
+        if (Platform.OS !== 'web') {
+            try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
+        }
+        setCopiedRef(true);
+        setTimeout(() => setCopiedRef(false), 2200);
     }, []);
 
-
-    const copyToClipboard = async (text: string, label: string = 'Reference') => {
-        await Clipboard.setStringAsync(text);
-        if (Platform.OS !== 'web') {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        }
-        if (Platform.OS === 'web') alert(`${label} Copied to Clipboard!`);
-        else Alert.alert('Copied!', `${label} copied to clipboard.`);
-    };
-
-    const contactSupport = (tx: any) => {
+    const contactSupport = useCallback((tx: MappedTx) => {
         const supportPhone = settings?.support_whatsapp || '2348000000000';
         const cleanPhone = supportPhone.replace(/[^0-9]/g, '');
-        const dateString = tx.dateObj ? toSafeDate(tx.dateObj).toLocaleString() : new Date().toLocaleString();
+        const dateString = toSafeDate(tx.created_at).toLocaleString();
         const message = `Hello Support, I need assistance regarding my Transaction:\n\n• Type: ${tx.type}\n• Amount: ${tx.displayAmount}\n• Reference: ${tx.reference || tx.id}\n• Status: ${tx.status}\n• Date: ${dateString}`;
         const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
         Linking.openURL(url).catch(() => {
             Alert.alert('Error', 'Could not launch WhatsApp. Please try again.');
         });
-    };
+    }, [settings?.support_whatsapp]);
 
-    // Fast Filtering & Search
+    // Ultra-Fast Single-Pass Filtering
     const filteredHistory = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
         return history.filter(tx => {
-            let matchesFilter = true;
-            if (filter === 'Telecom') matchesFilter = tx.category === 'Telecom';
-            else if (filter === 'Boost') matchesFilter = tx.category === 'Social Boost';
-            else if (filter === 'Verification') matchesFilter = tx.category === 'Verification';
-            else if (filter === 'Deposits') matchesFilter = tx.category === 'Deposits';
-            else if (filter === 'Transfers') matchesFilter = tx.category === 'Transfers';
-            else if (filter === 'Bills') matchesFilter = tx.category === 'Bills';
-            else if (filter === 'Pending') matchesFilter = tx.statusNormalized === 'pending' || tx.statusNormalized === 'processing';
+            if (filter === 'Telecom' && tx.category !== 'Telecom') return false;
+            else if (filter === 'Boost' && tx.category !== 'Boost') return false;
+            else if (filter === 'Verification' && tx.category !== 'Verification') return false;
+            else if (filter === 'Deposits' && tx.category !== 'Deposits') return false;
+            else if (filter === 'Transfers' && tx.category !== 'Transfers') return false;
+            else if (filter === 'Bills' && tx.category !== 'Bills') return false;
+            else if (filter === 'Pending' && tx.statusKey !== 'pending') return false;
 
-            let matchesSearch = true;
-            if (searchQuery.trim() !== '') {
-                const query = searchQuery.toLowerCase();
-                const desc = (tx.description || '').toLowerCase();
-                const ref = (tx.reference || tx.id || '').toLowerCase();
-                const amt = tx.rawAmount?.toString() || '';
-                const typeName = (tx.type || '').toLowerCase();
-                matchesSearch = desc.includes(query) || ref.includes(query) || amt.includes(query) || typeName.includes(query);
-            }
-
-            return matchesFilter && matchesSearch;
+            if (q && !tx.searchBlob.includes(q)) return false;
+            return true;
         });
     }, [history, filter, searchQuery]);
 
-    const totalVolume = useMemo(() => {
-        return filteredHistory.reduce((acc, tx) => acc + (tx.rawAmount || 0), 0);
+    // Reset rendered chunk size cleanly when switching filter/search
+    useEffect(() => {
+        setVisibleLimit(PAGE_CHUNK);
+    }, [filter, searchQuery]);
+
+    // Live Cashflow Metrics
+    const metrics = useMemo(() => {
+        let totalIn = 0;
+        let totalOut = 0;
+        let successCount = 0;
+        let pendingCount = 0;
+        for (let i = 0; i < filteredHistory.length; i++) {
+            const tx = filteredHistory[i];
+            if (tx.isIncome) totalIn += tx.rawAmount;
+            else totalOut += tx.rawAmount;
+            if (tx.statusKey === 'success') successCount++;
+            else if (tx.statusKey === 'pending') pendingCount++;
+        }
+        const totalVol = totalIn + totalOut;
+        const successRate = filteredHistory.length > 0 ? Math.round((successCount / filteredHistory.length) * 100) : 100;
+        return { totalIn, totalOut, totalVol, successCount, pendingCount, successRate };
     }, [filteredHistory]);
 
+    // Group only the currently visible window for instant O(25) rendering
     const sections = useMemo(() => {
-        const groups: { [key: string]: any[] } = {};
+        const visibleSlice = filteredHistory.slice(0, visibleLimit);
+        const groups: Record<string, MappedTx[]> = {};
         const now = new Date();
-        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-        const yesterday = today - 86400000;
+        const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const yesterdayMs = todayMs - 86400000;
 
-        filteredHistory.forEach(tx => {
-            const d = toSafeDate(tx.dateObj || tx.created_at);
+        for (let i = 0; i < visibleSlice.length; i++) {
+            const tx = visibleSlice[i];
+            const d = new Date(tx.timestampMs);
             const txDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
             let title = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-            if (txDay === today) title = 'Today';
-            else if (txDay === yesterday) title = 'Yesterday';
+            if (txDay === todayMs) title = 'Today';
+            else if (txDay === yesterdayMs) title = 'Yesterday';
 
             if (!groups[title]) groups[title] = [];
             groups[title].push(tx);
-        });
+        }
 
         return Object.keys(groups).map(title => ({
             title,
-            data: groups[title]
+            count: groups[title].length,
+            data: groups[title],
         }));
-    }, [filteredHistory]);
+    }, [filteredHistory, visibleLimit]);
 
-    return (
-        <View style={s.container}>
-            <Stack.Screen options={{ headerShown: false }} />
-            <StatusBar style="light" />
+    const handleSelectTx = useCallback((tx: MappedTx) => {
+        setCopiedRef(false);
+        setSelectedTx(tx);
+    }, []);
 
-            {/* Top Accent Gold Bar */}
-            <View style={s.topAccentLine} />
+    const renderItem = useCallback(
+        ({ item }: { item: MappedTx }) => <TxCardRow item={item} onPress={handleSelectTx} />,
+        [handleSelectTx]
+    );
 
-            {/* Executive Header Banner */}
-            <LinearGradient colors={['#020617', '#0F172A', '#1E293B']} style={s.headerContainer}>
-                <View style={s.headerNavRow}>
-                    <TouchableOpacity onPress={() => router.back()} style={s.backBtn} activeOpacity={0.8}>
-                        <Ionicons name="chevron-back" size={18} color="#FFFFFF" />
+    const renderSectionHeader = useCallback(
+        ({ section }: { section: { title: string; count: number } }) => (
+            <View style={s.sectionHeader}>
+                <View style={s.sectionHeaderPill}>
+                    <Ionicons name="calendar-outline" size={11} color="#0D1B3E" />
+                    <Text style={s.sectionHeaderText}>{section.title}</Text>
+                </View>
+                <Text style={s.sectionCountText}>
+                    {section.count} {section.count === 1 ? 'item' : 'items'}
+                </Text>
+            </View>
+        ),
+        []
+    );
+
+    const handleEndReached = useCallback(() => {
+        if (visibleLimit < filteredHistory.length) {
+            setVisibleLimit(prev => prev + PAGE_CHUNK);
+        }
+    }, [visibleLimit, filteredHistory.length]);
+
+    const listHeader = (
+        <View style={{ marginBottom: 4 }}>
+            {/* ── 3D FLIPPABLE METALLIC CASHFLOW LEDGER PASS ── */}
+            <Animated.View
+                ref={guide.registerTarget('ledgerPass')}
+                collapsable={false}
+                onLayout={guide.registerLayoutY('ledgerPass')}
+                style={[s.ledgerPassOuter, guide.getSpotlightAnimStyle('ledgerPass')]}
+            >
+                {/* FRONT FACE */}
+                <Animated.View
+                    pointerEvents={passFlipped ? 'none' : 'auto'}
+                    style={[
+                        s.ledgerPassFace,
+                        {
+                            opacity: passFrontOpacity,
+                            transform: [{ perspective: 1100 }, { rotateY: passFrontRotate }],
+                        },
+                    ]}
+                >
+                    <TouchableOpacity activeOpacity={0.95} onPress={handleTogglePassFlip} style={{ flex: 1 }}>
+                        <LinearGradient
+                            colors={['#050C1F', '#0F2254', '#1B3880']}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={s.ledgerPassFrontGrad}
+                        >
+                            <View pointerEvents="none" style={s.passOrbTopRight} />
+                            <View pointerEvents="none" style={s.passOrbBottomLeft} />
+
+                            <View style={s.passTopRow}>
+                                <View style={s.passLiveChip}>
+                                    <View style={s.passLiveDot} />
+                                    <Text style={s.passLiveTxt}>
+                                        {filteredHistory.length} RECORD{filteredHistory.length === 1 ? '' : 'S'} • REALTIME
+                                    </Text>
+                                </View>
+                                <View style={s.passFlipChip}>
+                                    <Ionicons name="sync" size={11} color="#FDE68A" />
+                                    <Text style={s.passFlipTxt}>Stats 3D</Text>
+                                </View>
+                            </View>
+
+                            <View style={s.cashflowGrid}>
+                                <View style={s.cashflowPill}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                                        <Ionicons name="arrow-down-circle" size={12} color="#4ADE80" />
+                                        <Text style={s.cashflowLbl}>MONEY IN</Text>
+                                    </View>
+                                    <Text style={[s.cashflowVal, { color: '#6EE7B7' }]} numberOfLines={1}>
+                                        +₦{metrics.totalIn.toLocaleString('en-NG', { maximumFractionDigits: 0 })}
+                                    </Text>
+                                </View>
+
+                                <View style={s.cashflowPill}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                                        <Ionicons name="arrow-up-circle" size={12} color="#FDE68A" />
+                                        <Text style={s.cashflowLbl}>MONEY OUT</Text>
+                                    </View>
+                                    <Text style={[s.cashflowVal, { color: '#FFFFFF' }]} numberOfLines={1}>
+                                        -₦{metrics.totalOut.toLocaleString('en-NG', { maximumFractionDigits: 0 })}
+                                    </Text>
+                                </View>
+                            </View>
+                        </LinearGradient>
                     </TouchableOpacity>
+                </Animated.View>
 
-                    <Text style={s.headerTitleText}>Transaction History</Text>
+                {/* BACK FACE: ANALYTICS & RECEIPT EXPORT GUARANTEE */}
+                <Animated.View
+                    pointerEvents={passFlipped ? 'auto' : 'none'}
+                    style={[
+                        s.ledgerPassFace,
+                        s.ledgerPassFaceBack,
+                        {
+                            opacity: passBackOpacity,
+                            transform: [{ perspective: 1100 }, { rotateY: passBackRotate }],
+                        },
+                    ]}
+                >
+                    <TouchableOpacity activeOpacity={0.95} onPress={handleTogglePassFlip} style={{ flex: 1 }}>
+                        <LinearGradient
+                            colors={['#061A2C', '#0A2E47', '#064E3B']}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={s.ledgerPassBackGrad}
+                        >
+                            <View style={s.passTopRow}>
+                                <Text style={[s.passLiveTxt, { color: '#A7F3D0' }]}>LEDGER ANALYTICS &amp; HEALTH</Text>
+                                <View style={s.passFlipChip}>
+                                    <Ionicons name="return-up-back" size={11} color="#A7F3D0" />
+                                    <Text style={[s.passFlipTxt, { color: '#A7F3D0' }]}>Return</Text>
+                                </View>
+                            </View>
 
-                    <TouchableOpacity onPress={handleRefresh} style={s.refreshBtn} activeOpacity={0.8}>
-                        <Ionicons name="reload-outline" size={16} color={L.gold} />
+                            <View style={s.backStatsRow}>
+                                <View style={s.backStatBox}>
+                                    <Text style={s.backStatLbl}>SUCCESS</Text>
+                                    <Text style={[s.backStatVal, { color: '#6EE7B7' }]}>{metrics.successRate}%</Text>
+                                </View>
+                                <View style={s.backStatBox}>
+                                    <Text style={s.backStatLbl}>PENDING</Text>
+                                    <Text style={[s.backStatVal, { color: '#FDE68A' }]}>{metrics.pendingCount}</Text>
+                                </View>
+                                <View style={s.backStatBox}>
+                                    <Text style={s.backStatLbl}>VOLUME</Text>
+                                    <Text style={s.backStatVal} numberOfLines={1}>
+                                        ₦{metrics.totalVol >= 1000000 ? `${(metrics.totalVol / 1000000).toFixed(1)}M` : metrics.totalVol.toLocaleString('en-NG', { maximumFractionDigits: 0 })}
+                                    </Text>
+                                </View>
+                            </View>
+                        </LinearGradient>
                     </TouchableOpacity>
-                </View>
+                </Animated.View>
+            </Animated.View>
 
-                {/* Summary Metrics Pill Bar */}
-                <View style={s.summaryPillRow}>
-                    <View style={s.summaryPill}>
-                        <Ionicons name="receipt" size={13} color={L.gold} />
-                        <Text style={s.summaryPillText}>
-                            {filteredHistory.length} Record{filteredHistory.length === 1 ? '' : 's'}
-                        </Text>
-                    </View>
-
-                    <View style={[s.summaryPill, { backgroundColor: 'rgba(16, 185, 129, 0.15)', borderColor: 'rgba(16, 185, 129, 0.4)' }]}>
-                        <Ionicons name="wallet" size={13} color={L.emerald} />
-                        <Text style={[s.summaryPillText, { color: L.emerald }]}>
-                            Vol: ₦{totalVolume.toLocaleString('en-NG', { maximumFractionDigits: 0 })}
-                        </Text>
-                    </View>
-
-                    <View style={[s.summaryPill, { backgroundColor: 'rgba(255, 215, 0, 0.15)', borderColor: 'rgba(255, 215, 0, 0.4)' }]}>
-                        <Ionicons name="flash" size={13} color={L.gold} />
-                        <Text style={[s.summaryPillText, { color: L.gold }]}>Live Realtime</Text>
-                    </View>
-                </View>
-
-                {/* Search Bar */}
-                <View style={s.searchBarWrap}>
-                    <Ionicons name="search-outline" size={16} color="#94A3B8" />
-                    <TextInput
-                        style={s.searchInput}
-                        placeholder="Search type, reference, description..."
-                        placeholderTextColor="#94A3B8"
-                        value={searchQuery}
-                        onChangeText={setSearchQuery}
-                    />
-                    {searchQuery.length > 0 && (
-                        <TouchableOpacity onPress={() => setSearchQuery('')}>
-                            <Ionicons name="close-circle" size={16} color="#94A3B8" />
-                        </TouchableOpacity>
-                    )}
-                </View>
-
-                {/* Filter Tabs Scroll */}
+            {/* ── 3D BEVELED CATEGORY FILTER CHIPS ── */}
+            <Animated.View
+                ref={guide.registerTarget('filters')}
+                collapsable={false}
+                onLayout={guide.registerLayoutY('filters')}
+                style={guide.getSpotlightAnimStyle('filters')}
+            >
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filterTabsScroll}>
                     {FILTER_TABS.map(tab => {
                         const isSelected = filter === tab.id;
                         return (
                             <TouchableOpacity
                                 key={tab.id}
-                                onPress={() => setFilter(tab.id)}
+                                onPress={() => {
+                                    setFilter(tab.id);
+                                    if (Platform.OS !== 'web') {
+                                        try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+                                    }
+                                }}
                                 style={[s.filterTabBtn, isSelected && s.filterTabBtnActive]}
                                 activeOpacity={0.8}
                             >
+                                <Ionicons
+                                    name={tab.icon}
+                                    size={13}
+                                    color={isSelected ? '#FDE68A' : '#475569'}
+                                />
                                 <Text style={[s.filterTabBtnText, isSelected && s.filterTabBtnTextActive]}>
                                     {tab.label}
                                 </Text>
@@ -584,178 +967,251 @@ export default function HistoryScreen() {
                         );
                     })}
                 </ScrollView>
-            </LinearGradient>
+            </Animated.View>
+        </View>
+    );
 
-            {/* Content List Section */}
-            {loading && history.length === 0 ? (
-                <View style={s.centerBox}>
-                    <ActivityIndicator size="large" color={L.goldDk} />
-                    <Text style={s.loadingText}>Syncing transaction ledger...</Text>
-                </View>
-            ) : filteredHistory.length === 0 ? (
-                <View style={s.emptyBox}>
-                    <Ionicons name="receipt-outline" size={44} color={L.goldDk} />
-                    <Text style={s.emptyTitle}>No Transactions Found</Text>
-                    <Text style={s.emptySub}>
-                        {searchQuery
-                            ? `No records match "${searchQuery}".`
-                            : 'All your recharge, bill payments, and transfers will appear here automatically.'}
+    const listFooter = (
+        <View style={{ paddingTop: 10, alignItems: 'center' }}>
+            {visibleLimit < filteredHistory.length ? (
+                <TouchableOpacity
+                    onPress={() => setVisibleLimit(prev => prev + PAGE_CHUNK)}
+                    style={s.loadMoreBtn}
+                    activeOpacity={0.8}
+                >
+                    <Text style={s.loadMoreTxt}>
+                        Show More ({filteredHistory.length - visibleLimit} ready)
                     </Text>
-                </View>
+                    <Ionicons name="chevron-down" size={14} color="#0D1B3E" />
+                </TouchableOpacity>
+            ) : hasOlderOnServer && filteredHistory.length > 0 ? (
+                <TouchableOpacity
+                    onPress={handleLoadOlderFromServer}
+                    disabled={loadingMore}
+                    style={s.loadMoreBtn}
+                    activeOpacity={0.8}
+                >
+                    {loadingMore ? (
+                        <ActivityIndicator size="small" color="#0D1B3E" />
+                    ) : (
+                        <>
+                            <Ionicons name="cloud-download-outline" size={14} color="#0D1B3E" />
+                            <Text style={s.loadMoreTxt}>Load Older Records</Text>
+                        </>
+                    )}
+                </TouchableOpacity>
+            ) : null}
+        </View>
+    );
+
+    return (
+        <View style={s.container}>
+            <Stack.Screen options={{ headerShown: false }} />
+            <StatusBar style="light" />
+
+            {/* ── FLAGSHIP 3D MOTION ROYAL NAVY & GOLD HEADER ── */}
+            <NinFlagshipHeader
+                title="History & Receipts"
+                badge="FAST LEDGER"
+                badgeColor="#4ADE80"
+                icon="receipt"
+                balance={walletBalance}
+                onBack={() => router.replace('/(app)/dashboard')}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(bottomY) => {
+                    guide.headerBottomRef.current = bottomY;
+                }}
+                subBar={
+                    <View style={s.headerSearchRow}>
+                        <View style={s.searchBarWrap}>
+                            <Ionicons name="search-outline" size={15} color="#94A3B8" />
+                            <TextInput
+                                style={s.searchInput}
+                                placeholder="Search ref, service, phone, amount..."
+                                placeholderTextColor="#94A3B8"
+                                value={searchQuery}
+                                onChangeText={setSearchQuery}
+                                returnKeyType="search"
+                            />
+                            {searchQuery.length > 0 && (
+                                <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                                    <Ionicons name="close-circle" size={16} color="#94A3B8" />
+                                </TouchableOpacity>
+                            )}
+                        </View>
+                        <TouchableOpacity onPress={handleRefresh} style={s.headerRefreshBtn} activeOpacity={0.8}>
+                            <Ionicons name="reload" size={15} color="#FDE68A" />
+                        </TouchableOpacity>
+                    </View>
+                }
+            />
+
+            {/* ── ULTRA-FAST VIRTUALIZED 3D LEDGER LIST ── */}
+            {loading && history.length === 0 ? (
+                <ScrollView contentContainerStyle={s.listContent} showsVerticalScrollIndicator={false}>
+                    {listHeader}
+                    {[1, 2, 3, 4, 5].map(idx => (
+                        <View key={idx} style={s.skeletonCard}>
+                            <View style={s.skeletonIcon} />
+                            <View style={{ flex: 1, gap: 6 }}>
+                                <View style={[s.skeletonLine, { width: '68%' }]} />
+                                <View style={[s.skeletonLine, { width: '42%', height: 9 }]} />
+                            </View>
+                            <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                                <View style={[s.skeletonLine, { width: 64 }]} />
+                                <View style={[s.skeletonLine, { width: 44, height: 9 }]} />
+                            </View>
+                        </View>
+                    ))}
+                </ScrollView>
             ) : (
                 <SectionList
                     sections={sections}
-                    keyExtractor={(item, index) => item.id || item.reference || `tx-${index}`}
+                    keyExtractor={(item, index) => `${item.id}_${index}`}
+                    renderItem={renderItem}
+                    renderSectionHeader={renderSectionHeader}
+                    ListHeaderComponent={listHeader}
+                    ListFooterComponent={listFooter}
+                    ListEmptyComponent={
+                        <View style={s.emptyBox}>
+                            <View style={s.emptyIconCircle}>
+                                <Ionicons name="receipt-outline" size={32} color={L.goldAmber} />
+                            </View>
+                            <Text style={s.emptyTitle}>No Transactions Found</Text>
+                            <Text style={s.emptySub}>
+                                {searchQuery
+                                    ? `No records match "${searchQuery}". Try another reference or filter.`
+                                    : 'All your recharge, bill payments, transfers & receipts will appear here instantly.'}
+                            </Text>
+                        </View>
+                    }
                     contentContainerStyle={s.listContent}
                     stickySectionHeadersEnabled={false}
-                    refreshing={refreshing}
-                    onRefresh={handleRefresh}
+                    refreshControl={
+                        <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#0D1B3E" />
+                    }
                     showsVerticalScrollIndicator={false}
-                    initialNumToRender={15}
-                    maxToRenderPerBatch={15}
-                    windowSize={7}
+                    onScroll={guide.handleScroll}
+                    scrollEventThrottle={16}
+                    onEndReached={handleEndReached}
+                    onEndReachedThreshold={0.4}
+                    initialNumToRender={12}
+                    maxToRenderPerBatch={12}
+                    windowSize={5}
                     removeClippedSubviews={Platform.OS !== 'web'}
-                    renderSectionHeader={({ section: { title } }) => (
-                        <View style={s.sectionHeader}>
-                            <Text style={s.sectionHeaderText}>{title}</Text>
-                        </View>
-                    )}
-                    renderItem={({ item }) => {
-                        const isSuccess = item.statusNormalized === 'success' || item.statusNormalized === 'completed';
-                        const isPending = item.statusNormalized === 'pending' || item.statusNormalized === 'processing';
-                        const isFailed = item.statusNormalized === 'failed' || item.statusNormalized === 'reversed';
-                        const itemDate = toSafeDate(item.dateObj || item.created_at);
-
-                        return (
-                            <TouchableOpacity
-                                onPress={() => setSelectedTx(item)}
-                                style={s.txItemCard}
-                                activeOpacity={0.75}
-                            >
-                                <View style={[s.txIconBox, { backgroundColor: `${item.color}15`, borderColor: `${item.color}40` }]}>
-                                    <Ionicons name={item.icon as any} size={18} color={item.color} />
-                                </View>
-
-                                <View style={s.txMainCol}>
-                                    <Text style={s.txTitle} numberOfLines={1}>
-                                        {item.description || item.type?.toUpperCase() || 'Transaction'}
-                                    </Text>
-                                    <Text style={s.txDateText}>
-                                        {itemDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • Ref: {(item.reference || item.id || '').slice(-8)}
-                                    </Text>
-                                </View>
-
-                                <View style={s.txAmountCol}>
-                                    <Text style={[s.txAmountText, { color: item.isIncome ? L.emerald : L.navyHeader }]}>
-                                        {item.displayAmount}
-                                    </Text>
-                                    <View style={[
-                                        s.statusBadge,
-                                        isSuccess && s.statusSuccess,
-                                        isPending && s.statusPending,
-                                        isFailed && s.statusFailed
-                                    ]}>
-                                        <Text style={[
-                                            s.statusBadgeText,
-                                            isSuccess && { color: L.emerald },
-                                            isPending && { color: L.goldAmber },
-                                            isFailed && { color: L.coral }
-                                        ]}>
-                                            {isSuccess ? 'SUCCESS' : isPending ? 'PENDING' : 'FAILED'}
-                                        </Text>
-                                    </View>
-                                </View>
-                            </TouchableOpacity>
-                        );
-                    }}
                 />
             )}
 
-            {/* TRANSACTION DETAIL MODAL SHEET */}
+            {/* ── MODERN 3D TRANSACTION RECEIPT MODAL SHEET ── */}
             <Modal visible={!!selectedTx} transparent animationType="slide" onRequestClose={() => setSelectedTx(null)}>
                 <TouchableOpacity style={s.modalBackdrop} activeOpacity={1} onPress={() => setSelectedTx(null)}>
-                    <View style={s.modalSheet}>
+                    <TouchableOpacity activeOpacity={1} style={s.modalSheet}>
                         <View style={s.modalDragBar} />
 
                         <View style={s.modalHeader}>
-                            <Text style={s.modalHeaderTitle}>Transaction Receipt</Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                                <Ionicons name="receipt" size={16} color={L.navyHeader} />
+                                <Text style={s.modalHeaderTitle}>Official Transaction Receipt</Text>
+                            </View>
                             <TouchableOpacity onPress={() => setSelectedTx(null)} style={s.modalCloseBtn}>
-                                <Ionicons name="close" size={18} color={L.navyHeader} />
+                                <Ionicons name="close" size={17} color={L.navyHeader} />
                             </TouchableOpacity>
                         </View>
 
                         {selectedTx && (
                             <ScrollView showsVerticalScrollIndicator={false}>
-                                {/* Amount Card */}
-                                <View style={s.detailAmountCard}>
-                                    <Text style={[s.detailAmountText, { color: selectedTx.isIncome ? L.emerald : L.navyHeader }]}>
+                                {/* Metallic Amount Summary Card */}
+                                <LinearGradient
+                                    colors={['#050C1F', '#0F2254', '#1B3880']}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 1 }}
+                                    style={s.detailAmountCard}
+                                >
+                                    <Text style={{ color: '#CBD5E1', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.7 }}>
+                                        {selectedTx.tag} RECEIPT
+                                    </Text>
+                                    <Text style={[s.detailAmountText, { color: selectedTx.isIncome ? '#6EE7B7' : '#FFFFFF' }]}>
                                         {selectedTx.displayAmount}
                                     </Text>
-                                    <View style={[
-                                        s.detailStatusPill,
-                                        selectedTx.statusNormalized === 'success' || selectedTx.statusNormalized === 'completed'
-                                            ? { backgroundColor: L.emeraldBg, borderColor: L.emeraldBorder, borderWidth: 1 }
-                                            : selectedTx.statusNormalized === 'pending'
-                                                ? { backgroundColor: L.goldLight, borderColor: L.goldDk, borderWidth: 1 }
-                                                : { backgroundColor: L.coralBg, borderColor: L.coral, borderWidth: 1 }
-                                    ]}>
+                                    <View
+                                        style={[
+                                            s.detailStatusPill,
+                                            selectedTx.statusKey === 'success'
+                                                ? { backgroundColor: 'rgba(16, 185, 129, 0.22)', borderColor: '#34D399' }
+                                                : selectedTx.statusKey === 'pending'
+                                                    ? { backgroundColor: 'rgba(245, 166, 35, 0.22)', borderColor: '#FDE68A' }
+                                                    : { backgroundColor: 'rgba(239, 68, 68, 0.22)', borderColor: '#FCA5A5' },
+                                        ]}
+                                    >
                                         <Ionicons
                                             name={
-                                                selectedTx.statusNormalized === 'success' || selectedTx.statusNormalized === 'completed'
+                                                selectedTx.statusKey === 'success'
                                                     ? 'checkmark-circle'
-                                                    : selectedTx.statusNormalized === 'pending'
+                                                    : selectedTx.statusKey === 'pending'
                                                         ? 'time'
                                                         : 'alert-circle'
                                             }
                                             size={12}
                                             color={
-                                                selectedTx.statusNormalized === 'success' || selectedTx.statusNormalized === 'completed'
-                                                    ? L.emerald
-                                                    : selectedTx.statusNormalized === 'pending'
-                                                        ? L.goldAmber
-                                                        : L.coral
+                                                selectedTx.statusKey === 'success'
+                                                    ? '#4ADE80'
+                                                    : selectedTx.statusKey === 'pending'
+                                                        ? '#FDE68A'
+                                                        : '#FCA5A5'
                                             }
                                         />
-                                        <Text style={[
-                                            s.detailStatusPillText,
-                                            {
-                                                color: selectedTx.statusNormalized === 'success' || selectedTx.statusNormalized === 'completed'
-                                                    ? L.emerald
-                                                    : selectedTx.statusNormalized === 'pending'
-                                                        ? L.goldAmber
-                                                        : L.coral
-                                            }
-                                        ]}>
+                                        <Text
+                                            style={[
+                                                s.detailStatusPillText,
+                                                {
+                                                    color:
+                                                        selectedTx.statusKey === 'success'
+                                                            ? '#A7F3D0'
+                                                            : selectedTx.statusKey === 'pending'
+                                                                ? '#FDE68A'
+                                                                : '#FCA5A5',
+                                                },
+                                            ]}
+                                        >
                                             {(selectedTx.status || 'COMPLETED').toUpperCase()}
                                         </Text>
                                     </View>
-                                </View>
+                                </LinearGradient>
 
-                                {/* Info Card */}
+                                {/* 3D Beveled Info Details Card */}
                                 <View style={s.detailInfoCard}>
                                     <View style={s.infoRow}>
-                                        <Text style={s.infoLabel}>Service Description</Text>
-                                        <Text style={s.infoValue}>{selectedTx.description || selectedTx.type}</Text>
+                                        <Text style={s.infoLabel}>Description</Text>
+                                        <Text style={s.infoValue}>{selectedTx.description}</Text>
                                     </View>
 
                                     <View style={s.infoRow}>
                                         <Text style={s.infoLabel}>Category</Text>
-                                        <Text style={s.infoValue}>{selectedTx.category || 'Payment'}</Text>
+                                        <Text style={s.infoValue}>{selectedTx.category}</Text>
                                     </View>
 
                                     <View style={s.infoRow}>
-                                        <Text style={s.infoLabel}>Transaction Date</Text>
-                                        <Text style={s.infoValue}>{toSafeDate(selectedTx.dateObj || selectedTx.created_at).toLocaleString()}</Text>
+                                        <Text style={s.infoLabel}>Date &amp; Time</Text>
+                                        <Text style={s.infoValue}>{toSafeDate(selectedTx.created_at).toLocaleString()}</Text>
                                     </View>
 
-                                    <View style={s.infoRow}>
+                                    <View style={[s.infoRow, { borderBottomWidth: 0 }]}>
                                         <Text style={s.infoLabel}>Reference Code</Text>
                                         <TouchableOpacity
-                                            onPress={() => copyToClipboard(selectedTx.reference || selectedTx.id, 'Reference')}
+                                            onPress={() => copyToClipboard(selectedTx.reference || selectedTx.id)}
                                             style={s.refCopyRow}
+                                            activeOpacity={0.75}
                                         >
-                                            <Text style={s.refText}>{selectedTx.reference || selectedTx.id}</Text>
-                                            <Ionicons name="copy-outline" size={13} color={L.goldAmber} />
+                                            <Text style={s.refText} numberOfLines={1}>
+                                                {selectedTx.reference || selectedTx.id}
+                                            </Text>
+                                            <Ionicons
+                                                name={copiedRef ? 'checkmark-circle' : 'copy-outline'}
+                                                size={14}
+                                                color={copiedRef ? L.emerald : L.goldAmber}
+                                            />
                                         </TouchableOpacity>
                                     </View>
                                 </View>
@@ -767,12 +1223,12 @@ export default function HistoryScreen() {
                                         style={s.slipDownloadBtn}
                                         activeOpacity={0.85}
                                     >
-                                        <Ionicons name="download-outline" size={16} color="#0F172A" />
+                                        <Ionicons name="document-text-outline" size={16} color="#0D1B3E" />
                                         <Text style={s.slipDownloadBtnText}>Download Verification Slip (PDF)</Text>
                                     </TouchableOpacity>
                                 )}
 
-                                {/* Action Buttons */}
+                                {/* 3D Action Buttons */}
                                 <View style={s.modalActionsCol}>
                                     <TouchableOpacity
                                         onPress={() => {
@@ -782,26 +1238,36 @@ export default function HistoryScreen() {
                                                 description: selectedTx.description,
                                                 amount: selectedTx.rawAmount,
                                                 status: selectedTx.statusNormalized || selectedTx.status || 'SUCCESSFUL',
-                                                date: toSafeDate(selectedTx.dateObj || selectedTx.created_at),
+                                                date: toSafeDate(selectedTx.created_at),
                                                 paymentMethod: selectedTx.payment_method || 'Wallet Balance',
-                                                beneficiary: selectedTx.metadata?.identifier || selectedTx.metadata?.phone || selectedTx.metadata?.account_number || selectedTx.metadata?.link
+                                                beneficiary:
+                                                    selectedTx.metadata?.identifier ||
+                                                    selectedTx.metadata?.phone ||
+                                                    selectedTx.metadata?.account_number ||
+                                                    selectedTx.metadata?.link,
                                             });
                                             setExportModalVisible(true);
                                         }}
                                         style={s.pdfReceiptBtn}
                                         activeOpacity={0.85}
                                     >
-                                        <Ionicons name="download-outline" size={16} color="#0F172A" />
-                                        <Text style={s.pdfReceiptBtnText}>Download Receipt (PDF / PNG)</Text>
+                                        <Ionicons name="download-outline" size={16} color="#0D1B3E" />
+                                        <Text style={s.pdfReceiptBtnText}>Download Official Receipt (PDF / PNG)</Text>
                                     </TouchableOpacity>
 
                                     <TouchableOpacity
-                                        onPress={() => copyToClipboard(selectedTx.reference || selectedTx.id, 'Reference')}
-                                        style={s.copyRefBtn}
+                                        onPress={() => copyToClipboard(selectedTx.reference || selectedTx.id)}
+                                        style={[s.copyRefBtn, copiedRef && { backgroundColor: L.emeraldBg, borderColor: L.emeraldBorder }]}
                                         activeOpacity={0.8}
                                     >
-                                        <Ionicons name="copy-outline" size={15} color={L.navyHeader} />
-                                        <Text style={s.copyRefBtnText}>Copy Transaction Reference</Text>
+                                        <Ionicons
+                                            name={copiedRef ? 'checkmark-circle' : 'copy-outline'}
+                                            size={15}
+                                            color={copiedRef ? L.emerald : L.navyHeader}
+                                        />
+                                        <Text style={[s.copyRefBtnText, copiedRef && { color: L.emerald }]}>
+                                            {copiedRef ? 'Reference Copied to Clipboard ✓' : 'Copy Transaction Reference'}
+                                        </Text>
                                     </TouchableOpacity>
 
                                     <TouchableOpacity
@@ -815,7 +1281,7 @@ export default function HistoryScreen() {
                                 </View>
                             </ScrollView>
                         )}
-                    </View>
+                    </TouchableOpacity>
                 </TouchableOpacity>
             </Modal>
 
@@ -825,6 +1291,9 @@ export default function HistoryScreen() {
                 onClose={() => setExportModalVisible(false)}
                 receiptData={exportReceiptData}
             />
+
+            {/* LUMINOUS 3D FROSTED LIGHT-GLASS SPOTLIGHT GUIDE */}
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
         </View>
     );
 }
@@ -834,189 +1303,303 @@ const s = StyleSheet.create({
         flex: 1,
         backgroundColor: L.bg,
     },
-    topAccentLine: {
-        height: 3,
-        backgroundColor: L.gold,
-        width: '100%',
-    },
-    headerContainer: {
-        paddingTop: Platform.OS === 'ios' ? 44 : 32,
-        paddingHorizontal: 12,
-        paddingBottom: 12,
-        borderBottomLeftRadius: 18,
-        borderBottomRightRadius: 18,
-        borderBottomWidth: 1.5,
-        borderColor: L.goldDk,
-    },
-    headerNavRow: {
+    headerSearchRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
-        marginBottom: 8,
-    },
-    backBtn: {
-        width: 32,
-        height: 32,
-        borderRadius: 8,
-        backgroundColor: 'rgba(255, 255, 255, 0.1)',
-        borderWidth: 1,
-        borderColor: 'rgba(255, 215, 0, 0.35)',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    headerTitleText: {
-        color: '#FFFFFF',
-        fontWeight: '900',
-        fontSize: 15,
-        letterSpacing: 0.2,
-    },
-    refreshBtn: {
-        width: 32,
-        height: 32,
-        borderRadius: 8,
-        backgroundColor: 'rgba(255, 255, 255, 0.1)',
-        borderWidth: 1,
-        borderColor: 'rgba(255, 215, 0, 0.35)',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    summaryPillRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        marginBottom: 8,
-        flexWrap: 'wrap',
-    },
-    summaryPill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 4,
-        backgroundColor: 'rgba(255, 255, 255, 0.08)',
-        paddingHorizontal: 8,
-        paddingVertical: 3.5,
-        borderRadius: 6,
-        borderWidth: 1,
-        borderColor: 'rgba(255, 215, 0, 0.25)',
-    },
-    summaryPillText: {
-        color: '#FFFFFF',
-        fontSize: 9.5,
-        fontWeight: '800',
+        gap: 8,
     },
     searchBarWrap: {
+        flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#060B19',
-        borderRadius: 8,
-        paddingHorizontal: 8,
-        height: 32,
+        backgroundColor: 'rgba(255, 255, 255, 0.11)',
+        borderRadius: 12,
+        paddingHorizontal: 11,
+        height: 38,
         borderWidth: 1,
-        borderColor: 'rgba(218, 165, 32, 0.3)',
-        marginBottom: 8,
+        borderColor: 'rgba(255, 255, 255, 0.18)',
     },
     searchInput: {
         flex: 1,
         color: '#FFFFFF',
-        fontSize: 11,
-        marginLeft: 6,
+        fontSize: 12,
+        fontWeight: '600',
+        marginLeft: 7,
     },
-    filterTabsScroll: {
-        flexDirection: 'row',
-        gap: 5,
-        paddingVertical: 2,
-    },
-    filterTabBtn: {
-        backgroundColor: 'rgba(255, 255, 255, 0.08)',
-        paddingHorizontal: 9,
-        paddingVertical: 4.5,
-        borderRadius: 6,
+    headerRefreshBtn: {
+        width: 38,
+        height: 38,
+        borderRadius: 12,
+        backgroundColor: 'rgba(245, 166, 35, 0.18)',
         borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.12)',
-    },
-    filterTabBtnActive: {
-        backgroundColor: L.gold,
-        borderColor: L.goldDk,
-    },
-    filterTabBtnText: {
-        color: '#E2E8F0',
-        fontSize: 9.5,
-        fontWeight: '700',
-    },
-    filterTabBtnTextActive: {
-        color: '#0F172A',
-        fontWeight: '900',
-    },
-    centerBox: {
-        flex: 1,
+        borderBottomWidth: 2.5,
+        borderColor: 'rgba(245, 166, 35, 0.45)',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: 20,
+    },
+
+    // 3D Flippable Cashflow Pass
+    ledgerPassOuter: {
+        height: 132,
+        marginTop: 6,
+        marginBottom: 12,
+        position: 'relative',
+    },
+    ledgerPassFace: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backfaceVisibility: 'hidden',
+    },
+    ledgerPassFaceBack: {
+        zIndex: 2,
+    },
+    ledgerPassFrontGrad: {
+        flex: 1,
+        borderRadius: 20,
+        padding: 14,
+        borderWidth: 1.5,
+        borderBottomWidth: 4,
+        borderColor: 'rgba(245, 166, 35, 0.54)',
+        justifyContent: 'space-between',
+        overflow: 'hidden',
+        shadowColor: '#050C1F',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.2,
+        shadowRadius: 10,
+        elevation: 6,
+    },
+    ledgerPassBackGrad: {
+        flex: 1,
+        borderRadius: 20,
+        padding: 14,
+        borderWidth: 1.5,
+        borderBottomWidth: 4,
+        borderColor: 'rgba(52, 211, 153, 0.52)',
+        justifyContent: 'space-between',
+        overflow: 'hidden',
+        shadowColor: '#061A2C',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.2,
+        shadowRadius: 10,
+        elevation: 6,
+    },
+    passOrbTopRight: {
+        position: 'absolute',
+        right: -24,
+        top: -26,
+        width: 96,
+        height: 96,
+        borderRadius: 48,
+        borderWidth: 10,
+        borderColor: 'rgba(245, 166, 35, 0.13)',
+    },
+    passOrbBottomLeft: {
+        position: 'absolute',
+        left: -24,
+        bottom: -28,
+        width: 82,
+        height: 82,
+        borderRadius: 41,
+        backgroundColor: 'rgba(16, 185, 129, 0.10)',
+    },
+    passTopRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+    passLiveChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        backgroundColor: 'rgba(255, 255, 255, 0.10)',
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.16)',
+    },
+    passLiveDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 3,
+        backgroundColor: '#4ADE80',
+    },
+    passLiveTxt: {
+        color: '#E2E8F0',
+        fontSize: 8.5,
+        fontWeight: '900',
+        letterSpacing: 0.6,
+    },
+    passFlipChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        backgroundColor: 'rgba(245, 166, 35, 0.18)',
+        paddingHorizontal: 8,
+        paddingVertical: 3.5,
+        borderRadius: 9,
+        borderWidth: 1,
+        borderColor: 'rgba(245, 166, 35, 0.42)',
+    },
+    passFlipTxt: {
+        color: '#FDE68A',
+        fontSize: 9.5,
+        fontWeight: '900',
+    },
+    cashflowGrid: {
+        flexDirection: 'row',
+        gap: 10,
+    },
+    cashflowPill: {
+        flex: 1,
+        backgroundColor: 'rgba(255, 255, 255, 0.09)',
+        borderRadius: 13,
+        paddingHorizontal: 11,
+        paddingVertical: 8,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.15)',
+    },
+    cashflowLbl: {
+        color: '#94A3B8',
+        fontSize: 8.5,
+        fontWeight: '800',
+        letterSpacing: 0.5,
+    },
+    cashflowVal: {
+        fontSize: 16,
+        fontWeight: '900',
+        marginTop: 2,
+    },
+    backStatsRow: {
+        flexDirection: 'row',
         gap: 8,
     },
-    loadingText: {
-        color: L.textMuted,
-        fontSize: 12,
-        fontWeight: '700',
-    },
-    emptyBox: {
+    backStatBox: {
+        flex: 1,
+        backgroundColor: 'rgba(255, 255, 255, 0.09)',
+        borderRadius: 12,
+        paddingVertical: 8,
+        paddingHorizontal: 6,
         alignItems: 'center',
-        justifyContent: 'center',
-        padding: 30,
-        margin: 16,
-        backgroundColor: L.card,
-        borderRadius: 16,
         borderWidth: 1,
-        borderColor: L.cardBorder,
-        gap: 6,
+        borderColor: 'rgba(255, 255, 255, 0.15)',
     },
-    emptyTitle: {
-        color: L.navyHeader,
-        fontWeight: '900',
+    backStatLbl: {
+        color: '#94A3B8',
+        fontSize: 8,
+        fontWeight: '800',
+        letterSpacing: 0.5,
+    },
+    backStatVal: {
+        color: '#FFFFFF',
         fontSize: 14,
+        fontWeight: '900',
+        marginTop: 2,
     },
-    emptySub: {
-        color: L.textMuted,
-        fontSize: 11,
-        textAlign: 'center',
-        lineHeight: 15,
+
+    // Filter Tabs
+    filterTabsScroll: {
+        flexDirection: 'row',
+        gap: 7,
+        paddingVertical: 4,
     },
-    listContent: {
+    filterTabBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        backgroundColor: '#FFFFFF',
         paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 13,
+        borderWidth: 1,
+        borderBottomWidth: 3,
+        borderColor: '#CBD5E1',
+    },
+    filterTabBtnActive: {
+        backgroundColor: '#0D1B3E',
+        borderColor: '#0D1B3E',
+        borderBottomColor: '#F5A623',
+    },
+    filterTabBtnText: {
+        color: '#334155',
+        fontSize: 11,
+        fontWeight: '800',
+    },
+    filterTabBtnTextActive: {
+        color: '#FFFFFF',
+        fontWeight: '900',
+    },
+
+    // List & Section Headers
+    listContent: {
+        paddingHorizontal: 14,
         paddingTop: 8,
-        paddingBottom: 40,
-        maxWidth: 700,
+        paddingBottom: 120,
+        maxWidth: 680,
         width: '100%',
         alignSelf: 'center',
     },
     sectionHeader: {
-        paddingVertical: 6,
-        backgroundColor: L.bg,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingTop: 10,
+        paddingBottom: 6,
+    },
+    sectionHeaderPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        backgroundColor: '#E2E8F0',
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: 10,
     },
     sectionHeaderText: {
-        color: L.textMuted,
+        color: '#0D1B3E',
         fontWeight: '900',
-        fontSize: 10,
-        textTransform: 'uppercase',
-        letterSpacing: 0.4,
+        fontSize: 10.5,
+        letterSpacing: 0.3,
     },
+    sectionCountText: {
+        color: '#64748B',
+        fontSize: 10,
+        fontWeight: '700',
+    },
+
+    // Modern 3D Beveled Transaction Card
     txItemCard: {
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: L.card,
-        borderRadius: 12,
-        padding: 10,
-        marginBottom: 6,
+        borderRadius: 18,
+        paddingVertical: 12,
+        paddingRight: 13,
+        paddingLeft: 10,
+        marginBottom: 9,
         borderWidth: 1,
-        borderColor: L.cardBorder,
-        shadowColor: '#000',
-        shadowOpacity: 0.03,
-        shadowRadius: 4,
-        elevation: 1,
+        borderBottomWidth: 3.5,
+        borderColor: '#CBD5E1',
+        overflow: 'hidden',
+        shadowColor: '#0D1B3E',
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.05,
+        shadowRadius: 6,
+        elevation: 2,
+    },
+    txAccentStrip: {
+        width: 4,
+        height: 38,
+        borderRadius: 3,
+        marginRight: 9,
     },
     txIconBox: {
-        width: 34,
-        height: 34,
-        borderRadius: 9,
+        width: 42,
+        height: 42,
+        borderRadius: 14,
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: 1,
@@ -1024,30 +1607,60 @@ const s = StyleSheet.create({
     txMainCol: {
         flex: 1,
         marginLeft: 10,
-        marginRight: 6,
+        marginRight: 8,
     },
     txTitle: {
         color: L.navyHeader,
         fontWeight: '800',
-        fontSize: 11.5,
+        fontSize: 12.5,
+    },
+    txMetaRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        marginTop: 4,
+    },
+    txTagChip: {
+        paddingHorizontal: 6,
+        paddingVertical: 1.5,
+        borderRadius: 6,
+    },
+    txTagTxt: {
+        fontSize: 8.5,
+        fontWeight: '900',
+        letterSpacing: 0.3,
     },
     txDateText: {
         color: L.textMuted,
-        fontSize: 9,
-        marginTop: 2,
+        fontSize: 10,
+        fontWeight: '600',
+        flex: 1,
     },
     txAmountCol: {
         alignItems: 'flex-end',
     },
     txAmountText: {
         fontWeight: '900',
-        fontSize: 12,
+        fontSize: 13,
+        letterSpacing: -0.2,
+    },
+    txStatusRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: 4,
     },
     statusBadge: {
-        paddingHorizontal: 5,
-        paddingVertical: 1,
-        borderRadius: 4,
-        marginTop: 2,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        paddingHorizontal: 7,
+        paddingVertical: 2,
+        borderRadius: 7,
+    },
+    statusDot: {
+        width: 5,
+        height: 5,
+        borderRadius: 2.5,
     },
     statusSuccess: {
         backgroundColor: L.emeraldBg,
@@ -1059,33 +1672,114 @@ const s = StyleSheet.create({
         backgroundColor: L.coralBg,
     },
     statusBadgeText: {
-        fontSize: 7.5,
+        fontSize: 8.5,
         fontWeight: '900',
     },
+
+    // Instant Skeleton Cards (zero layout jump)
+    skeletonCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 18,
+        padding: 14,
+        marginBottom: 9,
+        borderWidth: 1,
+        borderBottomWidth: 3.5,
+        borderColor: '#E2E8F0',
+        gap: 10,
+    },
+    skeletonIcon: {
+        width: 42,
+        height: 42,
+        borderRadius: 14,
+        backgroundColor: '#E2E8F0',
+    },
+    skeletonLine: {
+        height: 12,
+        borderRadius: 6,
+        backgroundColor: '#E2E8F0',
+    },
+
+    loadMoreBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        backgroundColor: '#FFFFFF',
+        paddingHorizontal: 18,
+        paddingVertical: 10,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderBottomWidth: 3.5,
+        borderColor: '#CBD5E1',
+    },
+    loadMoreTxt: {
+        color: '#0D1B3E',
+        fontSize: 12,
+        fontWeight: '900',
+    },
+
+    emptyBox: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 28,
+        marginTop: 14,
+        backgroundColor: L.card,
+        borderRadius: 20,
+        borderWidth: 1,
+        borderBottomWidth: 4,
+        borderColor: '#CBD5E1',
+        gap: 6,
+    },
+    emptyIconCircle: {
+        width: 58,
+        height: 58,
+        borderRadius: 20,
+        backgroundColor: '#FFFBEB',
+        borderWidth: 1,
+        borderColor: '#FDE68A',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: 4,
+    },
+    emptyTitle: {
+        color: L.navyHeader,
+        fontWeight: '900',
+        fontSize: 15,
+    },
+    emptySub: {
+        color: L.textMuted,
+        fontSize: 11.5,
+        textAlign: 'center',
+        lineHeight: 17,
+    },
+
+    // Receipt Modal Sheet
     modalBackdrop: {
         flex: 1,
-        backgroundColor: 'rgba(2, 6, 23, 0.65)',
+        backgroundColor: 'rgba(4, 10, 28, 0.65)',
         justifyContent: 'flex-end',
     },
     modalSheet: {
         backgroundColor: '#FFFFFF',
-        borderTopLeftRadius: 20,
-        borderTopRightRadius: 20,
-        padding: 14,
-        borderTopWidth: 2,
-        borderColor: L.goldDk,
-        maxHeight: '80%',
-        maxWidth: 550,
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
+        padding: 18,
+        borderTopWidth: 3,
+        borderColor: L.gold,
+        maxHeight: '85%',
+        maxWidth: 560,
         width: '100%',
         alignSelf: 'center',
     },
     modalDragBar: {
-        width: 32,
-        height: 3.5,
+        width: 36,
+        height: 4,
         backgroundColor: '#CBD5E1',
         borderRadius: 2,
         alignSelf: 'center',
-        marginBottom: 10,
+        marginBottom: 12,
     },
     modalHeader: {
         flexDirection: 'row',
@@ -1095,80 +1789,84 @@ const s = StyleSheet.create({
     },
     modalHeaderTitle: {
         color: L.navyHeader,
-        fontSize: 14,
+        fontSize: 15,
         fontWeight: '900',
     },
     modalCloseBtn: {
-        width: 26,
-        height: 26,
-        borderRadius: 13,
+        width: 30,
+        height: 30,
+        borderRadius: 15,
         backgroundColor: '#F1F5F9',
         alignItems: 'center',
         justifyContent: 'center',
     },
     detailAmountCard: {
-        backgroundColor: '#F8FAFC',
-        borderRadius: 12,
-        padding: 12,
+        borderRadius: 18,
+        padding: 16,
         alignItems: 'center',
-        borderWidth: 1,
-        borderColor: '#E2E8F0',
-        marginBottom: 10,
+        borderWidth: 1.5,
+        borderBottomWidth: 4,
+        borderColor: 'rgba(245, 166, 35, 0.5)',
+        marginBottom: 12,
     },
     detailAmountText: {
-        fontSize: 22,
+        fontSize: 26,
         fontWeight: '900',
-        letterSpacing: -0.3,
-        marginBottom: 4,
+        letterSpacing: -0.4,
+        marginVertical: 4,
     },
     detailStatusPill: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 4,
-        paddingHorizontal: 8,
-        paddingVertical: 2.5,
-        borderRadius: 8,
+        gap: 5,
+        paddingHorizontal: 10,
+        paddingVertical: 3.5,
+        borderRadius: 9,
+        borderWidth: 1,
     },
     detailStatusPillText: {
-        fontSize: 9,
+        fontSize: 9.5,
         fontWeight: '900',
     },
     detailInfoCard: {
-        backgroundColor: '#FFFFFF',
-        borderColor: '#E2E8F0',
+        backgroundColor: '#F8FAFC',
+        borderColor: '#CBD5E1',
         borderWidth: 1,
-        borderRadius: 12,
-        paddingHorizontal: 10,
-        marginBottom: 10,
+        borderBottomWidth: 3.5,
+        borderRadius: 16,
+        paddingHorizontal: 13,
+        marginBottom: 12,
     },
     infoRow: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingVertical: 8,
+        paddingVertical: 10,
         borderBottomWidth: 1,
-        borderBottomColor: '#F1F5F9',
+        borderBottomColor: '#E2E8F0',
+        gap: 10,
     },
     infoLabel: {
         color: '#64748B',
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: '700',
     },
     infoValue: {
         color: L.navyHeader,
-        fontSize: 10.5,
+        fontSize: 11.5,
         fontWeight: '800',
-        maxWidth: 220,
+        maxWidth: '62%',
         textAlign: 'right',
     },
     refCopyRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 4,
+        gap: 5,
+        maxWidth: '62%',
     },
     refText: {
         color: L.navyHeader,
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: '800',
         fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
     },
@@ -1177,69 +1875,71 @@ const s = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         gap: 6,
-        backgroundColor: L.gold,
-        paddingVertical: 9,
-        borderRadius: 10,
+        backgroundColor: '#FEF3C7',
+        borderWidth: 1,
+        borderBottomWidth: 3.5,
+        borderColor: '#F59E0B',
+        height: 44,
+        borderRadius: 14,
         marginBottom: 8,
     },
     slipDownloadBtnText: {
-        color: '#0F172A',
+        color: '#0D1B3E',
         fontWeight: '900',
-        fontSize: 11,
+        fontSize: 12,
     },
     modalActionsCol: {
-        gap: 6,
+        gap: 8,
         marginBottom: 10,
     },
     pdfReceiptBtn: {
         backgroundColor: L.gold,
-        height: 40,
-        borderRadius: 10,
+        height: 46,
+        borderRadius: 14,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 6,
-        borderWidth: 1,
-        borderColor: L.goldDk,
-        shadowColor: '#000',
-        shadowOpacity: 0.08,
-        shadowRadius: 3,
-        elevation: 2,
+        borderBottomWidth: 4,
+        borderBottomColor: L.goldDk,
     },
     pdfReceiptBtnText: {
-        color: '#0F172A',
-        fontSize: 11.5,
+        color: '#0D1B3E',
+        fontSize: 12.5,
         fontWeight: '900',
-        letterSpacing: 0.2,
     },
     copyRefBtn: {
         backgroundColor: '#F1F5F9',
-        height: 38,
-        borderRadius: 10,
+        height: 44,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderBottomWidth: 3,
+        borderColor: '#CBD5E1',
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 5,
+        gap: 6,
     },
     copyRefBtnText: {
         color: L.navyHeader,
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: '800',
     },
     whatsappSupportBtn: {
-        backgroundColor: '#0F172A',
+        backgroundColor: '#0D1B3E',
         borderColor: '#25D366',
         borderWidth: 1,
-        height: 38,
-        borderRadius: 10,
+        borderBottomWidth: 3.5,
+        height: 44,
+        borderRadius: 14,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 5,
+        gap: 6,
     },
     whatsappSupportBtnText: {
         color: '#FFFFFF',
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: '900',
     },
 });
