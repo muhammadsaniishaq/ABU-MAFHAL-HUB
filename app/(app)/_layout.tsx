@@ -188,7 +188,7 @@ export default function AppLayout() {
             <Tabs.Screen name="saved-cards" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="beneficiaries" options={{ href: null, tabBarStyle: { display: 'none' } }} />
             <Tabs.Screen name="support" options={{ href: null }} />
-            <Tabs.Screen name="voice-call" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+            <Tabs.Screen name="voice-call" options={{ href: null }} />
             <Tabs.Screen name="cac-services" options={{ href: null }} />
             <Tabs.Screen name="tin-services" options={{ href: null }} />
             <Tabs.Screen name="cac-history" options={{ href: null }} />
