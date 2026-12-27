@@ -941,7 +941,7 @@ export default function AdminSettings() {
                                         </Text>
                                         {otpTestResult.diagnostics && (
                                             <Text style={{ fontSize: 10, color: '#334155', marginTop: 4, lineHeight: 15 }}>
-                                                {`• 24h Window: ${otpTestResult.diagnostics.inside24hWindow ? 'YES' : 'NO'}\n• WhatsApp: ${otpTestResult.diagnostics.whatsapp?.detail || '—'}\n• Termii SMS: ${otpTestResult.diagnostics.termiiSms?.detail || '—'}\n• BigiSub SMS: ${otpTestResult.diagnostics.bigiSms?.detail || '—'}`}
+                                                {`• Bot Line: ${otpTestResult.diagnostics.metaConnectedBot || '—'}\n• 24h Window: ${otpTestResult.diagnostics.inside24hWindow ? 'YES' : 'NO'}\n• WhatsApp: ${otpTestResult.diagnostics.whatsapp?.detail || '—'}\n• Termii SMS: ${otpTestResult.diagnostics.termiiSms?.detail || '—'}\n• BigiSub SMS: ${otpTestResult.diagnostics.bigiSms?.detail || '—'}`}
                                             </Text>
                                         )}
                                     </View>

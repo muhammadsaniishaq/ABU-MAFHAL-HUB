@@ -107,9 +107,9 @@ async function resolveMessagingConfig(supabaseAdmin: any) {
         waOtpTemplateLang: pick('WHATSAPP_OTP_TEMPLATE_LANG', 'whatsapp_otp_template_lang') || 'en_US',
         termiiApiKey: pick('TERMII_API_KEY', 'TERMII_KEY', 'EXPO_PUBLIC_TERMII_API_KEY'),
         termiiSenderId: pick('TERMII_SENDER_ID') || 'AbuMafhal',
-        bigiToken: pick('BIGI_API_TOKEN', 'BIGI_TOKEN'),
-        bigiPin: pick('BIGI_API_PIN', 'BIGI_PIN') || '1234',
-        bigiBaseUrl: (pick('BIGIHUB_BASE_URL') || 'https://bigisub.com/api').replace(/\/+$/, ''),
+        bigiToken: pick('BIGI_API_TOKEN', 'BIGI_TOKEN', 'BIGISUB_TOKEN'),
+        bigiPin: pick('BIGI_API_PIN', 'BIGI_PIN', 'BIGISUB_PIN') || '1234',
+        bigiBaseUrl: (pick('BIGIHUB_BASE_URL') || 'https://api.bigisub.ng').replace(/\/+$/, ''),
     };
 }
 
@@ -285,23 +285,50 @@ async function tryMetaWhatsAppTemplate(
     return { ok: false, error: lastError, errorCode: lastCode };
 }
 
-// Helper: Send SMS via Termii DND / Generic Gateway
+// Helper: Discover active/approved Sender IDs registered on this Termii workspace
+async function fetchTermiiApprovedSenders(apiKey: string): Promise<string[]> {
+    const found: string[] = [];
+    try {
+        const res = await fetch(`https://api.ng.termii.com/api/sender-id?api_key=${encodeURIComponent(apiKey)}`);
+        const data = await res.json().catch(() => null);
+        const rows = Array.isArray(data?.content) ? data.content : Array.isArray(data?.data) ? data.data : [];
+        for (const row of rows) {
+            const st = String(row?.status || '').toLowerCase();
+            const sid = String(row?.sender_id || '').trim();
+            if (sid && (st === 'active' || st === 'approved' || st === 'unblocked')) {
+                found.push(sid);
+            }
+        }
+    } catch {}
+    return Array.from(new Set(found));
+}
+
+// Helper: Send SMS via Termii DND / Generic Gateway (auto-discovers approved Sender IDs!)
 async function tryTermiiSms(
     apiKey: string,
     senderId: string,
     intlPhone: string,
     otpCode: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; usedSender?: string; approvedSenders?: string[] }> {
     if (!apiKey || !intlPhone) return { ok: false, error: 'Termii not configured' };
 
     const smsText = `Your Abu Mafhal Sub verification code is ${otpCode}. Valid for 10 minutes. Do not share with anyone.`;
-    const attempts = [
-        { from: senderId || 'AbuMafhal', channel: 'dnd' },
-        { from: 'N-Alert', channel: 'dnd' },
-        { from: senderId || 'AbuMafhal', channel: 'generic' },
-    ];
+    const approvedSenders = await fetchTermiiApprovedSenders(apiKey);
 
-    let lastErr = 'Termii SMS rejected';
+    const attempts: Array<{ from: string; channel: string }> = [];
+    // 1. Prioritize Termii workspace's own verified/active Sender IDs first!
+    for (const sid of approvedSenders) {
+        attempts.push({ from: sid, channel: 'dnd' });
+        attempts.push({ from: sid, channel: 'generic' });
+    }
+    // 2. Try Termii Nigeria universal fallback routes
+    attempts.push({ from: 'N-Alert', channel: 'dnd' });
+    attempts.push({ from: 'talert', channel: 'generic' });
+    if (senderId && !approvedSenders.includes(senderId)) {
+        attempts.push({ from: senderId, channel: 'dnd' });
+    }
+
+    const errors: string[] = [];
     for (const cfg of attempts) {
         try {
             const res = await fetch('https://api.ng.termii.com/api/sms/send', {
@@ -318,18 +345,23 @@ async function tryTermiiSms(
             });
             const data = await res.json().catch(() => null);
             if (res.ok && (data?.code === 'ok' || data?.message_id || String(data?.message || '').toLowerCase().includes('successfully'))) {
-                return { ok: true };
+                return { ok: true, usedSender: `${cfg.from} (${cfg.channel})`, approvedSenders };
             }
-            lastErr = data?.message || data?.error || `Termii HTTP ${res.status}`;
+            const errTxt = data?.message || data?.error || `HTTP ${res.status}`;
+            if (errors.length < 2) errors.push(`${cfg.from}/${cfg.channel}: ${errTxt}`);
         } catch (err: any) {
-            lastErr = err?.message || 'Termii network error';
+            if (errors.length < 2) errors.push(`${cfg.from}: ${err?.message || 'network error'}`);
         }
     }
 
-    return { ok: false, error: lastErr };
+    return {
+        ok: false,
+        error: errors.join(' | ') || 'Termii SMS rejected',
+        approvedSenders,
+    };
 }
 
-// Helper: Send SMS via BigiSub Gateway
+// Helper: Send SMS via BigiSub Live v2 Gateway (https://api.bigisub.ng/api/v2/communications/sms/send/)
 async function tryBigiSms(
     token: string,
     pin: string,
@@ -338,20 +370,43 @@ async function tryBigiSms(
     otpCode: string
 ): Promise<{ ok: boolean; error?: string }> {
     if (!token || !localPhone) return { ok: false, error: 'BigiSub SMS not configured' };
+    const safeBase = baseUrl.includes('bigisub.com') ? 'https://api.bigisub.ng' : baseUrl;
+    const endpoint = safeBase.includes('/api/v2/')
+        ? safeBase
+        : `${safeBase.replace(/\/api\/?$/, '')}/api/v2/communications/sms/send/`;
+    const authHeader = (token.startsWith('Token ') || token.startsWith('Bearer ')) ? token : `Token ${token}`;
+    const payload = {
+        sender: 'ABUMAFHAL',
+        sender_id: 'ABUMAFHAL',
+        recipient: localPhone,
+        recipients: [localPhone],
+        message: `Your Abu Mafhal Sub verification code is: ${otpCode}. Valid for 10 minutes. Do not share.`,
+        pin,
+        pin_code: pin,
+    };
+
     try {
-        const res = await fetch(`${baseUrl}/sms/`, {
+        let res = await fetch(endpoint, {
             method: 'POST',
             headers: {
-                'Authorization': `Token ${token}`,
+                'Authorization': authHeader,
                 'Content-Type': 'application/json',
+                'Accept': 'application/json',
             },
-            body: JSON.stringify({
-                recipient: localPhone,
-                sender: 'ABUMAFHAL',
-                message: `Your Abu Mafhal Sub verification code is: ${otpCode}. Valid for 10 minutes. Do not share.`,
-                pin,
-            }),
+            body: JSON.stringify(payload),
         });
+        if (res.status === 401) {
+            const raw = token.replace(/^(Token|Bearer)\s+/i, '').trim();
+            res = await fetch(endpoint, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${raw}`,
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                },
+                body: JSON.stringify(payload),
+            });
+        }
         const data = await res.json().catch(() => null);
         const statusLower = String(data?.status || '').toLowerCase();
         if (
@@ -363,7 +418,7 @@ async function tryBigiSms(
         ) {
             return { ok: true };
         }
-        return { ok: false, error: data?.message || data?.error || `BigiSub HTTP ${res.status}` };
+        return { ok: false, error: data?.message || data?.detail || data?.error || `BigiSub HTTP ${res.status}` };
     } catch (err: any) {
         return { ok: false, error: err?.message || 'BigiSub SMS network error' };
     }
@@ -433,8 +488,23 @@ serve(async (req) => {
             const in24h = windowInfo.inWindow;
             const testCode = '482910';
 
+            // 0. Inspect which Meta Phone Number / Verified Name our WHATSAPP_PHONE_NUMBER_ID belongs to
+            let metaPhoneInfo = '';
+            if (cfg.waPhoneId && cfg.waAccessToken) {
+                try {
+                    const infoRes = await fetch(`https://graph.facebook.com/v21.0/${cfg.waPhoneId}?fields=display_phone_number,verified_name`, {
+                        headers: { 'Authorization': `Bearer ${cfg.waAccessToken}` }
+                    });
+                    const infoData = await infoRes.json().catch(() => null);
+                    if (infoRes.ok && infoData) {
+                        metaPhoneInfo = `${infoData.display_phone_number || ''} (${infoData.verified_name || 'Unverified'})`.trim();
+                    }
+                } catch {}
+            }
+
             const diagnostics: Record<string, any> = {
                 phone: intlPhone,
+                metaConnectedBot: metaPhoneInfo || '(unable to query Meta phone info)',
                 hasMetaCredentials: Boolean(cfg.waPhoneId && cfg.waAccessToken),
                 configuredTemplate: overrideTemplateName || '(default: verification_code)',
                 templateLang: overrideTemplateLang,
@@ -499,14 +569,15 @@ serve(async (req) => {
             if (!diagnostics.whatsapp.ok) {
                 if (cfg.termiiApiKey) {
                     const tRes = await tryTermiiSms(cfg.termiiApiKey, cfg.termiiSenderId, intlPhone, testCode);
+                    diagnostics.termiiApprovedSenders = tRes.approvedSenders || [];
                     diagnostics.termiiSms = tRes.ok
-                        ? { ok: true, detail: 'Delivered via Termii SMS ✅' }
-                        : { ok: false, detail: tRes.error };
+                        ? { ok: true, detail: `Delivered via Termii SMS (${tRes.usedSender}) ✅` }
+                        : { ok: false, detail: `${tRes.error}${tRes.approvedSenders?.length ? ` [Approved: ${tRes.approvedSenders.join(', ')}]` : ''}` };
                 }
                 if (!diagnostics.termiiSms.ok && cfg.bigiToken) {
                     const bRes = await tryBigiSms(cfg.bigiToken, cfg.bigiPin, cfg.bigiBaseUrl, localPhone, testCode);
                     diagnostics.bigiSms = bRes.ok
-                        ? { ok: true, detail: 'Delivered via BigiSub SMS ✅' }
+                        ? { ok: true, detail: 'Delivered via BigiSub v2 SMS ✅' }
                         : { ok: false, detail: bRes.error };
                 }
             }
