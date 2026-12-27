@@ -1,41 +1,57 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  View, 
-  Text, 
-  ScrollView, 
-  TouchableOpacity, 
-  TextInput, 
-  ActivityIndicator, 
-  Alert, 
-  Modal, 
-  Platform, 
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  RefreshControl,
+  TouchableOpacity,
+  TextInput,
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Platform,
   StyleSheet,
-  Image 
+  Image,
+  Linking,
+  Animated,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { supabase } from '../../services/supabase';
+import { Stack, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
-const STORAGE_KEY = '@abu_mafhal_reviews_v1';
-const DELETED_KEY = '@abu_mafhal_deleted_reviews_v1';
-
-const COLORS = {
-  navy: '#0d1b3e',
-  navyMid: '#142258',
-  gold: '#f5a623',
-  goldDark: '#d4890e',
-  bg: '#f4f6fb',
-  white: '#FFFFFF',
-  textMain: '#0d1b3e',
-  textSub: '#5a6890',
-  border: '#e2e8f0',
-  error: '#ef4444',
-  success: '#10b981',
-};
-
+import * as Haptics from 'expo-haptics';
+import { supabase } from '../../services/supabase';
 import { reviewsService, Review } from '../../services/reviews';
+import { useAppSettings } from '../../hooks/useAppSettings';
+import NinFlagshipHeader from '../../components/nin/NinFlagshipHeader';
+import {
+  useNinSpotlightGuide,
+  NinSpotlightGuideOverlay,
+  NinTourStep,
+} from '../../components/nin/NinSpotlightGuide';
+
+export type ReviewItem = Review;
+
+const L = {
+  bg: '#F4F7FB',
+  card: '#FFFFFF',
+  cardBorder: '#E2E8F0',
+  navy: '#0A1628',
+  navyMid: '#132645',
+  gold: '#D4A017',
+  goldAmber: '#F59E0B',
+  goldDk: '#92400E',
+  goldLight: '#FEF3C7',
+  emerald: '#10B981',
+  emeraldBg: '#ECFDF5',
+  emeraldDk: '#065F46',
+  coral: '#EF4444',
+  coralBg: '#FFF1F2',
+  textPrimary: '#0A1628',
+  textSecondary: '#475569',
+  textMuted: '#64748B',
+};
 
 const CATEGORIES = [
   'All',
@@ -43,18 +59,52 @@ const CATEGORIES = [
   'Social Boost',
   'Data Bundles',
   'Airtime & Cable',
-  'General Support'
+  'General Support',
 ];
 
-export type ReviewItem = Review;
+const REVIEWS_TOUR_STEPS: NinTourStep[] = [
+  {
+    key: 'wallet',
+    icon: 'star',
+    accent: ['#D4A017', '#F59E0B'],
+    accentColor: '#D4A017',
+    tag: 'VERIFIED TRUST',
+    title: 'Real Customer Voices',
+    desc: 'Every review comes from verified Abu Mafhal Hub customers across Data, Airtime, NIN, BVN, CAC, and Wallet services.',
+  },
+  {
+    key: 'pass',
+    icon: 'ribbon',
+    accent: ['#10B981', '#059669'],
+    accentColor: '#10B981',
+    tag: 'TAP TO FLIP',
+    title: '3D Rating Scoreboard Pass',
+    desc: 'Inspect live 5-star rating breakdowns, tap Write a Review to share your experience, or flip the card to rate us on Google Play Store.',
+  },
+  {
+    key: 'feed',
+    icon: 'chatbubbles',
+    accent: ['#0284C7', '#0369A1'],
+    accentColor: '#0284C7',
+    tag: 'INTERACTIVE FEED',
+    title: 'Filter & Upvote Helpful Reviews',
+    desc: 'Filter by service category or star rating and tap Helpful on reviews that guided you best.',
+    finishLabel: 'Explore Reviews',
+  },
+];
 
 export default function ReviewsScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isTabletOrDesktop = width >= 768;
+  const { settings } = useAppSettings();
+
+  const [walletBalance, setWalletBalance] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedStarFilter, setSelectedStarFilter] = useState<number | null>(null);
-  
+
   // Write Review Modal state
   const [modalVisible, setModalVisible] = useState(false);
   const [newRating, setNewRating] = useState(5);
@@ -65,41 +115,24 @@ export default function ReviewsScreen() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [likedReviews, setLikedReviews] = useState<Record<string, boolean>>({});
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetchReviews();
-    fetchUserProfile();
+  const [isFlipped, setIsFlipped] = useState(false);
+  const flipAnim = useRef(new Animated.Value(0)).current;
+  const entranceAnim = useRef(new Animated.Value(0)).current;
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    // Supabase Realtime Subscription for instant live updates across devices
-    const channel = supabase
-      .channel('public:reviews:user')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'reviews' }, () => {
-        fetchReviews(false);
-      })
-      .subscribe();
+  // Luminous 3D Frosted-Glass Spotlight Guide
+  const guide = useNinSpotlightGuide('@reviews_hub_spotlight_v1', REVIEWS_TOUR_STEPS);
 
-    return () => {
-      supabase.removeChannel(channel);
-    };
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMsg(null), 2400);
   }, []);
 
-  const fetchUserProfile = async () => {
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        const { data: profile } = await supabase.from('profiles').select('full_name, avatar_url, role').eq('id', user.id).single();
-        if (profile) {
-          if (profile.full_name) setUserName(profile.full_name);
-          if (profile.avatar_url) setUserAvatar(profile.avatar_url);
-          if (profile.role === 'admin' || profile.role === 'super_admin') setIsAdmin(true);
-        }
-      }
-    } catch (e) {
-      console.log('Error fetching user profile:', e);
-    }
-  };
-
-  const fetchReviews = async (showLoader = true) => {
+  const fetchReviews = useCallback(async (showLoader = true) => {
     try {
       if (showLoader) setLoading(true);
       const data = await reviewsService.getAll(false);
@@ -109,37 +142,103 @@ export default function ReviewsScreen() {
     } finally {
       if (showLoader) setLoading(false);
     }
+  }, []);
+
+  const fetchUserProfile = useCallback(async () => {
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (user) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('full_name, avatar_url, role, balance')
+          .eq('id', user.id)
+          .maybeSingle();
+        if (profile) {
+          if (profile.full_name) setUserName(profile.full_name);
+          if (profile.avatar_url) setUserAvatar(profile.avatar_url);
+          if (profile.role === 'admin' || profile.role === 'super_admin') setIsAdmin(true);
+          setWalletBalance(Number(profile.balance || 0));
+        }
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    fetchReviews();
+    fetchUserProfile();
+
+    Animated.spring(entranceAnim, {
+      toValue: 1,
+      friction: 8,
+      tension: 50,
+      useNativeDriver: true,
+    }).start();
+
+    const channel = supabase
+      .channel('public:reviews:user')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'reviews' }, () => {
+        fetchReviews(false);
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, [fetchReviews, fetchUserProfile, entranceAnim]);
+
+  const toggleFlipPass = () => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
+    const next = !isFlipped;
+    setIsFlipped(next);
+    Animated.spring(flipAnim, {
+      toValue: next ? 1 : 0,
+      friction: 7,
+      tension: 55,
+      useNativeDriver: true,
+    }).start();
   };
 
-  const handleLike = async (id: string) => {
-    setLikedReviews(prev => {
-      const isAlreadyLiked = prev[id];
-      const newStatus = !isAlreadyLiked;
-      
-      setReviews(current => current.map(item => {
-        if (item.id === id) {
-          const newLikes = (item.likes_count || 0) + (newStatus ? 1 : -1);
-          reviewsService.like(id, Math.max(0, newLikes)).catch(console.warn);
-          return {
-            ...item,
-            likes_count: Math.max(0, newLikes)
-          };
-        }
-        return item;
-      }));
+  const frontRotateY = flipAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
+  const backRotateY = flipAnim.interpolate({ inputRange: [0, 1], outputRange: ['180deg', '360deg'] });
+  const frontOpacity = flipAnim.interpolate({ inputRange: [0, 0.45, 0.55, 1], outputRange: [1, 1, 0, 0] });
+  const backOpacity = flipAnim.interpolate({ inputRange: [0, 0.45, 0.55, 1], outputRange: [0, 0, 1, 1] });
 
-      return { ...prev, [id]: newStatus };
+  const handleLike = (id: string) => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
+    setLikedReviews((prev) => {
+      const nextLiked = !prev[id];
+      setReviews((current) =>
+        current.map((item) => {
+          if (item.id === id) {
+            const newLikes = Math.max(0, (item.likes_count || 0) + (nextLiked ? 1 : -1));
+            reviewsService.like(id, newLikes).catch(console.warn);
+            return { ...item, likes_count: newLikes };
+          }
+          return item;
+        })
+      );
+      return { ...prev, [id]: nextLiked };
     });
   };
 
   const handlePostReview = async () => {
     if (!newComment.trim()) {
-      return Alert.alert('Error', 'Please write your review comment');
+      Alert.alert('Missing Review', 'Please write a short comment about your experience.');
+      return;
     }
 
     try {
       setSubmitting(true);
-      const { data: { user } } = await supabase.auth.getUser();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
 
       const createdReview = await reviewsService.create({
         user_id: user?.id || null,
@@ -154,323 +253,555 @@ export default function ReviewsScreen() {
         is_featured: false,
       });
 
-      setReviews(prev => [createdReview, ...prev.filter(r => r.id !== createdReview.id)]);
+      setReviews((prev) => [createdReview, ...prev.filter((r) => r.id !== createdReview.id)]);
       setModalVisible(false);
       setNewComment('');
       setNewRating(5);
-
-      Alert.alert('Thank You! 🎉', 'Your review has been submitted successfully and is live for everyone!');
+      showToast('Thank you! Your review is now live ⭐');
     } catch (e: any) {
-      Alert.alert('Error', e.message || 'Failed to submit review');
+      Alert.alert('Error', e?.message || 'Failed to submit review');
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Filtered List
-  const filteredReviews = reviews.filter(item => {
-    const matchesCategory = selectedCategory === 'All' || item.category.toLowerCase() === selectedCategory.toLowerCase();
+  const executeDeleteReview = async (id: string) => {
+    setReviews((prev) => prev.filter((r) => r.id !== id));
+    setPendingDeleteId(null);
+    try {
+      await reviewsService.delete(id);
+      showToast('Review deleted');
+    } catch (e: any) {
+      Alert.alert('Delete Failed', e?.message || 'Could not delete review.');
+      fetchReviews(false);
+    }
+  };
+
+  const handleDeleteReview = (id: string) => {
+    if (Platform.OS === 'web') {
+      if (pendingDeleteId === id) {
+        executeDeleteReview(id);
+      } else {
+        setPendingDeleteId(id);
+        showToast('Tap delete again to remove review');
+        setTimeout(() => setPendingDeleteId((cur) => (cur === id ? null : cur)), 3500);
+      }
+      return;
+    }
+
+    Alert.alert('Delete Review', 'Are you sure you want to delete this review?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => executeDeleteReview(id) },
+    ]);
+  };
+
+  const openPlayStore = () => {
+    const url =
+      settings?.play_store_url ||
+      'https://play.google.com/store/apps/details?id=com.muhammmadsaniishaq.abumafhalsub';
+    Linking.openURL(url).catch(() => showToast('Unable to open Play Store link'));
+  };
+
+  const filteredReviews = reviews.filter((item) => {
+    const matchesCategory =
+      selectedCategory === 'All' || item.category.toLowerCase() === selectedCategory.toLowerCase();
     const matchesStar = selectedStarFilter === null || item.rating === selectedStarFilter;
     return matchesCategory && matchesStar;
   });
 
-  // Calculate Rating Metrics
   const totalCount = reviews.length;
-  const avgRating = totalCount > 0 
-    ? (reviews.reduce((acc, r) => acc + r.rating, 0) / totalCount).toFixed(1)
-    : '5.0';
-
-  const fiveStarCount = reviews.filter(r => r.rating === 5).length;
-  const fourStarCount = reviews.filter(r => r.rating === 4).length;
-
-  const handleDeleteReview = (id: string) => {
-    Alert.alert(
-      'Delete Review',
-      'Are you sure you want to delete this review?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { 
-          text: 'Delete', 
-          style: 'destructive',
-          onPress: async () => {
-            setReviews(prev => prev.filter(r => r.id !== id));
-            try {
-              await reviewsService.delete(id);
-            } catch (e: any) {
-              Alert.alert('Delete Failed', e.message || 'Could not delete review.');
-              fetchReviews(false);
-            }
-          }
-        }
-      ]
-    );
-  };
+  const avgRating =
+    totalCount > 0
+      ? (reviews.reduce((acc, r) => acc + r.rating, 0) / totalCount).toFixed(1)
+      : '5.0';
+  const fiveStarCount = reviews.filter((r) => r.rating === 5).length;
+  const fourStarCount = reviews.filter((r) => r.rating === 4).length;
+  const threeOrBelowCount = reviews.filter((r) => r.rating <= 3).length;
 
   return (
     <View style={s.container}>
-        {/* Header */}
-      <LinearGradient colors={[COLORS.navy, COLORS.navyMid]} style={s.header}>
-        <TouchableOpacity onPress={() => router.back()} style={s.backBtn}>
-          <Ionicons name="arrow-back" size={24} color={COLORS.white} />
-        </TouchableOpacity>
-        <View style={{ flex: 1 }}>
-          <Text style={s.headerTitle}>Customer Reviews & Ratings</Text>
-          <Text style={s.headerSubTitle}>See what our users say about Abu Mafhal Sub</Text>
-        </View>
+      <Stack.Screen options={{ headerShown: false }} />
+      <StatusBar style="light" />
 
-        {isAdmin && (
-          <TouchableOpacity style={[s.writeBtnHeader, { backgroundColor: '#f1f5f9', marginRight: 8 }]} onPress={() => router.push('/manage/reviews')}>
-            <Ionicons name="settings-outline" size={15} color={COLORS.navy} />
-            <Text style={[s.writeBtnHeaderTxt, { color: COLORS.navy }]}>Admin</Text>
-          </TouchableOpacity>
-        )}
-
-        <TouchableOpacity style={s.writeBtnHeader} onPress={() => setModalVisible(true)}>
-          <Ionicons name="create-outline" size={16} color={COLORS.navy} />
-          <Text style={s.writeBtnHeaderTxt}>Review</Text>
-        </TouchableOpacity>
-      </LinearGradient>
-
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} showsVerticalScrollIndicator={false}>
-        
-        {/* Rating Summary Card */}
-        <View style={s.summaryCard}>
-          <View style={s.scoreBox}>
-            <Text style={s.scoreBig}>{avgRating}</Text>
-            <View style={{ flexDirection: 'row', gap: 2, marginVertical: 4 }}>
-              {[1, 2, 3, 4, 5].map((st) => (
-                <Ionicons key={st} name="star" size={16} color={COLORS.gold} />
-              ))}
-            </View>
-            <Text style={s.scoreSub}>{totalCount} Verified Reviews</Text>
-          </View>
-
-          <View style={s.breakdownBox}>
-            <View style={s.barRow}>
-              <Text style={s.starLabel}>5 ★</Text>
-              <View style={s.barTrack}>
-                <View style={[s.barFill, { width: `${totalCount ? (fiveStarCount / totalCount) * 100 : 90}%` }]} />
-              </View>
-              <Text style={s.barPercent}>{fiveStarCount}</Text>
+      {/* Flagship 3D Motion Navy & Gold Header */}
+      <NinFlagshipHeader
+        title="Customer Reviews"
+        badge={`${avgRating} ★ LIVE`}
+        badgeColor="#FDE047"
+        icon="star"
+        balance={walletBalance}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace('/(app)/profile'))}
+        onGuidePress={guide.openGuide}
+        walletRef={guide.registerTarget('wallet')}
+        walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+        onHeaderLayout={(bottomY) => {
+          guide.headerBottomRef.current = bottomY;
+        }}
+        subBar={
+          <View style={s.headerSubBar}>
+            <View style={s.verifiedCountChip}>
+              <Ionicons name="checkmark-circle" size={12.5} color="#4ADE80" />
+              <Text style={s.verifiedCountTxt}>{totalCount} Verified Ratings</Text>
             </View>
 
-            <View style={s.barRow}>
-              <Text style={s.starLabel}>4 ★</Text>
-              <View style={s.barTrack}>
-                <View style={[s.barFill, { width: `${totalCount ? (fourStarCount / totalCount) * 100 : 10}%` }]} />
-              </View>
-              <Text style={s.barPercent}>{fourStarCount}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              {isAdmin && (
+                <TouchableOpacity
+                  onPress={() => router.push('/manage/reviews' as any)}
+                  activeOpacity={0.85}
+                  style={s.headerAdminPill}
+                >
+                  <Ionicons name="settings-outline" size={12} color="#FDE047" />
+                  <Text style={s.headerAdminTxt}>Admin</Text>
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                onPress={() => setModalVisible(true)}
+                activeOpacity={0.85}
+                style={s.headerWritePill}
+              >
+                <Ionicons name="create-outline" size={13} color={L.navy} />
+                <Text style={s.headerWriteTxt}>Write Review</Text>
+              </TouchableOpacity>
             </View>
-
-            <View style={s.barRow}>
-              <Text style={s.starLabel}>3 ★</Text>
-              <View style={s.barTrack}>
-                <View style={[s.barFill, { width: '2%' }]} />
-              </View>
-              <Text style={s.barPercent}>0</Text>
-            </View>
           </View>
-        </View>
+        }
+      />
 
-        {/* Action Button Banner */}
-        <TouchableOpacity style={s.addReviewCard} onPress={() => setModalVisible(true)} activeOpacity={0.8}>
-          <View style={s.addReviewIcon}>
-            <Ionicons name="chatbox-ellipses" size={22} color={COLORS.goldDark} />
-          </View>
-          <View style={{ flex: 1, marginLeft: 12 }}>
-            <Text style={s.addReviewTitle}>Share Your Experience</Text>
-            <Text style={s.addReviewSub}>Have you used our CAC, Social Boost, or VTU services? Rate us now!</Text>
-          </View>
-          <View style={s.addReviewBtn}>
-            <Text style={s.addReviewBtnTxt}>+ Rate Us</Text>
-          </View>
-        </TouchableOpacity>
-
-        {/* Filter Categories Horizontal Scroll */}
-        <Text style={s.sectionHeader}>FILTER BY CATEGORY</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 16 }}>
-          {CATEGORIES.map((cat) => (
-            <TouchableOpacity 
-              key={cat}
-              onPress={() => setSelectedCategory(cat)}
-              style={[s.catChip, selectedCategory === cat && s.catChipActive]}
-            >
-              <Text style={[s.catChipTxt, selectedCategory === cat && s.catChipTxtActive]}>{cat}</Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-
-        {/* Star Rating Filter Chips */}
-        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
-          <TouchableOpacity 
-            onPress={() => setSelectedStarFilter(null)}
-            style={[s.starChip, selectedStarFilter === null && s.starChipActive]}
+      <ScrollView
+        ref={guide.scrollViewRef}
+        onScroll={guide.handleScroll}
+        scrollEventThrottle={16}
+        refreshControl={
+          <RefreshControl
+            refreshing={loading}
+            onRefresh={() => fetchReviews(true)}
+            tintColor={L.goldAmber}
+            colors={[L.goldAmber, L.navy]}
+          />
+        }
+        contentContainerStyle={[s.scrollContent, isTabletOrDesktop && s.desktopScrollContent]}
+        showsVerticalScrollIndicator={false}
+      >
+        <Animated.View
+          style={{
+            opacity: entranceAnim,
+            transform: [
+              {
+                translateY: entranceAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [14, 0],
+                }),
+              },
+            ],
+          }}
+        >
+          {/* 1. 3D FLIPPABLE METALLIC RATING SCOREBOARD PASS */}
+          <Animated.View
+            ref={guide.registerTarget('pass')}
+            onLayout={guide.registerLayoutY('pass')}
+            style={[s.passWrapper, guide.getSpotlightAnimStyle('pass')]}
           >
-            <Text style={[s.starChipTxt, selectedStarFilter === null && s.starChipTxtActive]}>All Ratings</Text>
-          </TouchableOpacity>
-          {[5, 4, 3].map((star) => (
-            <TouchableOpacity 
-              key={star}
-              onPress={() => setSelectedStarFilter(selectedStarFilter === star ? null : star)}
-              style={[s.starChip, selectedStarFilter === star && s.starChipActive]}
+            {/* FRONT FACE */}
+            <Animated.View
+              pointerEvents={isFlipped ? 'none' : 'auto'}
+              style={[
+                s.passFace,
+                {
+                  opacity: frontOpacity,
+                  transform: [{ perspective: 1000 }, { rotateY: frontRotateY }],
+                },
+              ]}
             >
-              <Ionicons name="star" size={12} color={selectedStarFilter === star ? COLORS.white : COLORS.gold} style={{ marginRight: 3 }} />
-              <Text style={[s.starChipTxt, selectedStarFilter === star && s.starChipTxtActive]}>{star} Stars</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+              <LinearGradient
+                colors={['#0A1628', '#152C52', '#0B1B36']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={s.passGradient}
+              >
+                <View style={s.goldOrbTop} />
+                <View style={s.goldTopHairline} />
 
-        {/* Reviews List Feed */}
-        <Text style={s.sectionHeader}>CUSTOMER FEEDBACK ({filteredReviews.length})</Text>
-        {filteredReviews.length === 0 ? (
-          <View style={s.emptyBox}>
-            <Ionicons name="chatbubbles-outline" size={48} color={COLORS.textSub} />
-            <Text style={s.emptyTitle}>No reviews found</Text>
-            <Text style={s.emptySub}>Be the first to leave a review in this category!</Text>
-          </View>
-        ) : (
-          filteredReviews.map((item) => (
-            <View key={item.id} style={s.reviewCard}>
-              <View style={s.cardHeader}>
-                {item.avatar_url ? (
-                  <Image source={{ uri: item.avatar_url }} style={s.avatarImg} />
-                ) : (
-                  <View style={s.avatarBox}>
-                    <Text style={s.avatarTxt}>{item.user_name ? item.user_name.charAt(0).toUpperCase() : 'U'}</Text>
-                  </View>
-                )}
-                
-                <View style={{ flex: 1, marginLeft: 10 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Text style={s.userName}>{item.user_name}</Text>
-                    {item.verified && (
-                      <View style={s.verifiedBadge}>
-                        <Ionicons name="checkmark-circle" size={12} color={COLORS.success} />
-                        <Text style={s.verifiedTxt}>Verified</Text>
-                      </View>
-                    )}
+                <View style={s.passTopRow}>
+                  <View style={s.trustBadge}>
+                    <Ionicons name="shield-checkmark" size={12} color="#4ADE80" />
+                    <Text style={s.trustBadgeTxt}>VERIFIED COMMUNITY TRUST</Text>
                   </View>
 
-                  <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
-                    <View style={{ flexDirection: 'row', marginRight: 8 }}>
+                  <TouchableOpacity onPress={toggleFlipPass} activeOpacity={0.82} style={s.flipBtn}>
+                    <Ionicons name="sync" size={12.5} color="#FDE68A" />
+                    <Text style={s.flipBtnTxt}>Play Store</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={s.scoreGrid}>
+                  <View style={s.scoreLeft}>
+                    <Text style={s.scoreHuge}>{avgRating}</Text>
+                    <View style={{ flexDirection: 'row', gap: 2, marginVertical: 4 }}>
                       {[1, 2, 3, 4, 5].map((st) => (
-                        <Ionicons 
-                          key={st} 
-                          name={st <= item.rating ? "star" : "star-outline"} 
-                          size={12} 
-                          color={COLORS.gold} 
-                        />
+                        <Ionicons key={st} name="star" size={13} color="#FDE047" />
                       ))}
                     </View>
-                    <Text style={s.catBadgeTxt}>• {item.category}</Text>
+                    <Text style={s.scoreMeta}>{totalCount} Reviews</Text>
+                  </View>
+
+                  <View style={s.scoreDivider} />
+
+                  <View style={{ flex: 1, gap: 6 }}>
+                    {[
+                      { label: '5 ★', count: fiveStarCount, pct: totalCount ? (fiveStarCount / totalCount) * 100 : 90 },
+                      { label: '4 ★', count: fourStarCount, pct: totalCount ? (fourStarCount / totalCount) * 100 : 10 },
+                      { label: '≤3★', count: threeOrBelowCount, pct: totalCount ? (threeOrBelowCount / totalCount) * 100 : 0 },
+                    ].map((row) => (
+                      <View key={row.label} style={s.barRow}>
+                        <Text style={s.barLbl}>{row.label}</Text>
+                        <View style={s.barTrack}>
+                          <View style={[s.barFill, { width: `${Math.max(4, Math.round(row.pct))}%` }]} />
+                        </View>
+                        <Text style={s.barCount}>{row.count}</Text>
+                      </View>
+                    ))}
                   </View>
                 </View>
 
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={s.dateTxt}>{new Date(item.created_at).toLocaleDateString()}</Text>
-                  {isAdmin && (
-                    <TouchableOpacity onPress={() => handleDeleteReview(item.id)} style={{ marginTop: 4, paddingHorizontal: 6, paddingVertical: 2, backgroundColor: '#fef2f2', borderRadius: 4 }}>
-                      <Text style={{ fontSize: 9, fontWeight: 'bold', color: COLORS.error }}>🗑️ Delete</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              </View>
-
-              <Text style={s.commentTxt}>{item.comment}</Text>
-
-              <View style={s.cardFooter}>
-                <TouchableOpacity 
-                  style={[s.likeBtn, likedReviews[item.id] && s.likeBtnActive]} 
-                  onPress={() => handleLike(item.id)}
+                <TouchableOpacity
+                  onPress={() => setModalVisible(true)}
+                  activeOpacity={0.86}
+                  style={s.passGoldCta}
                 >
-                  <Ionicons 
-                    name={likedReviews[item.id] ? "thumbs-up" : "thumbs-up-outline"} 
-                    size={14} 
-                    color={likedReviews[item.id] ? COLORS.goldDark : COLORS.textSub} 
-                  />
-                  <Text style={[s.likeBtnTxt, likedReviews[item.id] && s.likeBtnTxtActive]}>
-                    Helpful ({item.likes_count || 0})
-                  </Text>
+                  <Ionicons name="star" size={15} color={L.navy} />
+                  <Text style={s.passGoldCtaTxt}>Share Your Experience (+ Rate Us)</Text>
                 </TouchableOpacity>
+              </LinearGradient>
+            </Animated.View>
 
-                <Text style={s.footerAppTag}>Abu Mafhal Hub</Text>
+            {/* BACK FACE: GOOGLE PLAY STORE 5-STAR RATING */}
+            <Animated.View
+              pointerEvents={isFlipped ? 'auto' : 'none'}
+              style={[
+                s.passFace,
+                s.passBackFace,
+                {
+                  opacity: backOpacity,
+                  transform: [{ perspective: 1000 }, { rotateY: backRotateY }],
+                },
+              ]}
+            >
+              <LinearGradient
+                colors={['#081224', '#162C51', '#0B1A33']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[s.passGradient, { justifyContent: 'space-between' }]}
+              >
+                <View style={s.goldTopHairline} />
+
+                <View style={s.passTopRow}>
+                  <View style={s.trustBadge}>
+                    <Ionicons name="logo-google-playstore" size={12} color="#FDE047" />
+                    <Text style={[s.trustBadgeTxt, { color: '#FDE047' }]}>GOOGLE PLAY STORE</Text>
+                  </View>
+
+                  <TouchableOpacity onPress={toggleFlipPass} activeOpacity={0.82} style={s.flipBtn}>
+                    <Ionicons name="sync" size={12.5} color="#FDE68A" />
+                    <Text style={s.flipBtnTxt}>Rating Stats</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={{ marginVertical: 8 }}>
+                  <Text style={s.backHeading}>Love Abu Mafhal Sub?</Text>
+                  <Text style={s.backDesc}>
+                    Leave us a 5-star review on Google Play Store to help more Nigerians discover fast Data, Airtime, Bills & Identity services!
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  onPress={openPlayStore}
+                  activeOpacity={0.86}
+                  style={s.passGoldCta}
+                >
+                  <Ionicons name="logo-google-playstore" size={16} color={L.navy} />
+                  <Text style={s.passGoldCtaTxt}>Rate 5★ on Google Play</Text>
+                </TouchableOpacity>
+              </LinearGradient>
+            </Animated.View>
+          </Animated.View>
+
+          {/* 2. CATEGORY & STAR FILTERS */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={s.catStrip}
+            style={{ marginBottom: 10 }}
+          >
+            {CATEGORIES.map((cat) => {
+              const active = selectedCategory === cat;
+              return (
+                <TouchableOpacity
+                  key={cat}
+                  onPress={() => setSelectedCategory(cat)}
+                  activeOpacity={0.8}
+                  style={[s.catChip3D, active && s.catChipActive]}
+                >
+                  <Text style={[s.catChipTxt, active && s.catChipTxtActive]}>{cat}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
+          <View style={s.starFilterRow}>
+            <TouchableOpacity
+              onPress={() => setSelectedStarFilter(null)}
+              activeOpacity={0.8}
+              style={[s.starPill3D, selectedStarFilter === null && s.starPillActive]}
+            >
+              <Text style={[s.starPillTxt, selectedStarFilter === null && s.starPillTxtActive]}>
+                All Stars
+              </Text>
+            </TouchableOpacity>
+            {[5, 4, 3].map((st) => {
+              const active = selectedStarFilter === st;
+              return (
+                <TouchableOpacity
+                  key={st}
+                  onPress={() => setSelectedStarFilter(active ? null : st)}
+                  activeOpacity={0.8}
+                  style={[s.starPill3D, active && s.starPillActive]}
+                >
+                  <Ionicons name="star" size={11} color={active ? L.navy : '#F59E0B'} />
+                  <Text style={[s.starPillTxt, active && s.starPillTxtActive]}>{st}★</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {/* 3. VERIFIED CUSTOMER FEEDBACK FEED */}
+          <Animated.View
+            ref={guide.registerTarget('feed')}
+            onLayout={guide.registerLayoutY('feed')}
+            style={guide.getSpotlightAnimStyle('feed')}
+          >
+            <Text style={s.sectionHeading}>
+              CUSTOMER FEEDBACK ({filteredReviews.length})
+            </Text>
+
+            {loading && reviews.length === 0 ? (
+              <View style={s.loadingBox}>
+                <ActivityIndicator size="small" color={L.goldAmber} />
+                <Text style={s.loadingText}>Loading verified customer reviews...</Text>
               </View>
-            </View>
-          ))
-        )}
+            ) : filteredReviews.length === 0 ? (
+              <View style={s.emptyCard3D}>
+                <View style={s.emptyIconHalo}>
+                  <Ionicons name="chatbubbles-outline" size={28} color={L.goldDk} />
+                </View>
+                <Text style={s.emptyTitle}>No Reviews in This Filter Yet</Text>
+                <Text style={s.emptyDesc}>
+                  Be the first to share your experience in this category!
+                </Text>
+                <TouchableOpacity
+                  onPress={() => setModalVisible(true)}
+                  activeOpacity={0.85}
+                  style={s.emptyCta3D}
+                >
+                  <Ionicons name="create-outline" size={15} color={L.navy} />
+                  <Text style={s.emptyCtaTxt}>Write First Review</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              filteredReviews.map((item) => {
+                const isConfirmDelete = pendingDeleteId === item.id;
+                return (
+                  <View key={item.id} style={s.reviewCard3D}>
+                    <View style={s.reviewTopRow}>
+                      {item.avatar_url ? (
+                        <Image source={{ uri: item.avatar_url }} style={s.avatarImg} />
+                      ) : (
+                        <View style={s.avatarFallback}>
+                          <Text style={s.avatarTxt}>
+                            {item.user_name ? item.user_name.charAt(0).toUpperCase() : 'U'}
+                          </Text>
+                        </View>
+                      )}
 
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <Text style={s.reviewerName} numberOfLines={1}>
+                            {item.user_name}
+                          </Text>
+                          {item.verified && (
+                            <View style={s.verifiedPill}>
+                              <Ionicons name="checkmark-circle" size={11} color={L.emerald} />
+                              <Text style={s.verifiedPillTxt}>Verified</Text>
+                            </View>
+                          )}
+                        </View>
+
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
+                          <View style={{ flexDirection: 'row', gap: 1.5 }}>
+                            {[1, 2, 3, 4, 5].map((st) => (
+                              <Ionicons
+                                key={st}
+                                name={st <= item.rating ? 'star' : 'star-outline'}
+                                size={12}
+                                color="#F59E0B"
+                              />
+                            ))}
+                          </View>
+                          <Text style={s.categoryTag}>• {item.category}</Text>
+                        </View>
+                      </View>
+
+                      <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                        <Text style={s.dateTxt}>
+                          {new Date(item.created_at).toLocaleDateString()}
+                        </Text>
+                        {isAdmin && (
+                          <TouchableOpacity
+                            onPress={() => handleDeleteReview(item.id)}
+                            style={[
+                              s.adminDelBtn,
+                              isConfirmDelete && { backgroundColor: L.coral },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                s.adminDelTxt,
+                                isConfirmDelete && { color: '#FFFFFF' },
+                              ]}
+                            >
+                              {isConfirmDelete ? 'Confirm' : 'Delete'}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
+
+                    <Text style={s.commentTxt}>{item.comment}</Text>
+
+                    <View style={s.reviewFooter}>
+                      <TouchableOpacity
+                        onPress={() => handleLike(item.id)}
+                        activeOpacity={0.8}
+                        style={[s.likeBtn3D, likedReviews[item.id] && s.likeBtnActive]}
+                      >
+                        <Ionicons
+                          name={likedReviews[item.id] ? 'thumbs-up' : 'thumbs-up-outline'}
+                          size={13}
+                          color={likedReviews[item.id] ? L.goldDk : L.textSecondary}
+                        />
+                        <Text
+                          style={[
+                            s.likeBtnTxt,
+                            likedReviews[item.id] && { color: L.goldDk, fontWeight: '900' },
+                          ]}
+                        >
+                          Helpful ({item.likes_count || 0})
+                        </Text>
+                      </TouchableOpacity>
+
+                      <Text style={s.hubWatermark}>Abu Mafhal Hub</Text>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </Animated.View>
+        </Animated.View>
       </ScrollView>
 
-      {/* Write Review Modal */}
-      <Modal visible={modalVisible} animationType="slide" transparent={true} onRequestClose={() => setModalVisible(false)}>
-        <View style={s.modalOverlay}>
-          <View style={s.modalContainer}>
+      {/* 3D WRITE REVIEW MODAL */}
+      <Modal
+        visible={modalVisible}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setModalVisible(false)}
+      >
+        <View style={s.modalBackdrop}>
+          <View style={s.modalCard3D}>
             <View style={s.modalHeader}>
-              <Text style={s.modalTitle}>Write a Review</Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)}>
-                <Ionicons name="close" size={24} color={COLORS.navy} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+                <View style={s.modalIconOrb}>
+                  <Ionicons name="star" size={16} color="#FDE047" />
+                </View>
+                <View>
+                  <Text style={s.modalTitle}>Write a Review</Text>
+                  <Text style={s.modalSub}>Your review publishes live immediately</Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                onPress={() => setModalVisible(false)}
+                style={s.modalCloseBtn}
+              >
+                <Ionicons name="close" size={18} color={L.textSecondary} />
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ padding: 16 }}>
-              {/* Star Rating Picker */}
-              <Text style={s.fieldLabel}>Rate Your Experience *</Text>
+            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 450 }}>
+              <Text style={s.fieldLabel}>STAR RATING *</Text>
               <View style={s.starPickerRow}>
                 {[1, 2, 3, 4, 5].map((star) => (
-                  <TouchableOpacity key={star} onPress={() => setNewRating(star)} style={{ padding: 6 }}>
-                    <Ionicons 
-                      name={star <= newRating ? "star" : "star-outline"} 
-                      size={32} 
-                      color={COLORS.gold} 
+                  <TouchableOpacity
+                    key={star}
+                    onPress={() => setNewRating(star)}
+                    style={{ padding: 5 }}
+                  >
+                    <Ionicons
+                      name={star <= newRating ? 'star' : 'star-outline'}
+                      size={32}
+                      color={star <= newRating ? '#F59E0B' : '#CBD5E1'}
                     />
                   </TouchableOpacity>
                 ))}
               </View>
 
-              {/* Service Category Picker */}
-              <Text style={s.fieldLabel}>Service Category *</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
-                {CATEGORIES.filter(c => c !== 'All').map((cat) => (
-                  <TouchableOpacity 
-                    key={cat}
-                    onPress={() => setNewCategory(cat)}
-                    style={[s.modalCatChip, newCategory === cat && s.modalCatChipActive]}
-                  >
-                    <Text style={[s.modalCatChipTxt, newCategory === cat && s.modalCatChipTxtActive]}>{cat}</Text>
-                  </TouchableOpacity>
-                ))}
+              <Text style={s.fieldLabel}>SERVICE CATEGORY *</Text>
+              <View style={s.modalCatsWrap}>
+                {CATEGORIES.filter((c) => c !== 'All').map((cat) => {
+                  const active = newCategory === cat;
+                  return (
+                    <TouchableOpacity
+                      key={cat}
+                      onPress={() => setNewCategory(cat)}
+                      style={[s.modalCatChip, active && s.modalCatChipActive]}
+                    >
+                      <Text style={[s.modalCatTxt, active && s.modalCatTxtActive]}>{cat}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
 
-              {/* Name */}
-              <Text style={s.fieldLabel}>Your Name</Text>
-              <TextInput 
-                style={s.textInput}
+              <Text style={s.fieldLabel}>YOUR NAME</Text>
+              <TextInput
+                style={s.modalInput}
                 placeholder="Enter your name"
+                placeholderTextColor="#94A3B8"
                 value={userName}
                 onChangeText={setUserName}
               />
 
-              {/* Comment */}
-              <Text style={s.fieldLabel}>Your Feedback / Review *</Text>
-              <TextInput 
-                style={[s.textInput, { height: 110, textAlignVertical: 'top' }]}
-                placeholder="Tell us what you loved about our services or how we can improve..."
+              <Text style={s.fieldLabel}>YOUR FEEDBACK *</Text>
+              <TextInput
+                style={[s.modalInput, { height: 96, textAlignVertical: 'top', paddingTop: 10 }]}
+                placeholder="Share what you loved about Abu Mafhal Hub..."
+                placeholderTextColor="#94A3B8"
                 multiline
                 value={newComment}
                 onChangeText={setNewComment}
               />
 
-              <TouchableOpacity 
-                style={s.submitModalBtn} 
+              <TouchableOpacity
                 onPress={handlePostReview}
                 disabled={submitting}
+                activeOpacity={0.86}
+                style={s.submitCta3D}
               >
                 {submitting ? (
-                  <ActivityIndicator color={COLORS.navy} />
+                  <ActivityIndicator color={L.navy} size="small" />
                 ) : (
                   <>
-                    <Ionicons name="send" size={16} color={COLORS.navy} style={{ marginRight: 6 }} />
-                    <Text style={s.submitModalBtnTxt}>Submit Review</Text>
+                    <Ionicons name="send" size={15} color={L.navy} />
+                    <Text style={s.submitCtaTxt}>Publish Review</Text>
                   </>
                 )}
               </TouchableOpacity>
@@ -478,87 +809,349 @@ export default function ReviewsScreen() {
           </View>
         </View>
       </Modal>
+
+      {toastMsg && (
+        <View pointerEvents="none" style={s.toastWrap}>
+          <View style={s.toastPill}>
+            <Ionicons name="checkmark-circle" size={15} color="#4ADE80" />
+            <Text style={s.toastText} numberOfLines={1}>
+              {toastMsg}
+            </Text>
+          </View>
+        </View>
+      )}
+
+      <NinSpotlightGuideOverlay {...guide.overlayProps} />
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  header: {
-    flexDirection: 'row', alignItems: 'center', padding: 20, paddingTop: Platform.OS === 'ios' ? 60 : 40,
-    backgroundColor: COLORS.navy,
+  container: { flex: 1, backgroundColor: L.bg },
+  scrollContent: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 124 },
+  desktopScrollContent: { maxWidth: 680, alignSelf: 'center', width: '100%' },
+
+  headerSubBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 2 },
+  verifiedCountChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(74, 222, 128, 0.35)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
   },
-  backBtn: { marginRight: 16 },
-  headerTitle: { fontSize: 18, fontWeight: 'bold', color: COLORS.white },
-  headerSubTitle: { fontSize: 11, color: COLORS.gold, marginTop: 2 },
-  writeBtnHeader: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.gold, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, gap: 4 },
-  writeBtnHeaderTxt: { fontSize: 12, fontWeight: 'bold', color: COLORS.navy },
+  verifiedCountTxt: { color: '#86EFAC', fontSize: 10, fontWeight: '900' },
+  headerAdminPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(253, 224, 71, 0.35)',
+    paddingHorizontal: 9,
+    paddingVertical: 5.5,
+    borderRadius: 10,
+  },
+  headerAdminTxt: { color: '#FDE047', fontSize: 10, fontWeight: '800' },
+  headerWritePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4.5,
+    backgroundColor: '#FDE047',
+    paddingHorizontal: 11,
+    paddingVertical: 5.5,
+    borderRadius: 10,
+  },
+  headerWriteTxt: { color: L.navy, fontSize: 10.5, fontWeight: '900' },
 
-  summaryCard: { flexDirection: 'row', backgroundColor: COLORS.white, borderRadius: 16, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: COLORS.border, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 6, elevation: 2 },
-  scoreBox: { alignItems: 'center', justifyContent: 'center', paddingRight: 16, borderRightWidth: 1, borderRightColor: COLORS.border },
-  scoreBig: { fontSize: 32, fontWeight: '900', color: COLORS.navy },
-  scoreSub: { fontSize: 10, fontWeight: '600', color: COLORS.textSub, marginTop: 2 },
+  passWrapper: { marginBottom: 15, minHeight: 214, position: 'relative' },
+  passFace: {
+    borderRadius: 24,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: 'rgba(212, 160, 23, 0.48)',
+    borderBottomWidth: 5,
+    borderBottomColor: '#B4830E',
+    backgroundColor: L.navy,
+    shadowColor: '#0A1628',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.24,
+    shadowRadius: 18,
+    elevation: 9,
+    backfaceVisibility: 'hidden',
+  },
+  passBackFace: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  passGradient: { padding: 17, minHeight: 210, position: 'relative' },
+  goldOrbTop: {
+    position: 'absolute',
+    top: -36,
+    right: -28,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+  },
+  goldTopHairline: { position: 'absolute', top: 0, left: 24, right: 24, height: 2, backgroundColor: 'rgba(253, 224, 71, 0.55)' },
+  passTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  trustBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(74, 222, 128, 0.35)',
+    paddingHorizontal: 9,
+    paddingVertical: 4.5,
+    borderRadius: 10,
+  },
+  trustBadgeTxt: { color: '#86EFAC', fontSize: 9.5, fontWeight: '900', letterSpacing: 0.5 },
+  flipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(253, 230, 138, 0.35)',
+    paddingHorizontal: 10,
+    paddingVertical: 4.5,
+    borderRadius: 10,
+  },
+  flipBtnTxt: { color: '#FDE68A', fontSize: 10, fontWeight: '800' },
 
-  breakdownBox: { flex: 1, marginLeft: 16, justifyContent: 'center' },
-  barRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 3 },
-  starLabel: { fontSize: 11, fontWeight: 'bold', color: COLORS.navy, width: 26 },
-  barTrack: { flex: 1, height: 6, backgroundColor: '#f1f5f9', borderRadius: 3, marginHorizontal: 8, overflow: 'hidden' },
-  barFill: { height: '100%', backgroundColor: COLORS.gold, borderRadius: 3 },
-  barPercent: { fontSize: 10, color: COLORS.textSub, width: 24, textAlign: 'right' },
+  scoreGrid: { flexDirection: 'row', alignItems: 'center', marginBottom: 13 },
+  scoreLeft: { alignItems: 'center', paddingRight: 15 },
+  scoreHuge: { color: '#FFFFFF', fontSize: 32, fontWeight: '900', lineHeight: 35 },
+  scoreMeta: { color: '#CBD5E1', fontSize: 10, fontWeight: '700' },
+  scoreDivider: { width: 1, height: 58, backgroundColor: 'rgba(255, 255, 255, 0.14)', marginRight: 14 },
+  barRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  barLbl: { color: '#FDE68A', fontSize: 10, fontWeight: '900', width: 26 },
+  barTrack: { flex: 1, height: 6, borderRadius: 3, backgroundColor: 'rgba(255, 255, 255, 0.14)', overflow: 'hidden' },
+  barFill: { height: '100%', backgroundColor: '#F59E0B', borderRadius: 3 },
+  barCount: { color: '#CBD5E1', fontSize: 10, fontWeight: '800', width: 24, textAlign: 'right' },
 
-  addReviewCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fffbeb', padding: 14, borderRadius: 14, borderWidth: 1, borderColor: COLORS.gold, marginBottom: 16 },
-  addReviewIcon: { width: 38, height: 38, borderRadius: 10, backgroundColor: 'rgba(245,166,35,0.2)', alignItems: 'center', justifyContent: 'center' },
-  addReviewTitle: { fontSize: 13, fontWeight: 'bold', color: COLORS.navy },
-  addReviewSub: { fontSize: 10, color: COLORS.textSub, marginTop: 2 },
-  addReviewBtn: { backgroundColor: COLORS.gold, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
-  addReviewBtnTxt: { fontSize: 11, fontWeight: 'bold', color: COLORS.navy },
+  passGoldCta: {
+    height: 41,
+    borderRadius: 13,
+    backgroundColor: '#F59E0B',
+    borderBottomWidth: 3,
+    borderBottomColor: '#B45309',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  passGoldCtaTxt: { color: L.navy, fontSize: 12, fontWeight: '900' },
+  backHeading: { color: '#FFFFFF', fontSize: 17, fontWeight: '900', marginBottom: 4 },
+  backDesc: { color: '#CBD5E1', fontSize: 11.5, lineHeight: 16.5 },
 
-  sectionHeader: { fontSize: 12, fontWeight: 'bold', color: COLORS.navy, marginBottom: 10, letterSpacing: 0.5 },
-  catChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, marginRight: 8 },
-  catChipActive: { backgroundColor: COLORS.navy, borderColor: COLORS.navy },
-  catChipTxt: { fontSize: 12, fontWeight: '600', color: COLORS.textSub },
-  catChipTxtActive: { color: COLORS.white, fontWeight: 'bold' },
+  catStrip: { gap: 7, paddingVertical: 2 },
+  catChip3D: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderBottomWidth: 3,
+    borderColor: L.cardBorder,
+    paddingHorizontal: 12,
+    paddingVertical: 6.5,
+    borderRadius: 12,
+  },
+  catChipActive: { backgroundColor: L.navy, borderColor: L.navy, borderBottomColor: L.goldAmber },
+  catChipTxt: { color: L.textSecondary, fontSize: 11, fontWeight: '800' },
+  catChipTxtActive: { color: '#FDE047', fontWeight: '900' },
 
-  starChip: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border },
-  starChipActive: { backgroundColor: COLORS.gold, borderColor: COLORS.gold },
-  starChipTxt: { fontSize: 11, fontWeight: '600', color: COLORS.navy },
-  starChipTxtActive: { color: COLORS.navy, fontWeight: 'bold' },
+  starFilterRow: { flexDirection: 'row', gap: 7, marginBottom: 14 },
+  starPill3D: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderBottomWidth: 2.5,
+    borderColor: L.cardBorder,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  starPillActive: { backgroundColor: '#FDE047', borderColor: '#F59E0B', borderBottomColor: '#B45309' },
+  starPillTxt: { color: L.textSecondary, fontSize: 11, fontWeight: '800' },
+  starPillTxtActive: { color: L.navy, fontWeight: '900' },
 
-  emptyBox: { alignItems: 'center', padding: 40, backgroundColor: COLORS.white, borderRadius: 16, marginVertical: 10 },
-  emptyTitle: { fontSize: 16, fontWeight: 'bold', color: COLORS.navy, marginTop: 10 },
-  emptySub: { fontSize: 12, color: COLORS.textSub, marginTop: 4 },
+  sectionHeading: { color: L.textPrimary, fontSize: 12, fontWeight: '900', letterSpacing: 0.7, marginBottom: 10, paddingHorizontal: 2 },
+  loadingBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 40, gap: 8 },
+  loadingText: { color: L.textMuted, fontSize: 12, fontWeight: '600' },
 
-  reviewCard: { backgroundColor: COLORS.white, borderRadius: 16, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: COLORS.border, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.03, shadowRadius: 4, elevation: 1 },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
-  avatarImg: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#e2e8f0' },
-  avatarBox: { width: 36, height: 36, borderRadius: 18, backgroundColor: COLORS.navy, alignItems: 'center', justifyContent: 'center' },
-  avatarTxt: { fontSize: 14, fontWeight: 'bold', color: COLORS.gold },
-  userName: { fontSize: 13, fontWeight: 'bold', color: COLORS.navy },
-  verifiedBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#ecfdf5', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginLeft: 6, gap: 2 },
-  verifiedTxt: { fontSize: 9, fontWeight: 'bold', color: COLORS.success },
-  catBadgeTxt: { fontSize: 10, color: COLORS.textSub, fontWeight: '500' },
-  dateTxt: { fontSize: 10, color: COLORS.textSub },
+  emptyCard3D: {
+    backgroundColor: L.card,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: L.cardBorder,
+    borderBottomWidth: 4,
+    borderBottomColor: '#CBD5E1',
+    padding: 24,
+    alignItems: 'center',
+  },
+  emptyIconHalo: {
+    width: 58,
+    height: 58,
+    borderRadius: 20,
+    backgroundColor: L.goldLight,
+    borderWidth: 1.5,
+    borderColor: '#F59E0B',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 11,
+  },
+  emptyTitle: { color: L.textPrimary, fontSize: 15, fontWeight: '900', marginBottom: 5 },
+  emptyDesc: { color: L.textSecondary, fontSize: 12, textAlign: 'center', lineHeight: 17, marginBottom: 16 },
+  emptyCta3D: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: '#F59E0B',
+    borderBottomWidth: 3,
+    borderBottomColor: '#B45309',
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 14,
+  },
+  emptyCtaTxt: { color: L.navy, fontSize: 12.5, fontWeight: '900' },
 
-  commentTxt: { fontSize: 13, color: COLORS.textMain, lineHeight: 19, marginBottom: 12 },
-  cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8, borderTopWidth: 1, borderTopColor: '#f1f5f9' },
-  likeBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, gap: 4 },
-  likeBtnActive: { backgroundColor: '#fffbeb' },
-  likeBtnTxt: { fontSize: 11, fontWeight: '600', color: COLORS.textSub },
-  likeBtnTxtActive: { color: COLORS.goldDark, fontWeight: 'bold' },
-  footerAppTag: { fontSize: 10, fontWeight: '600', color: COLORS.textSub },
+  reviewCard3D: {
+    backgroundColor: L.card,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: L.cardBorder,
+    borderBottomWidth: 4,
+    borderBottomColor: '#CBD5E1',
+    padding: 14,
+    marginBottom: 11,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  reviewTopRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
+  avatarImg: { width: 40, height: 40, borderRadius: 14, backgroundColor: '#E2E8F0' },
+  avatarFallback: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: L.navy,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarTxt: { color: '#FDE047', fontSize: 15, fontWeight: '900' },
+  reviewerName: { color: L.textPrimary, fontSize: 13.5, fontWeight: '900' },
+  verifiedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: L.emeraldBg,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  verifiedPillTxt: { color: L.emeraldDk, fontSize: 9, fontWeight: '900' },
+  categoryTag: { color: L.textMuted, fontSize: 10.5, fontWeight: '700' },
+  dateTxt: { color: L.textMuted, fontSize: 10, fontWeight: '600' },
+  adminDelBtn: { backgroundColor: L.coralBg, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6 },
+  adminDelTxt: { color: L.coral, fontSize: 9.5, fontWeight: '900' },
+  commentTxt: { color: L.textPrimary, fontSize: 13, lineHeight: 19, marginBottom: 11 },
+  reviewFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 9,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  likeBtn3D: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: L.cardBorder,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  likeBtnActive: { backgroundColor: L.goldLight, borderColor: '#F59E0B' },
+  likeBtnTxt: { color: L.textSecondary, fontSize: 11, fontWeight: '700' },
+  hubWatermark: { color: L.textMuted, fontSize: 10, fontWeight: '700' },
 
-  // Modal Styles
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(13,27,62,0.7)', justifyContent: 'flex-end' },
-  modalContainer: { backgroundColor: COLORS.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '85%' },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  modalTitle: { fontSize: 18, fontWeight: 'bold', color: COLORS.navy },
-  fieldLabel: { fontSize: 12, fontWeight: 'bold', color: COLORS.navy, marginBottom: 6, marginTop: 12 },
-  starPickerRow: { flexDirection: 'row', justifyContent: 'center', marginBottom: 12 },
-  modalCatChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: '#f1f5f9', borderWidth: 1, borderColor: COLORS.border },
-  modalCatChipActive: { backgroundColor: COLORS.navy, borderColor: COLORS.navy },
-  modalCatChipTxt: { fontSize: 11, color: COLORS.textSub, fontWeight: '600' },
-  modalCatChipTxtActive: { color: COLORS.white, fontWeight: 'bold' },
-  textInput: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 13, color: COLORS.textMain, backgroundColor: '#f8fafc', marginBottom: 10 },
-  submitModalBtn: { flexDirection: 'row', backgroundColor: COLORS.gold, paddingVertical: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 10, marginBottom: 30 },
-  submitModalBtnTxt: { fontSize: 14, fontWeight: 'bold', color: COLORS.navy },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(6, 14, 27, 0.72)', justifyContent: 'center', alignItems: 'center', padding: 16 },
+  modalCard3D: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: L.cardBorder,
+    borderBottomWidth: 5,
+    borderBottomColor: '#CBD5E1',
+    padding: 18,
+  },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 13 },
+  modalIconOrb: { width: 36, height: 36, borderRadius: 12, backgroundColor: L.navy, alignItems: 'center', justifyContent: 'center' },
+  modalTitle: { color: L.textPrimary, fontSize: 15.5, fontWeight: '900' },
+  modalSub: { color: L.textMuted, fontSize: 10.5, fontWeight: '600' },
+  modalCloseBtn: { width: 32, height: 32, borderRadius: 11, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  fieldLabel: { color: L.textMuted, fontSize: 9.5, fontWeight: '900', letterSpacing: 0.7, marginBottom: 6 },
+  starPickerRow: { flexDirection: 'row', justifyContent: 'center', gap: 4, marginBottom: 12 },
+  modalCatsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
+  modalCatChip: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: L.cardBorder,
+    paddingHorizontal: 10,
+    paddingVertical: 6.5,
+    borderRadius: 10,
+  },
+  modalCatChipActive: { backgroundColor: L.navy, borderColor: L.navy },
+  modalCatTxt: { color: L.textSecondary, fontSize: 11, fontWeight: '800' },
+  modalCatTxtActive: { color: '#FDE047', fontWeight: '900' },
+  modalInput: {
+    height: 44,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: L.cardBorder,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    color: L.textPrimary,
+    fontSize: 13,
+    fontWeight: '600',
+    marginBottom: 12,
+  },
+  submitCta3D: {
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: '#F59E0B',
+    borderBottomWidth: 3.5,
+    borderBottomColor: '#B45309',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    marginTop: 2,
+  },
+  submitCtaTxt: { color: L.navy, fontSize: 13, fontWeight: '900' },
+
+  toastWrap: { position: 'absolute', left: 16, right: 16, bottom: 94, alignItems: 'center', zIndex: 80 },
+  toastPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: L.navy,
+    borderWidth: 1,
+    borderColor: 'rgba(253, 224, 71, 0.45)',
+    paddingHorizontal: 15,
+    paddingVertical: 9.5,
+    borderRadius: 15,
+    elevation: 8,
+  },
+  toastText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
 });

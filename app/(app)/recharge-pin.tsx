@@ -18,12 +18,50 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useRouter, useFocusEffect, Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { api } from '../../services/api';
 import { supabase } from '../../services/supabase';
 import { NETWORK_LOGOS_B64 } from '../../assets/images/networkLogosB64';
+import NinFlagshipHeader from '../../components/nin/NinFlagshipHeader';
+import {
+    useNinSpotlightGuide,
+    NinSpotlightGuideOverlay,
+    NinTourStep,
+} from '../../components/nin/NinSpotlightGuide';
+
+const RECHARGE_PIN_TOUR_STEPS: NinTourStep[] = [
+    {
+        key: 'wallet',
+        icon: 'wallet',
+        accent: ['#D4A017', '#F59E0B'],
+        accentColor: '#D4A017',
+        tag: 'STRICT BALANCE GUARD',
+        title: 'Live Funded Wallet',
+        desc: 'Every recharge PIN batch is checked against your real-time wallet balance before printing — zero accidental overdrafts or failed debits.',
+    },
+    {
+        key: 'preview',
+        icon: 'print',
+        accent: ['#10B981', '#059669'],
+        accentColor: '#10B981',
+        tag: '4×10 A4 CUT-SHEET',
+        title: 'Live 3D Print-Shop Preview',
+        desc: 'See exactly how your branded recharge vouchers will print on A4 PDF sheets (40 cards/page), PNG images, or Bluetooth mini thermal printers.',
+    },
+    {
+        key: 'network',
+        icon: 'wifi',
+        accent: ['#0284C7', '#0369A1'],
+        accentColor: '#0284C7',
+        tag: 'BIGISUB LIVE PINS',
+        title: 'Pick Network, Size & Quantity',
+        desc: 'Choose MTN, GLO, Airtel, or 9Mobile, pick denomination (₦100–₦1,000), set 1–50 cards, and enter your shop name to print instantly.',
+        finishLabel: 'Start Printing',
+    },
+];
 
 const { width: W } = Dimensions.get('window');
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
@@ -165,6 +203,7 @@ const triggerHaptic = (style: 'light' | 'medium' | 'success' | 'warning' = 'ligh
 export default function RechargePinScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
+    const guide = useNinSpotlightGuide('@recharge_pin_spotlight_v1', RECHARGE_PIN_TOUR_STEPS);
 
     const [activeTab, setActiveTab] = useState<'buy' | 'history'>('buy');
 
@@ -1118,60 +1157,26 @@ export default function RechargePinScreen() {
     const previewBusinessName = (nameOnCard.trim() || 'ABU MAFHAL VTU').toUpperCase();
 
     return (
-        <View style={[s.screen, { paddingTop: insets.top }]}>
-            {/* ── ROYAL 3D HEADER ── */}
-            <LinearGradient
-                colors={[T.navyDeep, T.navy, T.navyMid]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={s.heroHeader}
-            >
-                <View style={s.headerTopRow}>
-                    <TouchableOpacity
-                        onPress={() => router.back()}
-                        style={s.backBtn3D}
-                        activeOpacity={0.8}
-                    >
-                        <Ionicons name="arrow-back" size={18} color={T.goldBright} />
-                    </TouchableOpacity>
+        <View style={s.screen}>
+            <Stack.Screen options={{ headerShown: false }} />
+            <StatusBar style="light" />
 
-                    <View style={{ flex: 1 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                            <MaterialCommunityIcons name="card-bulleted-outline" size={16} color={T.gold} />
-                            <Text style={s.headerTitle}>Recharge PIN Studio</Text>
-                        </View>
-                        <Text style={s.headerSub}>Print instant airtime vouchers • PNG, PDF & BT</Text>
-                    </View>
-
-                    <TouchableOpacity
-                        onPress={() => router.push('/(app)/wallet' as any)}
-                        style={s.headerFundPill}
-                        activeOpacity={0.85}
-                    >
-                        <Ionicons name="add-circle" size={14} color={T.navy} />
-                        <Text style={s.headerFundTxt}>Fund</Text>
-                    </TouchableOpacity>
-                </View>
-
-                {/* Live Wallet Balance Bar Inside Hero */}
-                <View style={s.heroWalletStrip}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <View style={s.walletIconPill}>
-                            <Ionicons name="wallet" size={14} color={T.goldBright} />
-                        </View>
-                        <View>
-                            <Text style={s.heroWalletLabel}>LIVE WALLET BALANCE</Text>
-                            {loadingBalance ? (
-                                <ActivityIndicator size="small" color={T.goldBright} style={{ alignSelf: 'flex-start', marginTop: 2 }} />
-                            ) : (
-                                <Text style={s.heroWalletAmount}>
-                                    ₦{userBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                </Text>
-                            )}
-                        </View>
-                    </View>
-
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {/* ── FLAGSHIP 3D MOTION NAVY & GOLD HEADER ── */}
+            <NinFlagshipHeader
+                title="Recharge PIN Studio"
+                badge={loadingBalance ? 'SYNCING' : hasEnoughBalance ? 'READY' : 'LOW BAL'}
+                badgeColor={hasEnoughBalance ? '#4ADE80' : '#FDE047'}
+                icon="print"
+                balance={userBalance}
+                onBack={() => (router.canGoBack() ? router.back() : router.replace('/(app)/dashboard'))}
+                onGuidePress={guide.openGuide}
+                walletRef={guide.registerTarget('wallet')}
+                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+                onHeaderLayout={(bottomY) => {
+                    guide.headerBottomRef.current = bottomY;
+                }}
+                subBar={
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 2 }}>
                         <View
                             style={[
                                 s.balanceStatusChip,
@@ -1191,23 +1196,34 @@ export default function RechargePinScreen() {
                                 ]}
                             >
                                 {loadingBalance
-                                    ? 'Checking...'
+                                    ? 'Checking Balance...'
                                     : hasEnoughBalance
-                                    ? 'Ready'
-                                    : 'Low Balance'}
+                                    ? 'Wallet Ready • A4 PDF & BT'
+                                    : `Need ₦${shortfall.toLocaleString(undefined, { minimumFractionDigits: 2 })} More`}
                             </Text>
                         </View>
 
-                        <TouchableOpacity
-                            onPress={() => fetchUserData(false)}
-                            style={s.refreshMiniBtn}
-                            activeOpacity={0.75}
-                        >
-                            <Ionicons name="refresh" size={14} color="rgba(255,255,255,0.85)" />
-                        </TouchableOpacity>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <TouchableOpacity
+                                onPress={() => fetchUserData(false)}
+                                style={s.refreshMiniBtn}
+                                activeOpacity={0.75}
+                            >
+                                <Ionicons name="refresh" size={14} color="#FDE047" />
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                onPress={() => router.push('/(app)/wallet' as any)}
+                                style={s.headerFundPill}
+                                activeOpacity={0.85}
+                            >
+                                <Ionicons name="wallet-outline" size={13} color={T.navy} />
+                                <Text style={s.headerFundTxt}>Fund</Text>
+                            </TouchableOpacity>
+                        </View>
                     </View>
-                </View>
-            </LinearGradient>
+                }
+            />
 
             {/* ── 3D SEGMENTED TAB SWITCHER ── */}
             <View style={s.tabWrap}>
@@ -1255,6 +1271,9 @@ export default function RechargePinScreen() {
             </View>
 
             <ScrollView
+                ref={guide.scrollViewRef}
+                onScroll={guide.handleScroll}
+                scrollEventThrottle={16}
                 contentContainerStyle={s.scrollContent}
                 showsVerticalScrollIndicator={false}
                 refreshControl={
@@ -1303,12 +1322,12 @@ export default function RechargePinScreen() {
 
                             {/* ── LIVE 3D INTERACTIVE PRINT-SPEC VOUCHER PREVIEW (4×10 A4 STANDARD) ── */}
                             <Animated.View
+                                ref={guide.registerTarget('preview')}
+                                onLayout={guide.registerLayoutY('preview')}
                                 style={[
                                     s.previewWrap3D,
-                                    {
-                                        opacity: heroFade,
-                                        transform: [{ scale: cardScale }],
-                                    },
+                                    { opacity: heroFade },
+                                    guide.getSpotlightAnimStyle('preview'),
                                 ]}
                             >
                                 <LinearGradient
@@ -1386,7 +1405,11 @@ export default function RechargePinScreen() {
                             </Animated.View>
 
                             {/* ── STEP 1: 3D NETWORK SELECTOR ── */}
-                            <Animated.View style={[s.cardSection3D, { opacity: bodyFade }]}>
+                            <Animated.View
+                                ref={guide.registerTarget('network')}
+                                onLayout={guide.registerLayoutY('network')}
+                                style={[s.cardSection3D, guide.getSpotlightAnimStyle('network'), { opacity: bodyFade }]}
+                            >
                                 <View style={s.sectionHeadRow}>
                                     <View style={s.stepPill}>
                                         <Text style={s.stepPillTxt}>01</Text>
@@ -2159,6 +2182,9 @@ export default function RechargePinScreen() {
                     </View>
                 </View>
             </Modal>
+
+            {/* Luminous 3D Frosted Light-Glass Spotlight Guide */}
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
         </View>
     );
 }
