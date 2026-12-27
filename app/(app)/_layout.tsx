@@ -35,7 +35,7 @@ export default function AppLayout() {
     const fabBottom = tabBarBottom + 60 + 12;
 
     const isDesktopWeb = Platform.OS === 'web' && width >= 768;
-    const hideFab = isDesktopWeb || pathname?.includes('data') || pathname?.includes('airtime') || pathname?.includes('/sim') || pathname?.includes('bills') || pathname?.includes('education') || pathname?.includes('social-boost') || pathname?.includes('social-orders') || pathname?.includes('virtual-cards') || pathname?.includes('/kyc') || pathname?.includes('/wallet') || pathname?.includes('/history') || pathname?.includes('qr-pay') || pathname?.includes('bulk-sms') || pathname?.includes('/support') || pathname?.includes('nin-services') || pathname?.includes('bvn-services') || pathname?.includes('cac-services') || pathname?.includes('cac-history') || pathname?.includes('recharge-pin') || pathname?.includes('transfer') || pathname?.includes('crypto') || pathname?.includes('tickets/') || pathname?.includes('esim') || pathname?.includes('tin-services') || pathname?.includes('voice-call');
+    const hideFab = isDesktopWeb || pathname?.includes('data') || pathname?.includes('airtime') || pathname?.includes('/sim') || pathname?.includes('bills') || pathname?.includes('education') || pathname?.includes('social-boost') || pathname?.includes('social-orders') || pathname?.includes('virtual-cards') || pathname?.includes('/kyc') || pathname?.includes('/wallet') || pathname?.includes('/history') || pathname?.includes('qr-pay') || pathname?.includes('bulk-sms') || pathname?.includes('/support') || pathname?.includes('/referrals') || pathname?.includes('nin-services') || pathname?.includes('bvn-services') || pathname?.includes('cac-services') || pathname?.includes('cac-history') || pathname?.includes('recharge-pin') || pathname?.includes('transfer') || pathname?.includes('crypto') || pathname?.includes('tickets/') || pathname?.includes('esim') || pathname?.includes('tin-services') || pathname?.includes('voice-call');
 
     useEffect(() => {
         // AI Button Pulse Animation (native GPU only — keep web silky fast with zero 60fps JS ticks)
@@ -150,7 +150,7 @@ export default function AppLayout() {
             <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
             
             {/* Service & transaction screens - hide bottom tab bar so submit buttons and forms are fully visible */}
-            <Tabs.Screen name="referrals" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+            <Tabs.Screen name="referrals" options={{ href: null }} />
             <Tabs.Screen name="social-boost" options={{ href: null }} />
             <Tabs.Screen name="social-orders" options={{ href: null }} />
             <Tabs.Screen name="data" options={{ href: null }} />
