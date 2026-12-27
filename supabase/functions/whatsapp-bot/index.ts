@@ -664,7 +664,12 @@ Deno.serve(async (req: Request) => {
                     .from('app_settings')
                     .select('key, value')
                     .or('key.ilike.%whatsapp%,key.ilike.%support%');
-                metaCheck = { ...metaCheck, current_db_settings: allWaSettings, system_secrets: secrets };
+                // 🛡️ Security: NEVER expose raw access tokens or system_secrets on public GET diag!
+                const safeSettings = (allWaSettings || []).map((row: any) => ({
+                    key: row.key,
+                    value: String(row.key || '').toUpperCase().includes('TOKEN') ? '***REDACTED***' : row.value
+                }));
+                metaCheck = { ...metaCheck, current_db_settings: safeSettings };
 
                 const testTo = url.searchParams.get('test_to');
                 if (testTo && phoneNumberId && accessToken) {
@@ -763,20 +768,31 @@ Deno.serve(async (req: Request) => {
                 const forceTemplate = body.force_template === true;
 
                 // Identify which recipients are inside Meta's active 24-hour customer service window
+                // Check BOTH whatsapp_bot_sessions AND whatsapp_bot_logs (direction = 'incoming')!
                 const active24hSet = new Set<string>();
                 try {
-                    const sinceIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-                    const { data: recentSessions } = await supabaseAdmin
-                        .from('whatsapp_bot_sessions')
-                        .select('phone_number')
-                        .gte('last_interaction', sinceIso);
-                    if (recentSessions) {
-                        recentSessions.forEach((s: any) => {
-                            let c = String(s.phone_number || '').replace(/\D/g, '');
-                            if (c.startsWith('0') && c.length === 11) c = '234' + c.slice(1);
-                            if (c) active24hSet.add(c);
-                        });
-                    }
+                    const sinceIso = new Date(Date.now() - 23.5 * 60 * 60 * 1000).toISOString();
+                    const [{ data: recentSessions }, { data: recentIncomingLogs }] = await Promise.all([
+                        supabaseAdmin
+                            .from('whatsapp_bot_sessions')
+                            .select('phone_number')
+                            .gte('last_interaction', sinceIso),
+                        supabaseAdmin
+                            .from('whatsapp_bot_logs')
+                            .select('phone_number')
+                            .eq('direction', 'incoming')
+                            .gte('created_at', sinceIso)
+                            .limit(500),
+                    ]);
+                    const addPhoneToSet = (rawPhone: any) => {
+                        let c = String(rawPhone || '').replace(/\D/g, '');
+                        if (c.startsWith('2340') && c.length === 14) c = '234' + c.slice(4);
+                        else if (c.startsWith('0') && c.length === 11) c = '234' + c.slice(1);
+                        else if (c.length === 10 && /^[789]/.test(c)) c = '234' + c;
+                        if (c) active24hSet.add(c);
+                    };
+                    recentSessions?.forEach((s: any) => addPhoneToSet(s.phone_number));
+                    recentIncomingLogs?.forEach((l: any) => addPhoneToSet(l.phone_number));
                 } catch (_) {}
 
                 const mediaUrl = body.media_url ? String(body.media_url).trim() : '';

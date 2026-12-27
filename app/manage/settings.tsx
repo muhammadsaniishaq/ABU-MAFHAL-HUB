@@ -893,10 +893,24 @@ export default function AdminSettings() {
                                             setTestingOtp(true);
                                             setOtpTestResult(null);
                                             try {
+                                                const { data: { session } } = await supabase.auth.getSession();
                                                 const { data, error } = await supabase.functions.invoke('send-otp', {
-                                                    body: { action: 'test_whatsapp_otp', identifier: otpTestPhone.trim() }
+                                                    headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : undefined,
+                                                    body: {
+                                                        action: 'test_whatsapp_otp',
+                                                        identifier: otpTestPhone.trim(),
+                                                        templateName: whatsappOtpTemplateName.trim() || undefined,
+                                                        templateLang: whatsappOtpTemplateLang.trim() || 'en_US',
+                                                    }
                                                 });
-                                                if (error) throw error;
+                                                if (error) {
+                                                    let detail = error.message || 'Test failed';
+                                                    try {
+                                                        const ctx = await (error as any)?.context?.json?.();
+                                                        if (ctx?.message) detail = ctx.message;
+                                                    } catch {}
+                                                    throw new Error(detail);
+                                                }
                                                 setOtpTestResult(data);
                                             } catch (err: any) {
                                                 setOtpTestResult({ success: false, message: err?.message || 'Test failed' });

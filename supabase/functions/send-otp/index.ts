@@ -114,24 +114,59 @@ async function resolveMessagingConfig(supabaseAdmin: any) {
 }
 
 // Helper: Check whether recipient messaged our WhatsApp Bot inside Meta's 24-hour customer service window
-async function isInsideWhatsApp24hWindow(supabaseAdmin: any, intlPhone: string, localPhone: string): Promise<boolean> {
+// Checks BOTH whatsapp_bot_sessions AND whatsapp_bot_logs (direction='incoming') so ANY "Hi" is detected 100%!
+async function checkWhatsApp24hWindow(
+    supabaseAdmin: any,
+    intlPhone: string,
+    localPhone: string
+): Promise<{ inWindow: boolean; source?: string; lastSeen?: string }> {
     try {
         const last10 = intlPhone.replace(/\D/g, '').slice(-10);
-        if (last10.length < 10) return false;
+        if (last10.length < 10) return { inWindow: false };
         // Use 23.5 hours safety margin so Meta never rejects borderline sessions with 131047
         const windowCutoff = new Date(Date.now() - 23.5 * 60 * 60 * 1000).toISOString();
 
-        const { data } = await supabaseAdmin
-            .from('whatsapp_bot_sessions')
-            .select('phone_number, last_interaction')
-            .or(`phone_number.eq.${intlPhone},phone_number.eq.${localPhone},phone_number.ilike.%${last10}`)
-            .gte('last_interaction', windowCutoff)
-            .limit(1);
+        const [sessRes, logRes] = await Promise.all([
+            supabaseAdmin
+                .from('whatsapp_bot_sessions')
+                .select('phone_number, last_interaction')
+                .or(`phone_number.eq.${intlPhone},phone_number.eq.${localPhone},phone_number.ilike.%${last10}`)
+                .gte('last_interaction', windowCutoff)
+                .order('last_interaction', { ascending: false })
+                .limit(1),
+            supabaseAdmin
+                .from('whatsapp_bot_logs')
+                .select('phone_number, created_at')
+                .eq('direction', 'incoming')
+                .or(`phone_number.eq.${intlPhone},phone_number.eq.${localPhone},phone_number.ilike.%${last10}`)
+                .gte('created_at', windowCutoff)
+                .order('created_at', { ascending: false })
+                .limit(1),
+        ]);
 
-        return Array.isArray(data) && data.length > 0;
+        if (Array.isArray(sessRes?.data) && sessRes.data.length > 0) {
+            return {
+                inWindow: true,
+                source: 'whatsapp_bot_sessions',
+                lastSeen: sessRes.data[0].last_interaction,
+            };
+        }
+        if (Array.isArray(logRes?.data) && logRes.data.length > 0) {
+            return {
+                inWindow: true,
+                source: 'whatsapp_bot_logs',
+                lastSeen: logRes.data[0].created_at,
+            };
+        }
+        return { inWindow: false };
     } catch {
-        return false;
+        return { inWindow: false };
     }
+}
+
+async function isInsideWhatsApp24hWindow(supabaseAdmin: any, intlPhone: string, localPhone: string): Promise<boolean> {
+    const res = await checkWhatsApp24hWindow(supabaseAdmin, intlPhone, localPhone);
+    return res.inWindow;
 }
 
 // Helper: Log non-sensitive WhatsApp OTP attempt to whatsapp_bot_logs (NEVER logs actual OTP digits!)
@@ -388,15 +423,24 @@ serve(async (req) => {
             const intlPhone = toInternationalPhone(targetPhone);
             const localPhone = toLocalPhone(targetPhone);
             const cfg = await resolveMessagingConfig(supabaseAdmin);
-            const in24h = await isInsideWhatsApp24hWindow(supabaseAdmin, intlPhone, localPhone);
+            const overrideTemplateName = typeof body.templateName === 'string' && body.templateName.trim()
+                ? body.templateName.trim()
+                : cfg.waOtpTemplateName;
+            const overrideTemplateLang = typeof body.templateLang === 'string' && body.templateLang.trim()
+                ? body.templateLang.trim()
+                : cfg.waOtpTemplateLang;
+            const windowInfo = await checkWhatsApp24hWindow(supabaseAdmin, intlPhone, localPhone);
+            const in24h = windowInfo.inWindow;
             const testCode = '482910';
 
             const diagnostics: Record<string, any> = {
                 phone: intlPhone,
                 hasMetaCredentials: Boolean(cfg.waPhoneId && cfg.waAccessToken),
-                configuredTemplate: cfg.waOtpTemplateName || '(default: verification_code)',
-                templateLang: cfg.waOtpTemplateLang,
+                configuredTemplate: overrideTemplateName || '(default: verification_code)',
+                templateLang: overrideTemplateLang,
                 inside24hWindow: in24h,
+                windowSource: windowInfo.source || 'none',
+                lastIncomingAt: windowInfo.lastSeen || null,
                 hasTermiiKey: Boolean(cfg.termiiApiKey),
                 hasBigiToken: Boolean(cfg.bigiToken),
                 whatsapp: { ok: false, detail: 'Not attempted' },
@@ -404,7 +448,7 @@ serve(async (req) => {
                 bigiSms: { ok: false, detail: 'Not attempted' },
             };
 
-            // 1. Test WhatsApp (Template if outside 24h window; Text if inside 24h window)
+            // 1. Test WhatsApp (Text if inside active 24h window; Meta Template if outside 24h window)
             if (cfg.waPhoneId && cfg.waAccessToken) {
                 if (in24h) {
                     try {
@@ -424,19 +468,28 @@ serve(async (req) => {
                         });
                         const waData = await waRes.json().catch(() => null);
                         if (waRes.ok && waData?.messages?.[0]?.id) {
-                            diagnostics.whatsapp = { ok: true, mode: 'session_text', detail: 'Delivered via active 24h WhatsApp window ✅' };
+                            diagnostics.whatsapp = {
+                                ok: true,
+                                mode: 'session_text',
+                                messageId: waData.messages[0].id,
+                                detail: `Delivered via active 24h WhatsApp window (ID: ${waData.messages[0].id.slice(0, 18)}...) ✅`
+                            };
                         } else {
-                            diagnostics.whatsapp = { ok: false, mode: 'session_text', detail: waData?.error?.message || `HTTP ${waRes.status}` };
+                            diagnostics.whatsapp = {
+                                ok: false,
+                                mode: 'session_text',
+                                detail: waData?.error?.error_user_msg || waData?.error?.message || `HTTP ${waRes.status}`
+                            };
                         }
                     } catch (e: any) {
                         diagnostics.whatsapp = { ok: false, mode: 'session_text', detail: e?.message || 'Network error' };
                     }
                 } else {
-                    const tplName = cfg.waOtpTemplateName || 'verification_code';
-                    const tplRes = await tryMetaWhatsAppTemplate(cfg.waPhoneId, cfg.waAccessToken, intlPhone, tplName, cfg.waOtpTemplateLang, testCode);
+                    const tplName = overrideTemplateName || 'verification_code';
+                    const tplRes = await tryMetaWhatsAppTemplate(cfg.waPhoneId, cfg.waAccessToken, intlPhone, tplName, overrideTemplateLang, testCode);
                     diagnostics.whatsapp = tplRes.ok
                         ? { ok: true, mode: 'template', detail: `Delivered via Meta Template "${tplName}" ✅` }
-                        : { ok: false, mode: 'template', detail: `Outside 24h window — Template "${tplName}" failed: ${tplRes.error}` };
+                        : { ok: false, mode: 'template', detail: `No incoming chat from ${intlPhone} in last 24h, and Template "${tplName}" failed: ${tplRes.error}` };
                 }
             } else {
                 diagnostics.whatsapp = { ok: false, detail: 'Missing WHATSAPP_PHONE_NUMBER_ID or WHATSAPP_ACCESS_TOKEN' };

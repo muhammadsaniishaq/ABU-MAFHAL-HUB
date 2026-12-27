@@ -174,6 +174,7 @@ export default function WhatsAppBotAdmin() {
     // Quick Test Sender Tool
     const [testPhone, setTestPhone] = useState('');
     const [testMessage, setTestMessage] = useState('Hello! This is a test message from Abu Mafhal Sub WhatsApp Bot Admin.');
+    const [testTemplateName, setTestTemplateName] = useState('');
     const [testResult, setTestResult] = useState<any>(null);
 
     // Fetch live status and settings
@@ -864,10 +865,11 @@ export default function WhatsAppBotAdmin() {
         }
     };
 
-    // Quick Send Test Message
+    // Quick Send Test Message (Uses live POST admin_send with real message, smart phone cleanup & template support!)
     const handleSendTestMessage = async () => {
         if (!testPhone.trim()) {
-            Alert.alert('Required', 'Please enter a recipient phone number (e.g. 08012345678)');
+            setTestResult({ ok: false, error: 'Please enter a recipient phone number (e.g. 08122976333)' });
+            if (Platform.OS !== 'web') Alert.alert('Required', 'Please enter a recipient phone number (e.g. 08122976333)');
             return;
         }
 
@@ -875,26 +877,63 @@ export default function WhatsAppBotAdmin() {
         setTestResult(null);
 
         let clean = testPhone.replace(/\D/g, '');
-        if (clean.startsWith('0') && clean.length === 11) {
-            clean = '234' + clean.slice(1);
-        } else if (clean.length === 10) {
-            clean = '234' + clean;
+        if (clean.startsWith('00234')) clean = '234' + clean.slice(5);
+        if (clean.startsWith('2340') && clean.length === 14) clean = '234' + clean.slice(4);
+        else if (clean.startsWith('0') && clean.length === 11) clean = '234' + clean.slice(1);
+        else if (clean.length === 10 && /^[789]/.test(clean)) clean = '234' + clean;
+
+        let cleanBot = String(botPhone || '09065645747').replace(/\D/g, '');
+        if (cleanBot.startsWith('0') && cleanBot.length === 11) cleanBot = '234' + cleanBot.slice(1);
+        if (clean === cleanBot) {
+            setTesting(false);
+            setTestResult({
+                ok: false,
+                to: clean,
+                error: `You entered the Bot's own number (${botPhone}). Meta WhatsApp blocks self-messages — enter YOUR personal WhatsApp number instead!`,
+            });
+            return;
         }
 
         try {
-            const res = await fetch(`${webhookUrl}?diag=1&test_to=${clean}`);
-            const data = await res.json();
-            setTestResult(data.test_send_result || data);
+            const payload: any = {
+                action: 'admin_send',
+                to: clean,
+                message: testMessage.trim() || 'Hello! Live test message from Abu Mafhal Sub WhatsApp Bot Admin.',
+            };
+            if (testTemplateName.trim()) {
+                payload.template_name = testTemplateName.trim();
+                payload.force_template = true;
+            }
 
-            if (data?.test_send_result?.ok) {
-                Alert.alert('🎉 Success', `Test message delivered successfully to ${clean}!`);
+            const res = await fetch(webhookUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            const data = await res.json().catch(() => ({}));
+            const firstRes = Array.isArray(data?.results) ? data.results[0] : null;
+            const ok = res.ok && data?.success_count > 0;
+
+            setTestResult({
+                ok,
+                to: clean,
+                in_24h_window: firstRes?.in_24h_window,
+                delivery_status: firstRes?.status || (ok ? 'sent' : 'failed'),
+                note: firstRes?.note || (ok && firstRes?.in_24h_window ? 'Active 24h window matched — delivered directly to WhatsApp!' : undefined),
+                error: !ok ? (firstRes?.error || data?.error || `HTTP ${res.status}`) : undefined,
+            });
+
+            if (ok) {
+                if (Platform.OS !== 'web') {
+                    Alert.alert('🎉 Success', `Test message sent to +${clean}!`);
+                }
                 loadAll();
-            } else {
-                Alert.alert('⚠️ Meta Response', `Status: ${data?.test_send_result?.status || 'Error'}`);
+            } else if (Platform.OS !== 'web') {
+                Alert.alert('⚠️ Send Failed', firstRes?.error || data?.error || 'Check Meta API result below.');
             }
         } catch (err: any) {
-            setTestResult({ error: err.message });
-            Alert.alert('❌ Send Failed', err.message);
+            setTestResult({ ok: false, to: clean, error: err?.message || 'Network error' });
+            if (Platform.OS !== 'web') Alert.alert('❌ Send Failed', err?.message || 'Network error');
         } finally {
             setTesting(false);
         }
@@ -1830,11 +1869,11 @@ export default function WhatsAppBotAdmin() {
                                 </View>
 
                                 <View style={{ marginTop: 10 }}>
-                                    <Text style={s.inputLabel}>Recipient Phone Number:</Text>
+                                    <Text style={s.inputLabel}>Recipient Personal WhatsApp Number (NOT the Bot number):</Text>
                                     <TextInput
                                         value={testPhone}
                                         onChangeText={setTestPhone}
-                                        placeholder="08012345678 or 2349065645747"
+                                        placeholder="e.g. 08122976333 (number that sent Hi to bot)"
                                         style={s.input}
                                         keyboardType="phone-pad"
                                     />
@@ -1848,6 +1887,16 @@ export default function WhatsAppBotAdmin() {
                                         placeholder="Message text..."
                                         style={[s.input, { height: 80 }]}
                                         multiline
+                                    />
+                                </View>
+
+                                <View style={{ marginTop: 12 }}>
+                                    <Text style={s.inputLabel}>Optional Approved Template Name (for users outside 24h window):</Text>
+                                    <TextInput
+                                        value={testTemplateName}
+                                        onChangeText={setTestTemplateName}
+                                        placeholder="Leave blank if recipient sent Hi, or enter e.g. hello_world"
+                                        style={s.input}
                                     />
                                 </View>
 
