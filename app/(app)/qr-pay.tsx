@@ -15,6 +15,7 @@ import {
   Platform,
   ScrollView,
   KeyboardAvoidingView,
+  RefreshControl,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useRouter } from 'expo-router';
@@ -32,6 +33,54 @@ import { useAppSettings } from '../../hooks/useAppSettings';
 import SecurityModal from '../../components/SecurityModal';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import { createAppNotification } from '../../services/notificationsHelper';
+import ReceiptExportModal from '../../components/ReceiptExportModal';
+import { ReceiptData } from '../../services/receiptGenerator';
+import NinFlagshipHeader from '../../components/nin/NinFlagshipHeader';
+import {
+  useNinSpotlightGuide,
+  NinSpotlightGuideOverlay,
+  NinTourStep,
+} from '../../components/nin/NinSpotlightGuide';
+
+type QrPassThemeId = 'navy' | 'emerald' | 'amethyst' | 'obsidian';
+
+const QR_PASS_THEMES: { id: QrPassThemeId; label: string; colors: [string, string, string]; accent: string }[] = [
+  { id: 'navy', label: 'Royal Gold', colors: ['#050C1F', '#0F2254', '#1B3880'], accent: '#F5A623' },
+  { id: 'emerald', label: 'Emerald Pro', colors: ['#042F2E', '#065F46', '#0D1B3E'], accent: '#34D399' },
+  { id: 'amethyst', label: 'Amethyst VIP', colors: ['#1E1B4B', '#4C1D95', '#312E81'], accent: '#C084FC' },
+  { id: 'obsidian', label: 'Obsidian Jet', colors: ['#020617', '#0F172A', '#1E293B'], accent: '#FDE047' },
+];
+
+const QR_PAY_TOUR_STEPS: NinTourStep[] = [
+  {
+    key: 'wallet',
+    icon: 'wallet',
+    accent: ['#0D1B3E', '#1E3A8A'],
+    accentColor: '#F59E0B',
+    tag: 'STEP 1 • ZERO-FEE WALLET SYNC',
+    title: 'Instant ₦0 Fee QR Settlements',
+    desc: 'Your live wallet balance syncs here automatically. Switch between "Scan to Pay" and "My QR Pass" anytime from the top bar.',
+  },
+  {
+    key: 'stage',
+    icon: 'qr-code',
+    accent: ['#065F46', '#059669'],
+    accentColor: '#10B981',
+    tag: 'STEP 2 • 3D SCANNER & FLIPPABLE PASS',
+    title: 'Scan Live or Flip Your VIP QR Pass',
+    desc: 'Scan any merchant or peer QR code instantly with the laser scanner, or switch to My QR Pass to choose metallic skins, lock an amount, and flip in 3D.',
+  },
+  {
+    key: 'tools',
+    icon: 'flash',
+    accent: ['#92400E', '#D97706'],
+    accentColor: '#F59E0B',
+    tag: 'STEP 3 • SMART 1-TAP PAY TOOLS',
+    title: 'Gallery Scan, Paste ID & PDF Receipts',
+    desc: 'Scan QR codes from Photos, paste any Wallet ID or phone number in 1 tap, pay recent contacts, and download official PDF/PNG receipts.',
+    finishLabel: 'Start QR Pay ⚡',
+  },
+];
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -138,9 +187,40 @@ function QRPayContent() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { settings } = useAppSettings();
+  const guide = useNinSpotlightGuide('@qr_pay_spotlight_v1', QR_PAY_TOUR_STEPS);
 
-  // Navigation & Tabs
+  // Navigation, Themes & 3D Flip State
   const [activeTab, setActiveTab] = useState<'scan' | 'mycode'>('scan');
+  const [passThemeId, setPassThemeId] = useState<QrPassThemeId>('navy');
+  const [passFlipped, setPassFlipped] = useState(false);
+  const passFlipAnim = useRef(new Animated.Value(0)).current;
+  const [refreshing, setRefreshing] = useState(false);
+  const [exportModalVisible, setExportModalVisible] = useState(false);
+  const [exportReceiptData, setExportReceiptData] = useState<ReceiptData | null>(null);
+
+  const activePassTheme = useMemo(
+    () => QR_PASS_THEMES.find((th) => th.id === passThemeId) || QR_PASS_THEMES[0],
+    [passThemeId]
+  );
+
+  const handleTogglePassFlip = useCallback(() => {
+    if (Platform.OS !== 'web') {
+      try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+    }
+    const next = !passFlipped;
+    setPassFlipped(next);
+    Animated.spring(passFlipAnim, {
+      toValue: next ? 1 : 0,
+      friction: 7,
+      tension: 58,
+      useNativeDriver: true,
+    }).start();
+  }, [passFlipped, passFlipAnim]);
+
+  const passFrontRotate = passFlipAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
+  const passBackRotate = passFlipAnim.interpolate({ inputRange: [0, 1], outputRange: ['180deg', '360deg'] });
+  const passFrontOpacity = passFlipAnim.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [1, 1, 0, 0] });
+  const passBackOpacity = passFlipAnim.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [0, 0, 1, 1] });
 
   // Camera & Permissions
   const [permission, requestPermission] = useCameraPermissions();
@@ -242,8 +322,9 @@ function QRPayContent() {
     fetchUserData();
   }, [fetchUserData]);
 
-  // ─── Oscillating Laser Beam Animation ───────────────────────────────────────
+  // ─── Oscillating Laser Beam Animation (Native GPU only — 0ms Web overhead) ───
   useEffect(() => {
+    if (Platform.OS === 'web') return;
     if (activeTab === 'scan' && !scanned) {
       const animation = Animated.loop(
         Animated.sequence([
@@ -587,11 +668,19 @@ https://abumafhal.com.ng`;
     } catch {}
   };
 
-  // ─── Copy Wallet ID ─────────────────────────────────────────────────────────
+  // ─── Copy Wallet ID (Web + Native Safe) ─────────────────────────────────────
   const handleCopyWalletId = async () => {
     if (!currentUser?.id) return;
     const walletId = `MAF-${currentUser.id.substring(0, 8).toUpperCase()}`;
-    await Clipboard.setStringAsync(walletId);
+    try {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(walletId);
+      } else {
+        await Clipboard.setStringAsync(walletId);
+      }
+    } catch {
+      try { await Clipboard.setStringAsync(walletId); } catch {}
+    }
     if (Platform.OS !== 'web') {
       try {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -599,6 +688,26 @@ https://abumafhal.com.ng`;
     }
     setCopiedToast(true);
     setTimeout(() => setCopiedToast(false), 2500);
+  };
+
+  // ─── Smart 1-Tap Paste Wallet ID / Phone / Email ────────────────────────────
+  const handleSmartPastePay = async () => {
+    try {
+      let raw = '';
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+        raw = await navigator.clipboard.readText();
+      } else {
+        raw = await Clipboard.getStringAsync();
+      }
+      const cleaned = (raw || '').trim();
+      if (!cleaned) {
+        Alert.alert('Clipboard Empty', 'Copy a Wallet ID (MAF-...), phone number, or email first, or use Manual Search.');
+        return;
+      }
+      await handleProcessRecipient(cleaned);
+    } catch {
+      setManualModalVisible(true);
+    }
   };
 
   // ─── Share My QR Details ────────────────────────────────────────────────────
@@ -648,208 +757,265 @@ https://abumafhal.com.ng`;
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar style="light" />
 
-      {/* ─── Ultra-Sleek Executive Header ───────────────────────────────────── */}
-      <LinearGradient colors={[T.navyDark, T.navy]} style={[s.header, { paddingTop: topPadding }]}>
-        <View style={s.headerTop}>
-          <TouchableOpacity
-            onPress={() => router.back()}
-            style={s.headerIconBtn}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="arrow-back" size={20} color={T.white} />
-          </TouchableOpacity>
+      {/* ─── FLAGSHIP 3D MOTION ROYAL NAVY & GOLD HEADER ────────────────────── */}
+      <NinFlagshipHeader
+        title="QR Pay Hub"
+        badge="₦0 INSTANT"
+        badgeColor="#4ADE80"
+        icon="qr-code"
+        balance={userBalance}
+        onBack={() => router.replace('/(app)/dashboard')}
+        onGuidePress={guide.openGuide}
+        walletRef={guide.registerTarget('wallet')}
+        walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+        onHeaderLayout={(bottomY) => {
+          guide.headerBottomRef.current = bottomY;
+        }}
+        subBar={
+          <View style={s.headerSubWrap}>
+            <View style={s.tabContainer}>
+              <TouchableOpacity
+                style={[s.tabButton, activeTab === 'scan' && s.tabButtonActive]}
+                onPress={() => {
+                  if (Platform.OS !== 'web') try { Haptics.selectionAsync(); } catch {}
+                  setActiveTab('scan');
+                  resetScanner();
+                }}
+                activeOpacity={0.85}
+              >
+                <Ionicons
+                  name="scan"
+                  size={15}
+                  color={activeTab === 'scan' ? T.navyDark : '#CBD5E1'}
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={[s.tabButtonText, activeTab === 'scan' && s.tabButtonTextActive]}>
+                  Scan to Pay
+                </Text>
+              </TouchableOpacity>
 
-          <View style={{ alignItems: 'center' }}>
-            <Text style={s.headerTitle}>QR Pay & Transfer</Text>
-            <Text style={s.headerSubtitle}>Instant Zero-Fee P2P Settlements</Text>
+              <TouchableOpacity
+                style={[s.tabButton, activeTab === 'mycode' && s.tabButtonActive]}
+                onPress={() => {
+                  if (Platform.OS !== 'web') try { Haptics.selectionAsync(); } catch {}
+                  setActiveTab('mycode');
+                }}
+                activeOpacity={0.85}
+              >
+                <Ionicons
+                  name="qr-code"
+                  size={15}
+                  color={activeTab === 'mycode' ? T.navyDark : '#CBD5E1'}
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={[s.tabButtonText, activeTab === 'mycode' && s.tabButtonTextActive]}>
+                  My QR Pass
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {activeTab === 'scan' && permission?.granted ? (
+              <TouchableOpacity
+                onPress={() => setTorchEnabled(!torchEnabled)}
+                style={[s.headerUtilityCircle, torchEnabled && { backgroundColor: T.gold, borderColor: T.gold }]}
+                activeOpacity={0.75}
+              >
+                <Ionicons
+                  name={torchEnabled ? 'flash' : 'flash-outline'}
+                  size={16}
+                  color={torchEnabled ? T.navyDark : T.white}
+                />
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                onPress={() => setManualModalVisible(true)}
+                style={s.headerUtilityCircle}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="search" size={16} color="#FDE68A" />
+              </TouchableOpacity>
+            )}
           </View>
+        }
+      />
 
-          {activeTab === 'scan' && permission?.granted ? (
-            <TouchableOpacity
-              onPress={() => setTorchEnabled(!torchEnabled)}
-              style={[s.headerIconBtn, torchEnabled && { backgroundColor: T.gold }]}
-              activeOpacity={0.7}
-            >
-              <Ionicons
-                name={torchEnabled ? 'flash' : 'flash-outline'}
-                size={18}
-                color={torchEnabled ? T.navyDark : T.white}
-              />
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity
-              onPress={() => setManualModalVisible(true)}
-              style={s.headerIconBtn}
-              activeOpacity={0.7}
-            >
-              <Ionicons name="search" size={18} color={T.white} />
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* ─── 2-Tab Segmented Controller ───────────────────────────────────── */}
-        <View style={s.tabContainer}>
-          <TouchableOpacity
-            style={[s.tabButton, activeTab === 'scan' && s.tabButtonActive]}
-            onPress={() => {
-              if (Platform.OS !== 'web') Haptics.selectionAsync();
-              setActiveTab('scan');
-              resetScanner();
-            }}
-            activeOpacity={0.8}
-          >
-            <Ionicons
-              name="scan"
-              size={17}
-              color={activeTab === 'scan' ? T.navyDark : T.slate400}
-              style={{ marginRight: 6 }}
-            />
-            <Text style={[s.tabButtonText, activeTab === 'scan' && s.tabButtonTextActive]}>
-              Scan to Pay
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[s.tabButton, activeTab === 'mycode' && s.tabButtonActive]}
-            onPress={() => {
-              if (Platform.OS !== 'web') Haptics.selectionAsync();
-              setActiveTab('mycode');
-            }}
-            activeOpacity={0.8}
-          >
-            <Ionicons
-              name="qr-code"
-              size={17}
-              color={activeTab === 'mycode' ? T.navyDark : T.slate400}
-              style={{ marginRight: 6 }}
-            />
-            <Text style={[s.tabButtonText, activeTab === 'mycode' && s.tabButtonTextActive]}>
-              My QR Pass
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </LinearGradient>
-
-      {/* ─── Main Content Views ────────────────────────────────────────────── */}
+      {/* ─── Main 3D Content Views ─────────────────────────────────────────── */}
       <ScrollView
-        contentContainerStyle={[s.scrollContent, { paddingBottom: bottomPadding + 32 }]}
+        ref={guide.scrollViewRef}
+        onScroll={guide.handleScroll}
+        scrollEventThrottle={16}
+        contentContainerStyle={[
+          s.scrollContent,
+          Platform.OS === 'web' && s.webContainer,
+          { paddingBottom: bottomPadding + 115 },
+        ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              await fetchUserData();
+              setRefreshing(false);
+            }}
+            tintColor={T.navy}
+          />
+        }
         showsVerticalScrollIndicator={false}
       >
         {activeTab === 'scan' ? (
           /* ══════════════════════════════════════════════════════════════════
-             TAB 1: SCAN TO PAY (CAMERA VIEW & TOOLS)
+             TAB 1: SCAN TO PAY (3D LASER SCANNER & SMART TOOLS)
              ══════════════════════════════════════════════════════════════════ */
           <View style={s.scanTabWrapper}>
-            {/* Viewfinder Frame */}
-            <View style={s.viewfinderContainer}>
-              {permission?.granted ? (
-                <View style={StyleSheet.absoluteFillObject}>
-                  <CameraView
-                    style={StyleSheet.absoluteFillObject}
-                    facing="back"
-                    enableTorch={torchEnabled}
-                    barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-                    onBarcodeScanned={scanned ? undefined : handleBarcodeScanned}
-                  />
-
-                  {/* Laser Scanning Beam */}
-                  {!scanned && (
-                    <Animated.View
-                      style={[
-                        s.laserBeam,
-                        {
-                          transform: [
-                            {
-                              translateY: laserAnim.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [24, 216],
-                              }),
-                            },
-                          ],
-                        },
-                      ]}
+            {/* 3D Viewfinder Stage (Spotlight Target: stage) */}
+            <Animated.View
+              ref={guide.registerTarget('stage')}
+              collapsable={false}
+              onLayout={guide.registerLayoutY('stage')}
+              style={[{ width: '100%' }, guide.getSpotlightAnimStyle('stage')]}
+            >
+              <View style={s.viewfinderContainer}>
+                {permission?.granted ? (
+                  <View style={StyleSheet.absoluteFillObject}>
+                    <CameraView
+                      style={StyleSheet.absoluteFillObject}
+                      facing="back"
+                      enableTorch={torchEnabled}
+                      barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                      onBarcodeScanned={scanned ? undefined : handleBarcodeScanned}
                     />
-                  )}
 
-                  {/* Corner Targets */}
-                  <View style={s.viewfinderCorners}>
-                    <View style={[s.cornerBracket, s.cornerTL]} />
-                    <View style={[s.cornerBracket, s.cornerTR]} />
-                    <View style={[s.cornerBracket, s.cornerBL]} />
-                    <View style={[s.cornerBracket, s.cornerBR]} />
-                  </View>
+                    {/* Laser Scanning Beam */}
+                    {!scanned && (
+                      <Animated.View
+                        style={[
+                          s.laserBeam,
+                          {
+                            transform: [
+                              {
+                                translateY: laserAnim.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [28, 224],
+                                }),
+                              },
+                            ],
+                          },
+                        ]}
+                      />
+                    )}
 
-                  {/* Instructional Tip Overlay */}
-                  <View style={s.viewfinderHint}>
-                    <Ionicons name="sparkles" size={13} color={T.gold} style={{ marginRight: 5 }} />
-                    <Text style={s.viewfinderHintText}>
-                      {scanned ? "Processing code..." : "Align QR code inside the frame"}
-                    </Text>
+                    {/* Corner Targets */}
+                    <View style={s.viewfinderCorners}>
+                      <View style={[s.cornerBracket, s.cornerTL]} />
+                      <View style={[s.cornerBracket, s.cornerTR]} />
+                      <View style={[s.cornerBracket, s.cornerBL]} />
+                      <View style={[s.cornerBracket, s.cornerBR]} />
+                    </View>
+
+                    {/* Live Top Badge inside Viewfinder */}
+                    <View style={s.viewfinderTopBadge}>
+                      <View style={s.liveGreenDot} />
+                      <Text style={s.viewfinderTopBadgeTxt}>AUTO-DETECT ACTIVE</Text>
+                    </View>
+
+                    {/* Instructional Tip Overlay */}
+                    <View style={s.viewfinderHint}>
+                      <Ionicons name="sparkles" size={13} color={T.gold} style={{ marginRight: 5 }} />
+                      <Text style={s.viewfinderHintText}>
+                        {scanned ? "Processing code..." : "Align QR code inside the frame"}
+                      </Text>
+                    </View>
                   </View>
-                </View>
-              ) : (
-                /* Permission Request Card */
-                <View style={s.permissionBox}>
-                  <View style={s.permissionIconRing}>
-                    <Ionicons name="camera" size={32} color={T.gold} />
-                  </View>
-                  <Text style={s.permissionTitle}>Camera Access Required</Text>
-                  <Text style={s.permissionSubtitle}>
-                    Grant camera permission to instantly scan Abu Mafhal merchant and peer QR codes.
-                  </Text>
-                  <TouchableOpacity
-                    onPress={requestPermission}
-                    style={s.permissionBtn}
-                    activeOpacity={0.8}
+                ) : (
+                  /* 3D Futuristic Camera Permission Stage */
+                  <LinearGradient
+                    colors={['#050C1F', '#0F2254', '#1B3880']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={s.permissionBox}
                   >
-                    <Text style={s.permissionBtnText}>Enable Camera</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-            </View>
+                    <View pointerEvents="none" style={s.passOrbTopRight} />
+                    <View style={s.permissionIconRing}>
+                      <Ionicons name="scan" size={32} color={T.gold} />
+                    </View>
+                    <Text style={s.permissionTitle}>Instant Camera QR Scanner</Text>
+                    <Text style={s.permissionSubtitle}>
+                      Enable your camera to scan Abu Mafhal merchant &amp; peer QR passes with zero transfer fees.
+                    </Text>
+                    <TouchableOpacity
+                      onPress={requestPermission}
+                      style={s.permissionBtn}
+                      activeOpacity={0.85}
+                    >
+                      <Ionicons name="camera" size={16} color={T.navyDark} style={{ marginRight: 6 }} />
+                      <Text style={s.permissionBtnText}>Enable Camera</Text>
+                    </TouchableOpacity>
+                  </LinearGradient>
+                )}
+              </View>
+            </Animated.View>
 
-            {/* Quick Action Buttons Below Camera */}
-            <View style={s.actionRow}>
-              <TouchableOpacity
-                onPress={handlePickFromGallery}
-                style={s.actionCard}
-                activeOpacity={0.7}
-              >
-                <View style={[s.actionIconBadge, { backgroundColor: 'rgba(245, 166, 35, 0.15)' }]}>
-                  {isAnalyzingImage ? (
-                    <ActivityIndicator size="small" color={T.gold} />
-                  ) : (
-                    <Ionicons name="images" size={20} color={T.gold} />
-                  )}
-                </View>
-                <Text style={s.actionCardTitle}>From Gallery</Text>
-                <Text style={s.actionCardSubtitle}>Scan QR from Photos</Text>
-              </TouchableOpacity>
+            {/* 3D Quick Action Tools Dock (Spotlight Target: tools) */}
+            <Animated.View
+              ref={guide.registerTarget('tools')}
+              collapsable={false}
+              onLayout={guide.registerLayoutY('tools')}
+              style={[{ width: '100%' }, guide.getSpotlightAnimStyle('tools')]}
+            >
+              <View style={s.actionRow}>
+                <TouchableOpacity
+                  onPress={handlePickFromGallery}
+                  style={s.actionCard}
+                  activeOpacity={0.78}
+                >
+                  <View style={[s.actionIconBadge, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
+                    {isAnalyzingImage ? (
+                      <ActivityIndicator size="small" color={T.goldDark} />
+                    ) : (
+                      <Ionicons name="images" size={19} color={T.goldDark} />
+                    )}
+                  </View>
+                  <Text style={s.actionCardTitle}>Gallery QR</Text>
+                  <Text style={s.actionCardSubtitle}>From Photos</Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                onPress={() => setManualModalVisible(true)}
-                style={s.actionCard}
-                activeOpacity={0.7}
-              >
-                <View style={[s.actionIconBadge, { backgroundColor: 'rgba(16, 185, 129, 0.15)' }]}>
-                  <Ionicons name="search" size={20} color={T.emerald} />
-                </View>
-                <Text style={s.actionCardTitle}>Manual Search</Text>
-                <Text style={s.actionCardSubtitle}>Pay via Phone or Email</Text>
-              </TouchableOpacity>
-            </View>
+                <TouchableOpacity
+                  onPress={() => setManualModalVisible(true)}
+                  style={s.actionCard}
+                  activeOpacity={0.78}
+                >
+                  <View style={[s.actionIconBadge, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
+                    <Ionicons name="search" size={19} color={T.emeraldDark} />
+                  </View>
+                  <Text style={s.actionCardTitle}>Manual Pay</Text>
+                  <Text style={s.actionCardSubtitle}>Phone / Email</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={handleSmartPastePay}
+                  style={s.actionCard}
+                  activeOpacity={0.78}
+                >
+                  <View style={[s.actionIconBadge, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}>
+                    <Ionicons name="clipboard" size={19} color="#2563EB" />
+                  </View>
+                  <Text style={s.actionCardTitle}>Paste ID</Text>
+                  <Text style={s.actionCardSubtitle}>1-Tap Pay</Text>
+                </TouchableOpacity>
+              </View>
+            </Animated.View>
 
             {/* Recent Payees Quick Row */}
             {recentPayees.length > 0 && (
               <View style={s.recentPayeesSection}>
-                <Text style={s.sectionHeading}>RECENT RECIPIENTS</Text>
+                <Text style={s.sectionHeading}>RECENT RECIPIENTS • 1-TAP PAY</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.recentPayeesRow}>
                   {recentPayees.map((rec) => (
                     <TouchableOpacity
                       key={rec.id}
                       style={s.recentPayeeChip}
                       onPress={() => handleProcessRecipient(rec.id)}
-                      activeOpacity={0.7}
+                      activeOpacity={0.75}
                     >
                       <View style={s.recentAvatarCircle}>
                         <Text style={s.recentAvatarText}>
@@ -865,140 +1031,276 @@ https://abumafhal.com.ng`;
               </View>
             )}
 
-            {/* Security Guarantee Banner */}
+            {/* 3D Security Guarantee Banner */}
             <View style={s.securityBanner}>
-              <Ionicons name="shield-checkmark" size={18} color={T.emerald} style={{ marginRight: 8 }} />
-              <View style={{ flex: 1 }}>
+              <View style={s.securityIconPod}>
+                <Ionicons name="shield-checkmark" size={19} color={T.emeraldDark} />
+              </View>
+              <View style={{ flex: 1, marginLeft: 10 }}>
                 <Text style={s.securityBannerTitle}>Protected by 256-Bit P2P Security</Text>
                 <Text style={s.securityBannerSubtitle}>
-                  Zero transfer fees. Payments are debited and credited instantly.
+                  Zero transfer fees. Payments settle instantly with 4-digit PIN authorization.
                 </Text>
               </View>
             </View>
           </View>
         ) : (
           /* ══════════════════════════════════════════════════════════════════
-             TAB 2: MY QR PASS (EXECUTIVE RECEIVE CARD)
+             TAB 2: 3D FLIPPABLE VIP QR PAYMENT PASS (4 METALLIC SKINS)
              ══════════════════════════════════════════════════════════════════ */
           <View style={s.myCodeTabWrapper}>
-            {/* Luxury Executive Pass Card */}
-            <LinearGradient
-              colors={[T.navyDark, T.navy, T.navyMid]}
-              style={s.executiveCard}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
+            <Animated.View
+              ref={guide.registerTarget('stage')}
+              collapsable={false}
+              onLayout={guide.registerLayoutY('stage')}
+              style={[{ width: '100%' }, guide.getSpotlightAnimStyle('stage')]}
             >
-              {/* Card Header */}
-              <View style={s.cardHeader}>
-                <View style={s.brandLogoWrapper}>
-                  <Image
-                    source={require('../../assets/images/logo.png')}
-                    style={s.brandLogoImg}
-                    resizeMode="contain"
-                  />
-                  <View style={{ marginLeft: 10 }}>
-                    <Text style={s.brandTitle}>ABU MAFHAL HUB</Text>
-                    <Text style={s.brandBadge}>OFFICIAL VIP PAYMENT PASS</Text>
-                  </View>
-                </View>
-
-                <View style={s.verifiedTag}>
-                  <Ionicons name="shield-checkmark" size={11} color={T.gold} style={{ marginRight: 4 }} />
-                  <Text style={s.verifiedTagText}>Verified</Text>
-                </View>
-              </View>
-
-              {/* User Account Info */}
-              <View style={s.cardUserInfo}>
-                <Text style={s.userNameText}>{currentUser?.full_name || 'Valued Member'}</Text>
-                <Text style={s.userEmailText}>{currentUser?.email || 'user@abumafhal.com.ng'}</Text>
-              </View>
-
-              {/* Wallet ID Pill with 1-Tap Copy */}
-              <TouchableOpacity
-                onPress={handleCopyWalletId}
-                style={s.walletIdPill}
-                activeOpacity={0.7}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Text style={s.walletIdLabel}>WALLET ID: </Text>
-                  <Text style={s.walletIdValue}>
-                    {currentUser?.id
-                      ? `MAF-${currentUser.id.substring(0, 8).toUpperCase()}`
-                      : 'MAF-ACCOUNT'}
-                  </Text>
-                </View>
-                <Ionicons name="copy-outline" size={14} color={T.gold} style={{ marginLeft: 8 }} />
-              </TouchableOpacity>
-
-              {/* The Razor-Sharp QR Code Card */}
-              <View style={s.qrWrapperCard}>
-                <SafeQRCode value={myCodePayload} size={190} />
-              </View>
-
-              {/* Dynamic Requested Amount Tag */}
-              {requestedAmount && parseFloat(requestedAmount) > 0 ? (
-                <View style={s.requestedRibbon}>
-                  <Ionicons name="pricetag" size={13} color={T.navyDark} style={{ marginRight: 6 }} />
-                  <Text style={s.requestedRibbonText}>
-                    Requesting: ₦{safeFormatCurrency(requestedAmount)}
-                  </Text>
-                  <TouchableOpacity
-                    onPress={() => setRequestedAmount('')}
-                    style={s.requestedRibbonClose}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              <View style={s.qrFlipStage}>
+                {/* FRONT FACE: METALLIC 3D VIP QR PASS */}
+                <Animated.View
+                  pointerEvents={passFlipped ? 'none' : 'auto'}
+                  style={[
+                    s.qrFlipFace,
+                    {
+                      opacity: passFrontOpacity,
+                      transform: [{ perspective: 1100 }, { rotateY: passFrontRotate }],
+                    },
+                  ]}
+                >
+                  <LinearGradient
+                    colors={activePassTheme.colors}
+                    style={[s.executiveCard, { borderColor: `${activePassTheme.accent}80` }]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
                   >
-                    <Ionicons name="close" size={13} color={T.navyDark} />
+                    <View pointerEvents="none" style={s.passOrbTopRight} />
+                    <View pointerEvents="none" style={s.passOrbBottomLeft} />
+
+                    {/* Card Header */}
+                    <View style={s.cardHeader}>
+                      <View style={s.brandLogoWrapper}>
+                        <View style={s.brandLogoFrame}>
+                          <Image
+                            source={require('../../assets/images/logo.png')}
+                            style={s.brandLogoImg}
+                            resizeMode="contain"
+                          />
+                        </View>
+                        <View style={{ marginLeft: 9 }}>
+                          <Text style={s.brandTitle}>ABU MAFHAL HUB</Text>
+                          <Text style={[s.brandBadge, { color: activePassTheme.accent }]}>OFFICIAL 3D QR PASS</Text>
+                        </View>
+                      </View>
+
+                      <TouchableOpacity onPress={handleTogglePassFlip} style={s.qrFlipChip} activeOpacity={0.8}>
+                        <Ionicons name="sync" size={11} color="#FDE68A" />
+                        <Text style={s.qrFlipChipTxt}>Flip 3D</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {/* User Account Info */}
+                    <View style={s.cardUserInfo}>
+                      <Text style={s.userNameText}>{currentUser?.full_name || 'Valued Member'}</Text>
+                      <Text style={s.userEmailText}>{currentUser?.email || 'user@abumafhal.com.ng'}</Text>
+                    </View>
+
+                    {/* Wallet ID Pill with 1-Tap Copy */}
+                    <TouchableOpacity
+                      onPress={handleCopyWalletId}
+                      style={[s.walletIdPill, copiedToast && { borderColor: '#34D399', backgroundColor: 'rgba(16, 185, 129, 0.22)' }]}
+                      activeOpacity={0.75}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <Text style={s.walletIdLabel}>WALLET ID: </Text>
+                        <Text style={[s.walletIdValue, { color: copiedToast ? '#6EE7B7' : activePassTheme.accent }]}>
+                          {currentUser?.id
+                            ? `MAF-${currentUser.id.substring(0, 8).toUpperCase()}`
+                            : 'MAF-ACCOUNT'}
+                        </Text>
+                      </View>
+                      <Ionicons
+                        name={copiedToast ? 'checkmark-circle' : 'copy-outline'}
+                        size={14}
+                        color={copiedToast ? '#4ADE80' : activePassTheme.accent}
+                        style={{ marginLeft: 8 }}
+                      />
+                    </TouchableOpacity>
+
+                    {/* Gleaming Gold-Beveled QR Code Container */}
+                    <View style={[s.qrWrapperCard, { borderColor: `${activePassTheme.accent}66` }]}>
+                      <SafeQRCode value={myCodePayload} size={186} />
+                    </View>
+
+                    {/* Dynamic Requested Amount Tag */}
+                    {requestedAmount && parseFloat(requestedAmount) > 0 ? (
+                      <View style={s.requestedRibbon}>
+                        <Ionicons name="pricetag" size={13} color={T.navyDark} style={{ marginRight: 6 }} />
+                        <Text style={s.requestedRibbonText}>
+                          Requesting: ₦{safeFormatCurrency(requestedAmount)}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => setRequestedAmount('')}
+                          style={s.requestedRibbonClose}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Ionicons name="close" size={13} color={T.navyDark} />
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <TouchableOpacity
+                        onPress={() => {
+                          setTempAmountInput('');
+                          setAmountModalVisible(true);
+                        }}
+                        style={s.setAmountBtn}
+                        activeOpacity={0.75}
+                      >
+                        <Ionicons name="pricetag-outline" size={13} color={T.gold} style={{ marginRight: 5 }} />
+                        <Text style={s.setAmountBtnText}>Lock Request Amount (₦)</Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {/* Card Footer Security Seal */}
+                    <View style={s.cardFooter}>
+                      <Ionicons name="shield-checkmark" size={12} color="#4ADE80" style={{ marginRight: 5 }} />
+                      <Text style={s.cardFooterText}>0% Fee Instant Settlement • Tap Flip 3D for Pay Tag</Text>
+                    </View>
+                  </LinearGradient>
+                </Animated.View>
+
+                {/* BACK FACE: MERCHANT PAY TAG & INSTANT RECEIVE GUIDE */}
+                <Animated.View
+                  pointerEvents={passFlipped ? 'auto' : 'none'}
+                  style={[
+                    s.qrFlipFace,
+                    s.qrFlipFaceBack,
+                    {
+                      opacity: passBackOpacity,
+                      transform: [{ perspective: 1100 }, { rotateY: passBackRotate }],
+                    },
+                  ]}
+                >
+                  <TouchableOpacity activeOpacity={0.96} onPress={handleTogglePassFlip} style={{ flex: 1 }}>
+                    <LinearGradient
+                      colors={['#061A2C', '#0A2E47', '#064E3B']}
+                      style={s.executiveCardBack}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                    >
+                      <View style={s.cardHeader}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Ionicons name="shield-checkmark" size={16} color="#34D399" />
+                          <Text style={[s.brandTitle, { color: '#A7F3D0' }]}>INSTANT PAY TAG &amp; INFO</Text>
+                        </View>
+                        <View style={s.qrFlipChip}>
+                          <Ionicons name="return-up-back" size={11} color="#A7F3D0" />
+                          <Text style={[s.qrFlipChipTxt, { color: '#A7F3D0' }]}>QR Front</Text>
+                        </View>
+                      </View>
+
+                      <View style={s.backInfoPanel}>
+                        <View style={s.backInfoRow}>
+                          <Text style={s.backInfoLbl}>ACCOUNT HOLDER</Text>
+                          <Text style={s.backInfoVal} numberOfLines={1}>{currentUser?.full_name || 'Member'}</Text>
+                        </View>
+                        <View style={s.backInfoRow}>
+                          <Text style={s.backInfoLbl}>WALLET PAY ID</Text>
+                          <Text style={[s.backInfoVal, { color: '#FDE68A' }]}>
+                            {currentUser?.id ? `MAF-${currentUser.id.substring(0, 8).toUpperCase()}` : 'MAF-ACCOUNT'}
+                          </Text>
+                        </View>
+                        <View style={s.backInfoRow}>
+                          <Text style={s.backInfoLbl}>EMAIL / HANDLE</Text>
+                          <Text style={s.backInfoVal} numberOfLines={1}>{currentUser?.email || '-'}</Text>
+                        </View>
+                        <View style={[s.backInfoRow, { borderBottomWidth: 0 }]}>
+                          <Text style={s.backInfoLbl}>SETTLEMENT FEE</Text>
+                          <Text style={[s.backInfoVal, { color: '#4ADE80' }]}>₦0.00 (100% FREE)</Text>
+                        </View>
+                      </View>
+
+                      <View style={s.backStepsBox}>
+                        <Text style={s.backStepsTitle}>HOW TO RECEIVE MONEY IN 3 SECONDS</Text>
+                        <Text style={s.backStepsItem}>1. Show your QR Pass or share your MAF Wallet ID.</Text>
+                        <Text style={s.backStepsItem}>2. Optional: Lock a specific ₦ amount into your QR.</Text>
+                        <Text style={s.backStepsItem}>3. Funds arrive in your wallet immediately at ₦0 fee.</Text>
+                      </View>
+
+                      <Text style={{ color: '#A7F3D0', fontSize: 10.5, fontWeight: '800', marginTop: 10 }}>
+                        Tap anywhere on card to flip back to QR Code ↻
+                      </Text>
+                    </LinearGradient>
                   </TouchableOpacity>
-                </View>
-              ) : (
-                <TouchableOpacity
-                  onPress={() => {
-                    setTempAmountInput('');
-                    setAmountModalVisible(true);
-                  }}
-                  style={s.setAmountBtn}
-                  activeOpacity={0.7}
-                >
-                  <Ionicons name="add-circle-outline" size={14} color={T.gold} style={{ marginRight: 5 }} />
-                  <Text style={s.setAmountBtnText}>Request Specific Amount (₦)</Text>
-                </TouchableOpacity>
-              )}
-
-              {/* Card Footer Security Seal */}
-              <View style={s.cardFooter}>
-                <Ionicons name="lock-closed" size={11} color="rgba(255,255,255,0.4)" style={{ marginRight: 4 }} />
-                <Text style={s.cardFooterText}>Secured by Abu Mafhal Automated Core</Text>
+                </Animated.View>
               </View>
-            </LinearGradient>
 
-            {/* Quick Card Action Buttons */}
-            <View style={s.cardActionRow}>
-              <TouchableOpacity
-                onPress={handleShareMyCode}
-                style={s.primaryActionBtn}
-                activeOpacity={0.8}
+              {/* 4 Metallic 3D Pass Skin Swatches */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={s.themeSwatchRow}
               >
-                <LinearGradient
-                  colors={[T.gold, T.goldDark]}
-                  style={s.primaryActionGrad}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
+                {QR_PASS_THEMES.map((th) => {
+                  const active = passThemeId === th.id;
+                  return (
+                    <TouchableOpacity
+                      key={th.id}
+                      onPress={() => {
+                        setPassThemeId(th.id);
+                        if (Platform.OS !== 'web') try { Haptics.selectionAsync(); } catch {}
+                      }}
+                      style={[s.themeSwatchPill, active && s.themeSwatchPillActive]}
+                      activeOpacity={0.8}
+                    >
+                      <View style={[s.themeSwatchDot, { backgroundColor: th.colors[1], borderColor: th.accent }]} />
+                      <Text style={[s.themeSwatchTxt, active && s.themeSwatchTxtActive]}>{th.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </Animated.View>
+
+            {/* Quick 3D Action Buttons (Spotlight Target: tools) */}
+            <Animated.View
+              ref={guide.registerTarget('tools')}
+              collapsable={false}
+              onLayout={guide.registerLayoutY('tools')}
+              style={[{ width: '100%' }, guide.getSpotlightAnimStyle('tools')]}
+            >
+              <View style={s.cardActionRow}>
+                <TouchableOpacity
+                  onPress={handleShareMyCode}
+                  style={s.primaryActionBtn}
+                  activeOpacity={0.85}
                 >
-                  <Ionicons name="share-social" size={17} color={T.navyDark} style={{ marginRight: 8 }} />
-                  <Text style={s.primaryActionText}>Share QR Pass</Text>
-                </LinearGradient>
-              </TouchableOpacity>
+                  <LinearGradient
+                    colors={[T.gold, T.goldDark]}
+                    style={s.primaryActionGrad}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                  >
+                    <Ionicons name="share-social" size={17} color={T.navyDark} style={{ marginRight: 7 }} />
+                    <Text style={s.primaryActionText}>Share QR Pass</Text>
+                  </LinearGradient>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                onPress={handleCopyWalletId}
-                style={s.secondaryActionBtn}
-                activeOpacity={0.8}
-              >
-                <Ionicons name="copy-outline" size={17} color={T.navy} style={{ marginRight: 8 }} />
-                <Text style={s.secondaryActionText}>Copy ID</Text>
-              </TouchableOpacity>
-            </View>
+                <TouchableOpacity
+                  onPress={handleCopyWalletId}
+                  style={[s.secondaryActionBtn, copiedToast && { backgroundColor: '#ECFDF5', borderColor: '#10B981' }]}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons
+                    name={copiedToast ? 'checkmark-circle' : 'copy-outline'}
+                    size={16}
+                    color={copiedToast ? T.emeraldDark : T.navy}
+                    style={{ marginRight: 6 }}
+                  />
+                  <Text style={[s.secondaryActionText, copiedToast && { color: T.emeraldDark }]}>
+                    {copiedToast ? 'Copied!' : 'Copy ID'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </Animated.View>
           </View>
         )}
       </ScrollView>
@@ -1329,6 +1631,36 @@ https://abumafhal.com.ng`;
               </View>
             </View>
 
+            <TouchableOpacity
+              onPress={() => {
+                if (!receiptData) return;
+                setExportReceiptData({
+                  reference: receiptData.ref,
+                  type: 'Instant QR P2P Transfer',
+                  description: receiptData.note || `QR Payment to ${receiptData.recipientName}`,
+                  amount: receiptData.amount,
+                  status: 'SUCCESSFUL',
+                  date: new Date(receiptData.date),
+                  paymentMethod: 'Abu Mafhal Wallet (QR P2P)',
+                  beneficiary: `${receiptData.recipientName}${receiptData.recipientEmail ? ' • ' + receiptData.recipientEmail : ''}`,
+                  senderName: currentUser?.full_name || 'Abu Mafhal Member',
+                });
+                setExportModalVisible(true);
+              }}
+              style={[s.primaryActionBtn, { width: '100%', flex: undefined, marginBottom: 10 }]}
+              activeOpacity={0.85}
+            >
+              <LinearGradient
+                colors={[T.gold, T.goldDark]}
+                style={s.primaryActionGrad}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+              >
+                <Ionicons name="download-outline" size={16} color={T.navyDark} style={{ marginRight: 7 }} />
+                <Text style={s.primaryActionText}>Download Official Receipt (PDF / PNG)</Text>
+              </LinearGradient>
+            </TouchableOpacity>
+
             <View style={s.modalActionRow}>
               <TouchableOpacity
                 onPress={handleShareReceipt}
@@ -1336,7 +1668,7 @@ https://abumafhal.com.ng`;
                 activeOpacity={0.8}
               >
                 <Ionicons name="share-social" size={16} color={T.navy} style={{ marginRight: 6 }} />
-                <Text style={s.receiptShareText}>Share Receipt</Text>
+                <Text style={s.receiptShareText}>Share Text</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1353,6 +1685,16 @@ https://abumafhal.com.ng`;
           </View>
         </View>
       </Modal>
+
+      {/* ─── Official PDF / PNG Receipt Export Modal ─────────────────────────── */}
+      <ReceiptExportModal
+        visible={exportModalVisible}
+        onClose={() => setExportModalVisible(false)}
+        receiptData={exportReceiptData}
+      />
+
+      {/* ─── LUMINOUS 3D FROSTED LIGHT-GLASS SPOTLIGHT GUIDE ─────────────────── */}
+      <NinSpotlightGuideOverlay {...guide.overlayProps} />
 
       {/* ─── Loading Overlay ─────────────────────────────────────────────────── */}
       {(isResolving || isProcessing) && (
@@ -1407,49 +1749,108 @@ const s = StyleSheet.create({
     fontWeight: '600',
     marginTop: 2,
   },
-  tabContainer: {
+  headerSubWrap: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerUtilityCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255, 255, 255, 0.11)',
+    borderWidth: 1,
+    borderBottomWidth: 2.5,
+    borderColor: 'rgba(255, 255, 255, 0.20)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabContainer: {
+    flex: 1,
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
     borderRadius: 14,
     padding: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
   tabButton: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 9,
+    paddingVertical: 8.5,
     borderRadius: 11,
   },
   tabButtonActive: {
     backgroundColor: T.gold,
+    borderBottomWidth: 2.5,
+    borderBottomColor: T.goldDark,
   },
   tabButtonText: {
-    color: T.slate400,
-    fontSize: 13,
+    color: '#CBD5E1',
+    fontSize: 12.5,
     fontWeight: '800',
   },
   tabButtonTextActive: {
     color: T.navyDark,
+    fontWeight: '900',
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 16,
+    paddingTop: 14,
+  },
+  webContainer: {
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 680,
   },
 
-  // ─── Tab 1: Scanner Styles ──────────────────────────────────────────────────
+  // ─── Tab 1: 3D Scanner Styles ───────────────────────────────────────────────
   scanTabWrapper: {
     alignItems: 'center',
   },
   viewfinderContainer: {
     width: '100%',
-    height: 310,
+    height: 316,
     backgroundColor: T.navyDark,
-    borderRadius: 24,
+    borderRadius: 26,
     overflow: 'hidden',
     position: 'relative',
     borderWidth: 1.5,
-    borderColor: 'rgba(245, 166, 35, 0.25)',
+    borderBottomWidth: 5,
+    borderColor: 'rgba(245, 166, 35, 0.45)',
+    shadowColor: '#050C1F',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.24,
+    shadowRadius: 14,
+    elevation: 8,
+  },
+  viewfinderTopBadge: {
+    position: 'absolute',
+    top: 14,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(5, 12, 31, 0.78)',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(74, 222, 128, 0.42)',
+  },
+  liveGreenDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#4ADE80',
+  },
+  viewfinderTopBadgeTxt: {
+    color: '#A7F3D0',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.7,
   },
   viewfinderCorners: {
     position: 'absolute',
@@ -1529,10 +1930,14 @@ const s = StyleSheet.create({
     marginBottom: 18,
   },
   permissionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: T.gold,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 12,
+    paddingHorizontal: 22,
+    paddingVertical: 11,
+    borderRadius: 14,
+    borderBottomWidth: 3.5,
+    borderBottomColor: T.goldDark,
   },
   permissionBtnText: {
     color: T.navyDark,
@@ -1540,44 +1945,51 @@ const s = StyleSheet.create({
     fontWeight: '900',
   },
 
-  // Action Cards Below Camera
+  // 3D Beveled Action Cards Below Camera
   actionRow: {
     flexDirection: 'row',
     width: '100%',
-    gap: 12,
+    gap: 10,
     marginTop: 14,
   },
   actionCard: {
     flex: 1,
     backgroundColor: T.white,
     borderRadius: 18,
-    padding: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 10,
+    alignItems: 'center',
     borderWidth: 1,
-    borderColor: T.slate200,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
+    shadowColor: '#0D1B3E',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.06,
     shadowRadius: 6,
-    elevation: 2,
+    elevation: 3,
   },
   actionIconBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderBottomWidth: 2.5,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
+    marginBottom: 7,
   },
   actionCardTitle: {
     color: T.slate900,
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 11.5,
+    fontWeight: '900',
+    textAlign: 'center',
   },
   actionCardSubtitle: {
     color: T.slate500,
-    fontSize: 10.5,
+    fontSize: 9.5,
     fontWeight: '600',
     marginTop: 2,
+    textAlign: 'center',
   },
 
   // Recent Payees
@@ -1624,46 +2036,228 @@ const s = StyleSheet.create({
     textAlign: 'center',
   },
 
-  // Security Banner
+  // 3D Security Banner
   securityBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(16, 185, 129, 0.08)',
-    borderRadius: 16,
-    padding: 12,
-    marginTop: 18,
+    backgroundColor: '#ECFDF5',
+    borderRadius: 18,
+    padding: 13,
+    marginTop: 16,
     width: '100%',
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.2)',
+    borderBottomWidth: 3.5,
+    borderColor: '#A7F3D0',
+  },
+  securityIconPod: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    backgroundColor: '#D1FAE5',
+    borderWidth: 1,
+    borderColor: '#6EE7B7',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   securityBannerTitle: {
     color: T.emeraldDark,
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   securityBannerSubtitle: {
     color: T.slate700,
     fontSize: 10.5,
     fontWeight: '600',
-    marginTop: 1,
+    marginTop: 2,
   },
 
-  // ─── Tab 2: My QR Code Styles ───────────────────────────────────────────────
+  // ─── Tab 2: 3D Flippable My QR Pass Styles ──────────────────────────────────
   myCodeTabWrapper: {
     alignItems: 'center',
   },
+  qrFlipStage: {
+    width: '100%',
+    minHeight: 452,
+    position: 'relative',
+  },
+  qrFlipFace: {
+    width: '100%',
+    backfaceVisibility: 'hidden',
+  },
+  qrFlipFaceBack: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  passOrbTopRight: {
+    position: 'absolute',
+    right: -30,
+    top: -30,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    borderWidth: 14,
+    borderColor: 'rgba(245, 166, 35, 0.13)',
+  },
+  passOrbBottomLeft: {
+    position: 'absolute',
+    left: -32,
+    bottom: -36,
+    width: 106,
+    height: 106,
+    borderRadius: 53,
+    backgroundColor: 'rgba(16, 185, 129, 0.10)',
+  },
   executiveCard: {
     width: '100%',
-    borderRadius: 24,
+    minHeight: 452,
+    borderRadius: 26,
     padding: 20,
     alignItems: 'center',
     borderWidth: 1.5,
-    borderColor: 'rgba(245, 166, 35, 0.35)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
+    borderBottomWidth: 5,
+    borderColor: 'rgba(245, 166, 35, 0.55)',
+    overflow: 'hidden',
+    shadowColor: '#050C1F',
+    shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.25,
-    shadowRadius: 14,
-    elevation: 8,
+    shadowRadius: 16,
+    elevation: 9,
+  },
+  executiveCardBack: {
+    flex: 1,
+    minHeight: 452,
+    borderRadius: 26,
+    padding: 20,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1.5,
+    borderBottomWidth: 5,
+    borderColor: 'rgba(52, 211, 153, 0.52)',
+    overflow: 'hidden',
+    shadowColor: '#061A2C',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 16,
+    elevation: 9,
+  },
+  brandLogoFrame: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 3,
+  },
+  qrFlipChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(245, 166, 35, 0.20)',
+    paddingHorizontal: 9,
+    paddingVertical: 4.5,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 166, 35, 0.48)',
+  },
+  qrFlipChipTxt: {
+    color: '#FDE68A',
+    fontSize: 9.5,
+    fontWeight: '900',
+  },
+  backInfoPanel: {
+    width: '100%',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  backInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.10)',
+    gap: 8,
+  },
+  backInfoLbl: {
+    color: '#94A3B8',
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  backInfoVal: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+    maxWidth: '62%',
+    textAlign: 'right',
+  },
+  backStepsBox: {
+    width: '100%',
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    borderRadius: 14,
+    padding: 13,
+    borderWidth: 1,
+    borderColor: 'rgba(52, 211, 153, 0.30)',
+    gap: 5,
+  },
+  backStepsTitle: {
+    color: '#6EE7B7',
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+    marginBottom: 2,
+  },
+  backStepsItem: {
+    color: '#E2E8F0',
+    fontSize: 11,
+    fontWeight: '600',
+    lineHeight: 16,
+  },
+  themeSwatchRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingTop: 12,
+    paddingHorizontal: 2,
+  },
+  themeSwatchPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderBottomWidth: 3,
+    borderColor: '#CBD5E1',
+  },
+  themeSwatchPillActive: {
+    backgroundColor: '#0D1B3E',
+    borderColor: '#0D1B3E',
+    borderBottomColor: '#F5A623',
+  },
+  themeSwatchDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 1.5,
+  },
+  themeSwatchTxt: {
+    color: '#334155',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  themeSwatchTxtActive: {
+    color: '#FDE68A',
+    fontWeight: '900',
   },
   cardHeader: {
     flexDirection: 'row',
@@ -1747,13 +2341,14 @@ const s = StyleSheet.create({
   },
   qrWrapperCard: {
     backgroundColor: T.white,
-    borderRadius: 18,
+    borderRadius: 20,
     padding: 14,
+    borderWidth: 2,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 10,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    elevation: 6,
     marginBottom: 14,
   },
   requestedRibbon: {
@@ -1805,10 +2400,12 @@ const s = StyleSheet.create({
     marginTop: 16,
   },
   primaryActionBtn: {
-    flex: 1.6,
-    height: 48,
-    borderRadius: 14,
+    flex: 1.5,
+    height: 50,
+    borderRadius: 16,
     overflow: 'hidden',
+    borderBottomWidth: 4,
+    borderBottomColor: '#92400E',
   },
   primaryActionGrad: {
     flex: 1,
@@ -1818,16 +2415,17 @@ const s = StyleSheet.create({
   },
   primaryActionText: {
     color: T.navyDark,
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: '900',
   },
   secondaryActionBtn: {
     flex: 1,
-    height: 48,
-    borderRadius: 14,
+    height: 50,
+    borderRadius: 16,
     backgroundColor: T.white,
-    borderWidth: 1.5,
-    borderColor: T.slate200,
+    borderWidth: 1,
+    borderBottomWidth: 4,
+    borderColor: '#CBD5E1',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
