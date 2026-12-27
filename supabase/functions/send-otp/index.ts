@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.44.1";
 import { getSystemSecrets } from "../_shared/secrets.ts";
 import { sendEmail } from "../_shared/email.ts";
+import { verifyAdminCaller } from "../_shared/admin-auth.ts";
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -10,14 +11,17 @@ const corsHeaders = {
 
 // Helper: Normalize Nigerian phone number to international format 23480...
 function toInternationalPhone(phone: string): string {
-    let cleaned = (phone || '').replace(/\D/g, '');
+    const cleaned = (phone || '').replace(/\D/g, '');
     if (cleaned.startsWith('0') && cleaned.length === 11) {
         return '234' + cleaned.slice(1);
     }
     if (cleaned.startsWith('234') && cleaned.length === 13) {
         return cleaned;
     }
-    if (cleaned.length === 10) {
+    if (cleaned.startsWith('2340') && cleaned.length === 14) {
+        return '234' + cleaned.slice(4);
+    }
+    if (cleaned.length === 10 && /^[789]/.test(cleaned)) {
         return '234' + cleaned;
     }
     return cleaned;
@@ -25,11 +29,309 @@ function toInternationalPhone(phone: string): string {
 
 // Helper: Format to local 080...
 function toLocalPhone(phone: string): string {
-    let cleaned = (phone || '').replace(/\D/g, '');
+    const cleaned = (phone || '').replace(/\D/g, '');
     if (cleaned.startsWith('234') && cleaned.length === 13) {
         return '0' + cleaned.slice(3);
     }
+    if (cleaned.startsWith('2340') && cleaned.length === 14) {
+        return '0' + cleaned.slice(4);
+    }
+    if (cleaned.length === 10 && /^[789]/.test(cleaned)) {
+        return '0' + cleaned;
+    }
     return cleaned;
+}
+
+// Helper: Resolve secrets across system_secrets, app_settings, and Deno.env with alias support
+async function resolveMessagingConfig(supabaseAdmin: any) {
+    const secretKeys = [
+        'WHATSAPP_PHONE_NUMBER_ID',
+        'WA_PHONE_NUMBER_ID',
+        'META_PHONE_NUMBER_ID',
+        'WHATSAPP_ACCESS_TOKEN',
+        'WA_ACCESS_TOKEN',
+        'META_ACCESS_TOKEN',
+        'WHATSAPP_OTP_TEMPLATE_NAME',
+        'WHATSAPP_OTP_TEMPLATE_LANG',
+        'TERMII_API_KEY',
+        'TERMII_KEY',
+        'TERMII_SENDER_ID',
+        'BIGI_API_TOKEN',
+        'BIGI_TOKEN',
+        'BIGI_API_PIN',
+        'BIGI_PIN',
+        'BIGIHUB_BASE_URL',
+    ];
+
+    const [secretsMap, appSettingsRes] = await Promise.all([
+        getSystemSecrets(secretKeys).catch(() => ({} as Record<string, string>)),
+        supabaseAdmin
+            .from('app_settings')
+            .select('key, value')
+            .in('key', [
+                'WHATSAPP_PHONE_NUMBER_ID',
+                'WHATSAPP_ACCESS_TOKEN',
+                'WHATSAPP_OTP_TEMPLATE_NAME',
+                'WHATSAPP_OTP_TEMPLATE_LANG',
+                'whatsapp_otp_template_name',
+                'whatsapp_otp_template_lang',
+                'TERMII_SENDER_ID',
+            ])
+            .then((r: any) => r?.data || [])
+            .catch(() => []),
+    ]);
+
+    const settingsMap: Record<string, string> = {};
+    for (const row of appSettingsRes || []) {
+        if (row?.key && row?.value !== undefined && row?.value !== null) {
+            settingsMap[row.key] = String(row.value).trim();
+        }
+    }
+
+    const pick = (...names: string[]): string => {
+        for (const k of names) {
+            const fromSecrets = (secretsMap[k] || '').trim();
+            if (fromSecrets) return fromSecrets;
+            const fromSettings = (settingsMap[k] || '').trim();
+            if (fromSettings) return fromSettings;
+            const fromEnv = (Deno.env.get(k) || '').trim();
+            if (fromEnv) return fromEnv;
+        }
+        return '';
+    };
+
+    return {
+        waPhoneId: pick('WHATSAPP_PHONE_NUMBER_ID', 'WA_PHONE_NUMBER_ID', 'META_PHONE_NUMBER_ID'),
+        waAccessToken: pick('WHATSAPP_ACCESS_TOKEN', 'WA_ACCESS_TOKEN', 'META_ACCESS_TOKEN'),
+        waOtpTemplateName: pick('WHATSAPP_OTP_TEMPLATE_NAME', 'whatsapp_otp_template_name'),
+        waOtpTemplateLang: pick('WHATSAPP_OTP_TEMPLATE_LANG', 'whatsapp_otp_template_lang') || 'en_US',
+        termiiApiKey: pick('TERMII_API_KEY', 'TERMII_KEY', 'EXPO_PUBLIC_TERMII_API_KEY'),
+        termiiSenderId: pick('TERMII_SENDER_ID') || 'AbuMafhal',
+        bigiToken: pick('BIGI_API_TOKEN', 'BIGI_TOKEN'),
+        bigiPin: pick('BIGI_API_PIN', 'BIGI_PIN') || '1234',
+        bigiBaseUrl: (pick('BIGIHUB_BASE_URL') || 'https://bigisub.com/api').replace(/\/+$/, ''),
+    };
+}
+
+// Helper: Check whether recipient messaged our WhatsApp Bot inside Meta's 24-hour customer service window
+async function isInsideWhatsApp24hWindow(supabaseAdmin: any, intlPhone: string, localPhone: string): Promise<boolean> {
+    try {
+        const last10 = intlPhone.replace(/\D/g, '').slice(-10);
+        if (last10.length < 10) return false;
+        // Use 23.5 hours safety margin so Meta never rejects borderline sessions with 131047
+        const windowCutoff = new Date(Date.now() - 23.5 * 60 * 60 * 1000).toISOString();
+
+        const { data } = await supabaseAdmin
+            .from('whatsapp_bot_sessions')
+            .select('phone_number, last_interaction')
+            .or(`phone_number.eq.${intlPhone},phone_number.eq.${localPhone},phone_number.ilike.%${last10}`)
+            .gte('last_interaction', windowCutoff)
+            .limit(1);
+
+        return Array.isArray(data) && data.length > 0;
+    } catch {
+        return false;
+    }
+}
+
+// Helper: Log non-sensitive WhatsApp OTP attempt to whatsapp_bot_logs (NEVER logs actual OTP digits!)
+function logWhatsAppOtpEvent(supabaseAdmin: any, toPhone: string, summary: string, meta?: Record<string, any>) {
+    try {
+        Promise.resolve(
+            supabaseAdmin.from('whatsapp_bot_logs').insert({
+                phone_number: toPhone,
+                direction: 'outbound',
+                message_type: 'otp',
+                content: summary,
+                raw_payload: meta || {},
+            })
+        ).then(() => {}, () => {});
+    } catch {}
+}
+
+// Helper: Attempt Meta WhatsApp Cloud API Template dispatch (Authentication / Utility)
+async function tryMetaWhatsAppTemplate(
+    phoneId: string,
+    accessToken: string,
+    intlPhone: string,
+    templateName: string,
+    templateLang: string,
+    otpCode: string
+): Promise<{ ok: boolean; error?: string; errorCode?: number }> {
+    const langsToTry = Array.from(new Set([templateLang, 'en_US', 'en'].filter(Boolean)));
+    let lastError = 'Template rejected';
+    let lastCode: number | undefined;
+
+    for (const lang of langsToTry) {
+        // Attempt A: Standard Meta Authentication Template (body param + copy-code/url button param)
+        const payloadWithButton = {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: intlPhone,
+            type: 'template',
+            template: {
+                name: templateName,
+                language: { code: lang },
+                components: [
+                    {
+                        type: 'body',
+                        parameters: [{ type: 'text', text: otpCode }],
+                    },
+                    {
+                        type: 'button',
+                        sub_type: 'url',
+                        index: '0',
+                        parameters: [{ type: 'text', text: otpCode }],
+                    },
+                ],
+            },
+        };
+
+        try {
+            const resA = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${accessToken}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(payloadWithButton),
+            });
+            const dataA = await resA.json().catch(() => null);
+            if (resA.ok && dataA?.messages?.[0]?.id) {
+                return { ok: true };
+            }
+            const errCodeA = Number(dataA?.error?.code || 0);
+            lastCode = errCodeA || undefined;
+            lastError = dataA?.error?.error_user_msg || dataA?.error?.message || `HTTP ${resA.status}`;
+
+            // Expired/invalid OAuth token — no point retrying other payloads
+            if (errCodeA === 190) {
+                return { ok: false, error: 'Meta Access Token expired or invalid (#190)', errorCode: 190 };
+            }
+
+            // Attempt B: Body-only template (for templates without URL/copy-code button)
+            if (errCodeA !== 132001) {
+                const payloadBodyOnly = {
+                    messaging_product: 'whatsapp',
+                    recipient_type: 'individual',
+                    to: intlPhone,
+                    type: 'template',
+                    template: {
+                        name: templateName,
+                        language: { code: lang },
+                        components: [
+                            {
+                                type: 'body',
+                                parameters: [{ type: 'text', text: otpCode }],
+                            },
+                        ],
+                    },
+                };
+                const resB = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${accessToken}`,
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(payloadBodyOnly),
+                });
+                const dataB = await resB.json().catch(() => null);
+                if (resB.ok && dataB?.messages?.[0]?.id) {
+                    return { ok: true };
+                }
+                lastCode = Number(dataB?.error?.code || errCodeA) || undefined;
+                lastError = dataB?.error?.error_user_msg || dataB?.error?.message || lastError;
+            }
+        } catch (err: any) {
+            lastError = err?.message || 'WhatsApp template network error';
+        }
+    }
+
+    return { ok: false, error: lastError, errorCode: lastCode };
+}
+
+// Helper: Send SMS via Termii DND / Generic Gateway
+async function tryTermiiSms(
+    apiKey: string,
+    senderId: string,
+    intlPhone: string,
+    otpCode: string
+): Promise<{ ok: boolean; error?: string }> {
+    if (!apiKey || !intlPhone) return { ok: false, error: 'Termii not configured' };
+
+    const smsText = `Your Abu Mafhal Sub verification code is ${otpCode}. Valid for 10 minutes. Do not share with anyone.`;
+    const attempts = [
+        { from: senderId || 'AbuMafhal', channel: 'dnd' },
+        { from: 'N-Alert', channel: 'dnd' },
+        { from: senderId || 'AbuMafhal', channel: 'generic' },
+    ];
+
+    let lastErr = 'Termii SMS rejected';
+    for (const cfg of attempts) {
+        try {
+            const res = await fetch('https://api.ng.termii.com/api/sms/send', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    api_key: apiKey,
+                    to: intlPhone,
+                    from: cfg.from,
+                    sms: smsText,
+                    type: 'plain',
+                    channel: cfg.channel,
+                }),
+            });
+            const data = await res.json().catch(() => null);
+            if (res.ok && (data?.code === 'ok' || data?.message_id || String(data?.message || '').toLowerCase().includes('successfully'))) {
+                return { ok: true };
+            }
+            lastErr = data?.message || data?.error || `Termii HTTP ${res.status}`;
+        } catch (err: any) {
+            lastErr = err?.message || 'Termii network error';
+        }
+    }
+
+    return { ok: false, error: lastErr };
+}
+
+// Helper: Send SMS via BigiSub Gateway
+async function tryBigiSms(
+    token: string,
+    pin: string,
+    baseUrl: string,
+    localPhone: string,
+    otpCode: string
+): Promise<{ ok: boolean; error?: string }> {
+    if (!token || !localPhone) return { ok: false, error: 'BigiSub SMS not configured' };
+    try {
+        const res = await fetch(`${baseUrl}/sms/`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Token ${token}`,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                recipient: localPhone,
+                sender: 'ABUMAFHAL',
+                message: `Your Abu Mafhal Sub verification code is: ${otpCode}. Valid for 10 minutes. Do not share.`,
+                pin,
+            }),
+        });
+        const data = await res.json().catch(() => null);
+        const statusLower = String(data?.status || '').toLowerCase();
+        if (
+            res.ok &&
+            data?.success !== false &&
+            statusLower !== 'failed' &&
+            statusLower !== 'fail' &&
+            statusLower !== 'error'
+        ) {
+            return { ok: true };
+        }
+        return { ok: false, error: data?.message || data?.error || `BigiSub HTTP ${res.status}` };
+    } catch (err: any) {
+        return { ok: false, error: err?.message || 'BigiSub SMS network error' };
+    }
 }
 
 serve(async (req) => {
@@ -64,6 +366,112 @@ serve(async (req) => {
         }
 
         // ==========================================
+        // ACTION: ADMIN LIVE OTP DELIVERY DIAGNOSTIC TEST
+        // ==========================================
+        if (action === 'test_whatsapp_otp') {
+            const adminCheck = await verifyAdminCaller(req, supabaseAdmin);
+            if (!adminCheck.isAdmin) {
+                return new Response(JSON.stringify({ success: false, message: adminCheck.error || 'Admin access required' }), {
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                    status: 403
+                });
+            }
+
+            const targetPhone = String(identifier || '').trim();
+            if (!targetPhone) {
+                return new Response(JSON.stringify({ success: false, message: 'Provide a test phone number (e.g. 08012345678).' }), {
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                    status: 400
+                });
+            }
+
+            const intlPhone = toInternationalPhone(targetPhone);
+            const localPhone = toLocalPhone(targetPhone);
+            const cfg = await resolveMessagingConfig(supabaseAdmin);
+            const in24h = await isInsideWhatsApp24hWindow(supabaseAdmin, intlPhone, localPhone);
+            const testCode = '482910';
+
+            const diagnostics: Record<string, any> = {
+                phone: intlPhone,
+                hasMetaCredentials: Boolean(cfg.waPhoneId && cfg.waAccessToken),
+                configuredTemplate: cfg.waOtpTemplateName || '(default: verification_code)',
+                templateLang: cfg.waOtpTemplateLang,
+                inside24hWindow: in24h,
+                hasTermiiKey: Boolean(cfg.termiiApiKey),
+                hasBigiToken: Boolean(cfg.bigiToken),
+                whatsapp: { ok: false, detail: 'Not attempted' },
+                termiiSms: { ok: false, detail: 'Not attempted' },
+                bigiSms: { ok: false, detail: 'Not attempted' },
+            };
+
+            // 1. Test WhatsApp (Template if outside 24h window; Text if inside 24h window)
+            if (cfg.waPhoneId && cfg.waAccessToken) {
+                if (in24h) {
+                    try {
+                        const waRes = await fetch(`https://graph.facebook.com/v21.0/${cfg.waPhoneId}/messages`, {
+                            method: 'POST',
+                            headers: {
+                                'Authorization': `Bearer ${cfg.waAccessToken}`,
+                                'Content-Type': 'application/json',
+                            },
+                            body: JSON.stringify({
+                                messaging_product: 'whatsapp',
+                                recipient_type: 'individual',
+                                to: intlPhone,
+                                type: 'text',
+                                text: { body: `🔒 *ABU MAFHAL SUB TEST*\n\nTest OTP Code: *${testCode}*\nWhatsApp 24h session delivery is ACTIVE ✅` },
+                            }),
+                        });
+                        const waData = await waRes.json().catch(() => null);
+                        if (waRes.ok && waData?.messages?.[0]?.id) {
+                            diagnostics.whatsapp = { ok: true, mode: 'session_text', detail: 'Delivered via active 24h WhatsApp window ✅' };
+                        } else {
+                            diagnostics.whatsapp = { ok: false, mode: 'session_text', detail: waData?.error?.message || `HTTP ${waRes.status}` };
+                        }
+                    } catch (e: any) {
+                        diagnostics.whatsapp = { ok: false, mode: 'session_text', detail: e?.message || 'Network error' };
+                    }
+                } else {
+                    const tplName = cfg.waOtpTemplateName || 'verification_code';
+                    const tplRes = await tryMetaWhatsAppTemplate(cfg.waPhoneId, cfg.waAccessToken, intlPhone, tplName, cfg.waOtpTemplateLang, testCode);
+                    diagnostics.whatsapp = tplRes.ok
+                        ? { ok: true, mode: 'template', detail: `Delivered via Meta Template "${tplName}" ✅` }
+                        : { ok: false, mode: 'template', detail: `Outside 24h window — Template "${tplName}" failed: ${tplRes.error}` };
+                }
+            } else {
+                diagnostics.whatsapp = { ok: false, detail: 'Missing WHATSAPP_PHONE_NUMBER_ID or WHATSAPP_ACCESS_TOKEN' };
+            }
+
+            // 2. Test SMS fallback if WhatsApp did not deliver
+            if (!diagnostics.whatsapp.ok) {
+                if (cfg.termiiApiKey) {
+                    const tRes = await tryTermiiSms(cfg.termiiApiKey, cfg.termiiSenderId, intlPhone, testCode);
+                    diagnostics.termiiSms = tRes.ok
+                        ? { ok: true, detail: 'Delivered via Termii SMS ✅' }
+                        : { ok: false, detail: tRes.error };
+                }
+                if (!diagnostics.termiiSms.ok && cfg.bigiToken) {
+                    const bRes = await tryBigiSms(cfg.bigiToken, cfg.bigiPin, cfg.bigiBaseUrl, localPhone, testCode);
+                    diagnostics.bigiSms = bRes.ok
+                        ? { ok: true, detail: 'Delivered via BigiSub SMS ✅' }
+                        : { ok: false, detail: bRes.error };
+                }
+            }
+
+            const overallOk = diagnostics.whatsapp.ok || diagnostics.termiiSms.ok || diagnostics.bigiSms.ok;
+            return new Response(JSON.stringify({
+                success: overallOk,
+                message: overallOk
+                    ? 'OTP delivery pipeline succeeded!'
+                    : 'All phone OTP gateways failed — inspect diagnostics below.',
+                diagnostics,
+            }), {
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                status: 200
+            });
+        }
+
+        // ==========================================
         // ACTION: CHECK DUPLICATE PHONE / IDENTIFIER
         // ==========================================
         if (action === 'check_phone' || action === 'check_duplicate') {
@@ -78,7 +486,7 @@ serve(async (req) => {
 
             const { data: matchedProfiles, error: pErr } = await supabaseAdmin
                 .from('profiles')
-                .select('id, full_name, phone, whatsapp_number')
+                .select('id, full_name, phone, whatsapp_number, email')
                 .or(`phone.ilike.%${last10},whatsapp_number.ilike.%${last10}`)
                 .limit(10);
 
@@ -86,7 +494,12 @@ serve(async (req) => {
                 console.error("[send-otp] check_duplicate error:", pErr);
             }
 
-            const duplicate = matchedProfiles?.find((p: any) => p.id !== userId);
+            const normalizedFallback = typeof fallbackEmail === 'string' ? fallbackEmail.trim().toLowerCase() : '';
+            const duplicate = matchedProfiles?.find((p: any) => {
+                if (userId && p.id === userId) return false;
+                if (normalizedFallback && String(p.email || '').trim().toLowerCase() === normalizedFallback) return false;
+                return true;
+            });
 
             return new Response(JSON.stringify({
                 success: true,
@@ -114,6 +527,9 @@ serve(async (req) => {
 
             const cleanId = identifier.trim().toLowerCase();
             const targetChannel = (channel || (cleanId.includes('@') ? 'email' : 'whatsapp')).toLowerCase();
+            const normalizedFallbackEmail = typeof fallbackEmail === 'string' && fallbackEmail.includes('@')
+                ? fallbackEmail.trim().toLowerCase()
+                : '';
 
             // 🛡️ Block public signup OTPs for restricted corporate domains
             if (
@@ -129,17 +545,23 @@ serve(async (req) => {
                 });
             }
 
-            // 🛡️ Strict anti-duplicate check for profile_completion or phone registration
+            // 🛡️ Anti-duplicate check ONLY on profile_completion / signup (NEVER block recovery/login owners!)
             const digitsOnly = cleanId.replace(/\D/g, '');
-            if (digitsOnly.length >= 10 && (purpose === 'profile_completion' || purpose === 'signup' || targetChannel === 'whatsapp' || targetChannel === 'sms')) {
+            if (digitsOnly.length >= 10 && (purpose === 'profile_completion' || purpose === 'signup')) {
                 const last10 = digitsOnly.slice(-10);
                 const { data: duplicateProfiles } = await supabaseAdmin
                     .from('profiles')
-                    .select('id, full_name, phone, whatsapp_number')
+                    .select('id, full_name, phone, whatsapp_number, email')
                     .or(`phone.ilike.%${last10},whatsapp_number.ilike.%${last10}`)
                     .limit(10);
 
-                const conflict = duplicateProfiles?.find((p: any) => p.id !== userId);
+                const conflict = duplicateProfiles?.find((p: any) => {
+                    // Never block the user's own profile (by userId OR matching email on unconfirmed signup!)
+                    if (userId && p.id === userId) return false;
+                    if (normalizedFallbackEmail && String(p.email || '').trim().toLowerCase() === normalizedFallbackEmail) return false;
+                    return true;
+                });
+
                 if (conflict) {
                     return new Response(JSON.stringify({
                         success: false,
@@ -152,7 +574,7 @@ serve(async (req) => {
                 }
             }
 
-            // Rate limiting check: Max 4 OTPs sent in the last 10 minutes to same identifier
+            // Rate limiting check: Max 5 OTPs sent in the last 10 minutes to same identifier
             const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
             const { count: recentCount, error: countError } = await supabaseAdmin
                 .from('user_otps')
@@ -160,10 +582,10 @@ serve(async (req) => {
                 .eq('identifier', cleanId)
                 .gte('created_at', tenMinutesAgo);
 
-            if (!countError && (recentCount || 0) >= 4) {
-                return new Response(JSON.stringify({ 
-                    success: false, 
-                    message: 'Too many OTP requests. Please wait 10 minutes before requesting again.' 
+            if (!countError && (recentCount || 0) >= 5) {
+                return new Response(JSON.stringify({
+                    success: false,
+                    message: 'Too many OTP requests. Please wait a few minutes before requesting again.'
                 }), {
                     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
                     status: 429
@@ -209,182 +631,183 @@ serve(async (req) => {
 
             let deliveryResult = { success: false, channel: targetChannel, details: '' };
             const deliveredVia: string[] = [];
+            let whatsappNote = '';
 
-            // 1. Channel: WHATSAPP (Strict honest server delivery — NEVER return wa.me URL or fake success!)
+            const cfg = await resolveMessagingConfig(supabaseAdmin);
+
+            // Helper: Resolve email for resilient fallback delivery
+            const resolveUserEmail = async (): Promise<string> => {
+                if (normalizedFallbackEmail) return normalizedFallbackEmail;
+                if (userId) {
+                    try {
+                        const { data: userProf } = await supabaseAdmin.from('profiles').select('email').eq('id', userId).maybeSingle();
+                        if (userProf?.email && userProf.email.includes('@')) {
+                            return userProf.email.trim().toLowerCase();
+                        }
+                    } catch {}
+                }
+                const last10 = cleanId.replace(/\D/g, '').slice(-10);
+                if (last10.length === 10) {
+                    try {
+                        const { data: byPhone } = await supabaseAdmin
+                            .from('profiles')
+                            .select('email')
+                            .or(`phone.ilike.%${last10},whatsapp_number.ilike.%${last10}`)
+                            .limit(1)
+                            .maybeSingle();
+                        if (byPhone?.email && byPhone.email.includes('@')) {
+                            return byPhone.email.trim().toLowerCase();
+                        }
+                    } catch {}
+                }
+                return '';
+            };
+
+            const dispatchEmailOtp = async (recipientEmail: string): Promise<boolean> => {
+                if (!recipientEmail || !recipientEmail.includes('@')) return false;
+                try {
+                    const emailHtml = `
+                        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0A1628; max-width: 500px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 16px; background-color: #ffffff;">
+                            <div style="text-align: center; margin-bottom: 20px;">
+                                <h2 style="color: #0A1628; margin: 0; font-size: 22px; font-weight: 900; letter-spacing: 0.5px;">ABU MAFHAL SUB</h2>
+                                <p style="color: #64748b; font-size: 13px; margin-top: 4px;">Mandatory Security Verification</p>
+                            </div>
+                            <div style="background-color: #FFFBEB; border-radius: 12px; padding: 20px; text-align: center; margin-bottom: 20px; border: 1.5px dashed #F59E0B;">
+                                <span style="font-size: 11px; font-weight: 800; color: #92400E; text-transform: uppercase; letter-spacing: 1px;">Your 6-Digit Security Code</span>
+                                <div style="font-size: 36px; font-weight: 900; letter-spacing: 7px; color: #0A1628; margin: 12px 0;">${generatedOtp}</div>
+                                <span style="font-size: 12px; color: #e11d48; font-weight: 700;">Valid for 10 minutes • Never share this code</span>
+                            </div>
+                            <p style="font-size: 13.5px; color: #334155; line-height: 1.6; margin: 0;">Hello ${name || 'Valued User'}, enter this 6-digit code in Abu Mafhal Sub to verify your identity securely.</p>
+                        </div>
+                    `;
+                    const emRes = await sendEmail(
+                        recipientEmail,
+                        `🔐 Abu Mafhal Sub Verification Code: ${generatedOtp}`,
+                        `Your Abu Mafhal Sub verification code is: ${generatedOtp}. Valid for 10 minutes. Never share this code.`,
+                        emailHtml,
+                        supabaseAdmin
+                    );
+                    return Boolean(emRes?.success);
+                } catch {
+                    return false;
+                }
+            };
+
+            // 1. Channel: WHATSAPP (Smart 24h Window Check + Approved Template + Guaranteed Termii/BigiSub SMS & Email Fallback!)
             if (targetChannel === 'whatsapp') {
                 const intlPhone = toInternationalPhone(cleanId);
                 const localPhone = toLocalPhone(cleanId);
-                const secrets = await getSystemSecrets([
-                    'WHATSAPP_PHONE_NUMBER_ID', 
-                    'WHATSAPP_ACCESS_TOKEN', 
-                    'BIGI_API_TOKEN', 
-                    'BIGI_API_PIN', 
-                    'BIGIHUB_BASE_URL'
-                ]);
-                const phoneId = secrets['WHATSAPP_PHONE_NUMBER_ID'] || Deno.env.get('WHATSAPP_PHONE_NUMBER_ID');
-                const accessToken = secrets['WHATSAPP_ACCESS_TOKEN'] || Deno.env.get('WHATSAPP_ACCESS_TOKEN');
 
                 let waSuccess = false;
                 let smsSuccess = false;
                 let emailSuccess = false;
 
-                if (phoneId && accessToken) {
-                    try {
-                        const messageBody = `🔒 *ABU MAFHAL SUB*\n\nYour security verification code is:\n\n*${generatedOtp}*\n\n⏰ Valid for 10 minutes.\nDo not disclose this code to anyone for your security.\n\nThank you for choosing Abu Mafhal Sub!`;
-                        
-                        const waRes = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
-                            method: 'POST',
-                            headers: {
-                                'Authorization': `Bearer ${accessToken}`,
-                                'Content-Type': 'application/json',
-                            },
-                            body: JSON.stringify({
-                                messaging_product: 'whatsapp',
-                                recipient_type: 'individual',
-                                to: intlPhone,
-                                type: 'text',
-                                text: { body: messageBody }
-                            })
-                        });
+                if (cfg.waPhoneId && cfg.waAccessToken) {
+                    const in24hWindow = await isInsideWhatsApp24hWindow(supabaseAdmin, intlPhone, localPhone);
 
-                        const waData = await waRes.json().catch(() => null);
-                        if (waRes.ok && waData?.messages?.[0]?.id) {
-                            waSuccess = true;
-                            deliveredVia.push('WhatsApp');
-                        } else {
-                            console.warn("[send-otp] Meta WhatsApp text attempt notice:", waRes.status, waData);
-                            
-                            // Attempt template dispatch if outside 24-hr session window
-                            try {
-                                const tplRes = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
-                                    method: 'POST',
-                                    headers: {
-                                        'Authorization': `Bearer ${accessToken}`,
-                                        'Content-Type': 'application/json',
-                                    },
-                                    body: JSON.stringify({
-                                        messaging_product: 'whatsapp',
-                                        recipient_type: 'individual',
-                                        to: intlPhone,
-                                        type: 'template',
-                                        template: {
-                                            name: 'verification_code',
-                                            language: { code: 'en_US' },
-                                            components: [
-                                                {
-                                                    type: 'body',
-                                                    parameters: [{ type: 'text', text: generatedOtp }]
-                                                },
-                                                {
-                                                    type: 'button',
-                                                    sub_type: 'url',
-                                                    index: '0',
-                                                    parameters: [{ type: 'text', text: generatedOtp }]
-                                                }
-                                            ]
-                                        }
-                                    })
-                                });
-                                const tplData = await tplRes.json().catch(() => null);
-                                if (tplRes.ok && tplData?.messages?.[0]?.id) {
-                                    waSuccess = true;
-                                    deliveredVia.push('WhatsApp');
-                                }
-                            } catch (_) {}
-                        }
-                    } catch (waErr) {
-                        console.warn("[send-otp] WhatsApp fetch caught:", waErr);
-                    }
-                }
-
-                // Automatic SMS fallback if WhatsApp Cloud API did not deliver
-                if (!waSuccess) {
-                    const smsToken = secrets['BIGI_API_TOKEN'];
-                    const smsPin = secrets['BIGI_API_PIN'] || '1234';
-                    const smsBaseUrl = secrets['BIGIHUB_BASE_URL'] || 'https://bigisub.com/api';
-
-                    if (smsToken && localPhone) {
+                    if (in24hWindow) {
+                        // User messaged our WhatsApp bot within 23.5 hours — free-form text delivers 100%!
                         try {
-                            const smsRes = await fetch(`${smsBaseUrl}/sms/`, {
+                            const messageBody = `🔒 *ABU MAFHAL SUB*\n\nYour security verification code is:\n\n*${generatedOtp}*\n\n⏰ Valid for 10 minutes.\nDo not share this code with anyone.\n\nThank you for choosing Abu Mafhal Sub!`;
+                            const waRes = await fetch(`https://graph.facebook.com/v21.0/${cfg.waPhoneId}/messages`, {
                                 method: 'POST',
                                 headers: {
-                                    'Authorization': `Token ${smsToken}`,
-                                    'Content-Type': 'application/json'
+                                    'Authorization': `Bearer ${cfg.waAccessToken}`,
+                                    'Content-Type': 'application/json',
                                 },
                                 body: JSON.stringify({
-                                    recipient: localPhone,
-                                    sender: 'ABUMAFHAL',
-                                    message: `Your Abu Mafhal Sub verification code is: ${generatedOtp}. Valid for 10 minutes.`,
-                                    pin: smsPin
-                                })
+                                    messaging_product: 'whatsapp',
+                                    recipient_type: 'individual',
+                                    to: intlPhone,
+                                    type: 'text',
+                                    text: { body: messageBody },
+                                }),
                             });
-                            const smsData = await smsRes.json().catch(() => null);
-                            if (smsRes.ok && smsData?.success !== false && smsData?.status !== 'failed') {
-                                smsSuccess = true;
-                                deliveredVia.push('SMS');
+                            const waData = await waRes.json().catch(() => null);
+                            if (waRes.ok && waData?.messages?.[0]?.id) {
+                                waSuccess = true;
+                                deliveredVia.push('WhatsApp');
+                                logWhatsAppOtpEvent(supabaseAdmin, intlPhone, '🔐 OTP delivered via active 24h WhatsApp window (code masked)', { purpose, mode: 'session_text' });
+                            } else {
+                                whatsappNote = waData?.error?.message || `Meta HTTP ${waRes.status}`;
+                                logWhatsAppOtpEvent(supabaseAdmin, intlPhone, `⚠️ WhatsApp session OTP failed: ${whatsappNote}`, { purpose, status: waRes.status });
                             }
-                        } catch (_) {}
-                    }
+                        } catch (waErr: any) {
+                            whatsappNote = waErr?.message || 'WhatsApp network error';
+                        }
+                    } else {
+                        // Outside 24h window: NEVER send free-form text (Meta silently drops it with 131047!).
+                        // Use approved Meta Authentication/Utility Template directly!
+                        const templatesToTry = Array.from(
+                            new Set([cfg.waOtpTemplateName, 'verification_code'].filter(Boolean))
+                        );
 
-                    // Automatic Email fallback if user has a verified/known email address
-                    let resolvedEmail = (typeof fallbackEmail === 'string' && fallbackEmail.includes('@')) ? fallbackEmail.trim().toLowerCase() : '';
-                    if (!resolvedEmail && userId) {
-                        try {
-                            const { data: userProf } = await supabaseAdmin.from('profiles').select('email').eq('id', userId).maybeSingle();
-                            if (userProf?.email && userProf.email.includes('@')) {
-                                resolvedEmail = userProf.email.trim().toLowerCase();
-                            }
-                        } catch (_) {}
-                    }
-                    if (!resolvedEmail && !waSuccess && !smsSuccess) {
-                        try {
-                            const last10 = cleanId.replace(/\D/g, '').slice(-10);
-                            if (last10.length === 10) {
-                                const { data: byPhone } = await supabaseAdmin
-                                    .from('profiles')
-                                    .select('email')
-                                    .or(`phone.ilike.%${last10},whatsapp_number.ilike.%${last10}`)
-                                    .limit(1)
-                                    .maybeSingle();
-                                if (byPhone?.email && byPhone.email.includes('@')) {
-                                    resolvedEmail = byPhone.email.trim().toLowerCase();
-                                }
-                            }
-                        } catch (_) {}
-                    }
-
-                    if (resolvedEmail) {
-                        try {
-                            const emailHtml = `
-                                <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; max-width: 500px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
-                                    <div style="text-align: center; margin-bottom: 20px;">
-                                        <h2 style="color: #0f172a; margin: 0; font-size: 22px; font-weight: 800;">ABU MAFHAL SUB</h2>
-                                        <p style="color: #64748b; font-size: 13px; margin-top: 4px;">Mandatory Security Verification</p>
-                                    </div>
-                                    <div style="background-color: #f8fafc; border-radius: 10px; padding: 20px; text-align: center; margin-bottom: 20px; border: 1px dashed #cbd5e1;">
-                                        <span style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 1px;">Your 6-Digit Security Code</span>
-                                        <div style="font-size: 36px; font-weight: 900; letter-spacing: 6px; color: #0f172a; margin: 12px 0;">${generatedOtp}</div>
-                                        <span style="font-size: 12px; color: #e11d48; font-weight: 600;">Valid for 10 minutes • Never share</span>
-                                    </div>
-                                    <p style="font-size: 13px; color: #334155; line-height: 1.6;">Hello ${name || 'Valued User'}, enter this code in Abu Mafhal Sub to verify your identity.</p>
-                                </div>
-                            `;
-                            const emRes = await sendEmail(
-                                resolvedEmail,
-                                `🔐 Abu Mafhal Sub Verification Code: ${generatedOtp}`,
-                                `Your Abu Mafhal Sub verification code is: ${generatedOtp}. Valid for 10 minutes.`,
-                                emailHtml,
-                                supabaseAdmin
+                        for (const tplName of templatesToTry) {
+                            const tplRes = await tryMetaWhatsAppTemplate(
+                                cfg.waPhoneId,
+                                cfg.waAccessToken,
+                                intlPhone,
+                                tplName,
+                                cfg.waOtpTemplateLang,
+                                generatedOtp
                             );
-                            if (emRes?.success) {
-                                emailSuccess = true;
-                                deliveredVia.push('Email');
+                            if (tplRes.ok) {
+                                waSuccess = true;
+                                deliveredVia.push('WhatsApp');
+                                logWhatsAppOtpEvent(supabaseAdmin, intlPhone, `🔐 OTP delivered via Meta Template "${tplName}" (code masked)`, { purpose, mode: 'template', template: tplName });
+                                break;
+                            } else {
+                                whatsappNote = tplRes.error || `Template "${tplName}" unavailable`;
+                                if (tplRes.errorCode === 190) break;
                             }
-                        } catch (_) {}
+                        }
+
+                        if (!waSuccess) {
+                            logWhatsAppOtpEvent(
+                                supabaseAdmin,
+                                intlPhone,
+                                `⚠️ WhatsApp OTP outside 24h window (no approved template): ${whatsappNote} — routing via SMS/Email`,
+                                { purpose, in24hWindow: false }
+                            );
+                        }
+                    }
+                } else {
+                    whatsappNote = 'Meta WhatsApp Cloud API credentials not configured';
+                }
+
+                // Automatic Resilient SMS Fallback (Termii DND first, then BigiSub SMS) if WhatsApp could not deliver
+                if (!waSuccess) {
+                    if (cfg.termiiApiKey && intlPhone) {
+                        const termiiRes = await tryTermiiSms(cfg.termiiApiKey, cfg.termiiSenderId, intlPhone, generatedOtp);
+                        if (termiiRes.ok) {
+                            smsSuccess = true;
+                            deliveredVia.push('SMS');
+                        } else {
+                            console.warn("[send-otp] Termii SMS fallback notice:", termiiRes.error);
+                        }
+                    }
+
+                    if (!smsSuccess && cfg.bigiToken && localPhone) {
+                        const bigiRes = await tryBigiSms(cfg.bigiToken, cfg.bigiPin, cfg.bigiBaseUrl, localPhone, generatedOtp);
+                        if (bigiRes.ok) {
+                            smsSuccess = true;
+                            deliveredVia.push('SMS');
+                        } else {
+                            console.warn("[send-otp] BigiSub SMS fallback notice:", bigiRes.error);
+                        }
+                    }
+
+                    // Also deliver via Email fallback so the user ALWAYS gets their 6-digit code reliably
+                    const resolvedEmail = await resolveUserEmail();
+                    if (resolvedEmail) {
+                        const emOk = await dispatchEmailOtp(resolvedEmail);
+                        if (emOk) {
+                            emailSuccess = true;
+                            deliveredVia.push('Email');
+                        }
                     }
                 }
 
-                // STRICT HONESTY: Succeed ONLY if at least ONE real channel actually delivered the OTP!
                 if (waSuccess || smsSuccess || emailSuccess) {
                     deliveryResult = {
                         success: true,
@@ -395,85 +818,65 @@ serve(async (req) => {
                     deliveryResult = {
                         success: false,
                         channel: 'whatsapp',
-                        details: 'Unable to deliver verification code right now. Please try Email OTP or retry shortly.'
+                        details: 'Unable to deliver verification code to your phone right now. Please try Email OTP or retry shortly.'
                     };
                 }
-            } 
-            // 2. Channel: SMS
+            }
+            // 2. Channel: SMS (Termii DND primary + BigiSub fallback + Email backup if both SMS fail)
             else if (targetChannel === 'sms') {
+                const intlPhone = toInternationalPhone(cleanId);
                 const localPhone = toLocalPhone(cleanId);
-                const secrets = await getSystemSecrets(['BIGI_API_TOKEN', 'BIGI_API_PIN', 'BIGIHUB_BASE_URL']);
-                const token = secrets['BIGI_API_TOKEN'];
-                const pin = secrets['BIGI_API_PIN'] || '1234';
-                const baseUrl = secrets['BIGIHUB_BASE_URL'] || 'https://bigisub.com/api';
+                let smsDelivered = false;
 
-                if (!token) {
-                    deliveryResult = { success: false, channel: 'sms', details: 'SMS Gateway credentials missing' };
-                } else {
-                    const smsPayload = {
-                        recipient: localPhone,
-                        sender: 'ABUMAFHAL',
-                        message: `Your Abu Mafhal Sub verification code is: ${generatedOtp}. Valid for 10 minutes. Do not share.`,
-                        pin: pin
-                    };
-
-                    const smsRes = await fetch(`${baseUrl}/sms/`, {
-                        method: 'POST',
-                        headers: {
-                            'Authorization': `Token ${token}`,
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify(smsPayload)
-                    });
-
-                    const smsData = await smsRes.json().catch(() => null);
-                    if (smsRes.ok || smsData?.status === 'success') {
-                        deliveryResult = { success: true, channel: 'sms', details: 'Sent via SMS' };
-                    } else {
-                        deliveryResult = { success: false, channel: 'sms', details: smsData?.message || 'SMS delivery failed' };
+                if (cfg.termiiApiKey && intlPhone) {
+                    const tRes = await tryTermiiSms(cfg.termiiApiKey, cfg.termiiSenderId, intlPhone, generatedOtp);
+                    if (tRes.ok) {
+                        smsDelivered = true;
+                        deliveredVia.push('SMS');
                     }
+                }
+
+                if (!smsDelivered && cfg.bigiToken && localPhone) {
+                    const bRes = await tryBigiSms(cfg.bigiToken, cfg.bigiPin, cfg.bigiBaseUrl, localPhone, generatedOtp);
+                    if (bRes.ok) {
+                        smsDelivered = true;
+                        deliveredVia.push('SMS');
+                    }
+                }
+
+                if (!smsDelivered) {
+                    const resolvedEmail = await resolveUserEmail();
+                    if (resolvedEmail && await dispatchEmailOtp(resolvedEmail)) {
+                        deliveredVia.push('Email');
+                    }
+                }
+
+                if (deliveredVia.length > 0) {
+                    deliveryResult = {
+                        success: true,
+                        channel: deliveredVia.join(' & ').toLowerCase(),
+                        details: `Verification code sent via ${deliveredVia.join(' & ')}`,
+                    };
+                } else {
+                    deliveryResult = {
+                        success: false,
+                        channel: 'sms',
+                        details: 'SMS gateway is temporarily unavailable. Please use Email OTP.',
+                    };
                 }
             }
             // 3. Channel: EMAIL
             else {
-                const emailSubject = `🔐 Abu Mafhal Sub Verification Code: ${generatedOtp}`;
-                const emailHtml = `
-                    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; max-width: 500px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
-                        <div style="text-align: center; margin-bottom: 24px;">
-                            <h2 style="color: #0f172a; margin: 0; font-size: 22px; font-weight: 700;">ABU MAFHAL SUB</h2>
-                            <p style="color: #64748b; font-size: 14px; margin-top: 4px;">Security & Account Verification</p>
-                        </div>
-                        <div style="background-color: #f8fafc; border-radius: 8px; padding: 20px; text-align: center; margin-bottom: 24px; border: 1px dashed #cbd5e1;">
-                            <span style="font-size: 12px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 1px;">Your 6-Digit OTP</span>
-                            <div style="font-size: 36px; font-weight: 800; letter-spacing: 6px; color: #0f172a; margin: 12px 0;">${generatedOtp}</div>
-                            <span style="font-size: 12px; color: #e11d48; font-weight: 500;">Valid for 10 minutes</span>
-                        </div>
-                        <p style="font-size: 14px; line-height: 1.6; color: #334155; margin: 0 0 16px 0;">
-                            Hello ${name || 'Valued User'}, please enter this verification code into the Abu Mafhal Sub application to confirm your identity.
-                        </p>
-                        <p style="font-size: 13px; color: #94a3b8; line-height: 1.5; margin: 0;">
-                            If you did not request this verification code, please ignore this email or contact our support team immediately.
-                        </p>
-                    </div>
-                `;
-
-                const emailRes = await sendEmail(
-                    cleanId,
-                    emailSubject,
-                    `Your Abu Mafhal Sub verification code is: ${generatedOtp}. It expires in 10 minutes.`,
-                    emailHtml,
-                    supabaseAdmin
-                );
-
-                if (emailRes && emailRes.success) {
+                const emailOk = await dispatchEmailOtp(cleanId);
+                if (emailOk) {
                     deliveredVia.push('Email');
-                    deliveryResult = { success: true, channel: 'email', details: `Sent via Email` };
+                    deliveryResult = { success: true, channel: 'email', details: 'Sent via Email' };
                 } else {
-                    deliveryResult = { success: false, channel: 'email', details: emailRes?.error || 'Email delivery failed' };
+                    deliveryResult = { success: false, channel: 'email', details: 'Email delivery failed. Please check your address or try Phone/WhatsApp OTP.' };
                 }
             }
 
-            // If delivery actually failed across all channels, purge the unsent OTP row
+            // If delivery failed across ALL channels, purge the unsent OTP row
             if (!deliveryResult.success) {
                 await supabaseAdmin
                     .from('user_otps')
@@ -483,16 +886,19 @@ serve(async (req) => {
                     .eq('code', generatedOtp);
             }
 
-            // 🛡️ SECURITY: NEVER leak the OTP code or a manual WhatsApp URL in the HTTP response!
+            // 🛡️ SECURITY: NEVER leak the OTP code or a manual wa.me URL in the HTTP response!
             return new Response(JSON.stringify({
                 success: deliveryResult.success,
                 channel: targetChannel,
-                deliveredVia: deliveredVia,
+                deliveredVia,
+                whatsappFallbackNotice: !deliveredVia.includes('WhatsApp') && targetChannel === 'whatsapp' && deliveryResult.success
+                    ? `Delivered instantly via ${deliveredVia.join(' & ')}`
+                    : undefined,
                 identifier: cleanId,
                 message: deliveryResult.success
                     ? `Verification code sent via ${deliveredVia.length > 0 ? deliveredVia.join(' & ') : targetChannel}.`
                     : deliveryResult.details,
-                expiresAt: expiresAt
+                expiresAt
             }), {
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
                 status: deliveryResult.success ? 200 : 503
@@ -513,12 +919,20 @@ serve(async (req) => {
             const cleanId = identifier.trim().toLowerCase();
             const cleanCode = code.trim();
 
-            // Find the latest active unverified OTP for this identifier and purpose
+            // Find the latest active unverified OTP for this identifier (match exact or normalized phone variants)
             const nowIso = new Date().toISOString();
+            const identifierCandidates = [cleanId];
+            if (!cleanId.includes('@')) {
+                const loc = toLocalPhone(cleanId);
+                const intl = toInternationalPhone(cleanId);
+                if (loc && !identifierCandidates.includes(loc)) identifierCandidates.push(loc);
+                if (intl && !identifierCandidates.includes(intl)) identifierCandidates.push(intl);
+            }
+
             const { data: activeOtps, error: fetchErr } = await supabaseAdmin
                 .from('user_otps')
                 .select('*')
-                .eq('identifier', cleanId)
+                .in('identifier', identifierCandidates)
                 .eq('purpose', purpose)
                 .eq('verified', false)
                 .gte('expires_at', nowIso)
@@ -533,9 +947,9 @@ serve(async (req) => {
             }
 
             if (!activeOtps || activeOtps.length === 0) {
-                return new Response(JSON.stringify({ 
-                    success: false, 
-                    message: 'No active verification code found or code has expired. Please request a new code.' 
+                return new Response(JSON.stringify({
+                    success: false,
+                    message: 'No active verification code found or code has expired. Please request a new code.'
                 }), {
                     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
                     status: 400
@@ -550,43 +964,39 @@ serve(async (req) => {
             if (!isMatch) {
                 const attempts = (Number(matchedOtp.attempts) || 0) + 1;
                 if (attempts >= 5) {
-                    // Burn the OTP to neutralize brute-force guessing
                     await supabaseAdmin
                         .from('user_otps')
-                        .update({ 
-                            attempts: attempts,
-                            expires_at: new Date(0).toISOString() // Expire immediately
+                        .update({
+                            attempts,
+                            expires_at: new Date(0).toISOString()
                         })
                         .eq('id', matchedOtp.id);
 
-                    return new Response(JSON.stringify({ 
-                        success: false, 
-                        message: 'Too many incorrect attempts. This verification code has been invalidated for security. Please request a new code.' 
+                    return new Response(JSON.stringify({
+                        success: false,
+                        message: 'Too many incorrect attempts. This verification code has been invalidated for security. Please request a new code.'
                     }), {
                         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
                         status: 400
                     });
                 }
 
-                // Increment failed attempt counter
                 try {
                     await supabaseAdmin
                         .from('user_otps')
-                        .update({ attempts: attempts })
+                        .update({ attempts })
                         .eq('id', matchedOtp.id);
                 } catch (_) {}
 
-                return new Response(JSON.stringify({ 
-                    success: false, 
-                    message: `Invalid verification code. (Attempt ${attempts} of 5). Please check and try again.` 
+                return new Response(JSON.stringify({
+                    success: false,
+                    message: `Invalid verification code. (Attempt ${attempts} of 5). Please check and try again.`
                 }), {
                     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
                     status: 400
                 });
             }
 
-            // Immediately mark OTP as verified to prevent replay attacks
-            // For password recovery, issue a single-use cryptographic resetToken stored server-side
             let issuedResetToken: string | null = null;
             if (purpose === 'recovery') {
                 const tokenBytes = new Uint8Array(24);
@@ -609,16 +1019,15 @@ serve(async (req) => {
 
             const activeUserId = userId || matchedOtp.user_id;
 
-            // If user exists, update their profile flags and confirm auth email if applicable
             if (activeUserId) {
                 const updatePayload: Record<string, any> = {};
-                
+
                 if (matchedOtp.channel === 'whatsapp') {
                     updatePayload.whatsapp_verified = true;
-                    updatePayload.whatsapp_number = cleanId;
+                    updatePayload.whatsapp_number = toLocalPhone(cleanId) || cleanId;
                 } else if (matchedOtp.channel === 'sms' || (!cleanId.includes('@') && matchedOtp.channel !== 'whatsapp')) {
                     updatePayload.phone_verified = true;
-                    updatePayload.phone = cleanId;
+                    updatePayload.phone = toLocalPhone(cleanId) || cleanId;
                 }
 
                 if (Object.keys(updatePayload).length > 0) {
@@ -628,7 +1037,6 @@ serve(async (req) => {
                         .eq('id', activeUserId);
                 }
 
-                // If verifying an email, auto-confirm user in Supabase auth
                 if (cleanId.includes('@')) {
                     try {
                         await supabaseAdmin.auth.admin.updateUserById(activeUserId, {
@@ -680,10 +1088,10 @@ serve(async (req) => {
             const expectedCode = `RESET:${String(resetToken).trim()}`;
             const nowIso = new Date().toISOString();
 
+            // Match either email identifier OR phone identifier tied to this resetToken
             const { data: verifiedResetRow } = await supabaseAdmin
                 .from('user_otps')
-                .select('id, user_id')
-                .eq('identifier', cleanId)
+                .select('id, user_id, identifier')
                 .eq('purpose', 'recovery')
                 .eq('verified', true)
                 .eq('code', expectedCode)
@@ -702,12 +1110,9 @@ serve(async (req) => {
                 });
             }
 
-            // Immediately consume (delete) the reset token so it can NEVER be replayed!
-            await supabaseAdmin.from('user_otps').delete().eq('id', verifiedResetRow.id);
-
             const { data: targetProfile } = await supabaseAdmin
                 .from('profiles')
-                .select('id, status, is_banned')
+                .select('id, email, phone, whatsapp_number, status, is_banned')
                 .ilike('email', cleanId)
                 .maybeSingle();
 
@@ -720,6 +1125,29 @@ serve(async (req) => {
                     status: 404
                 });
             }
+
+            // 🛡️ Strict ownership check: resetToken MUST belong to this exact user's email or phone!
+            const rowIdent = String(verifiedResetRow.identifier || '').trim().toLowerCase();
+            const rowLast10 = rowIdent.replace(/\D/g, '').slice(-10);
+            const profPhone10 = String(targetProfile.phone || '').replace(/\D/g, '').slice(-10);
+            const profWa10 = String(targetProfile.whatsapp_number || '').replace(/\D/g, '').slice(-10);
+            const isOwnerMatch =
+                rowIdent === cleanId ||
+                (verifiedResetRow.user_id && verifiedResetRow.user_id === targetProfile.id) ||
+                (rowLast10.length === 10 && (rowLast10 === profPhone10 || rowLast10 === profWa10));
+
+            if (!isOwnerMatch) {
+                return new Response(JSON.stringify({
+                    success: false,
+                    message: 'OTP reset session does not match this account.'
+                }), {
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                    status: 403
+                });
+            }
+
+            // Immediately consume the verified reset token after ownership confirmation
+            await supabaseAdmin.from('user_otps').delete().eq('id', verifiedResetRow.id);
 
             if (targetProfile.is_banned === true || String(targetProfile.status || 'active').toLowerCase() === 'suspended') {
                 return new Response(JSON.stringify({

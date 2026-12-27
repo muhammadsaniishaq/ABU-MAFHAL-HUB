@@ -127,6 +127,11 @@ export default function AdminSettings() {
     const [whatsappAccessToken, setWhatsappAccessToken] = useState('');
     const [whatsappVerifyToken, setWhatsappVerifyToken] = useState('abumafhal_wa_verify_2026');
     const [whatsappAdminCallPhone, setWhatsappAdminCallPhone] = useState('');
+    const [whatsappOtpTemplateName, setWhatsappOtpTemplateName] = useState('verification_code');
+    const [whatsappOtpTemplateLang, setWhatsappOtpTemplateLang] = useState('en_US');
+    const [otpTestPhone, setOtpTestPhone] = useState('');
+    const [testingOtp, setTestingOtp] = useState(false);
+    const [otpTestResult, setOtpTestResult] = useState<any>(null);
     
     // Global Announcement
     const [announcementText, setAnnouncementText] = useState('');
@@ -225,6 +230,8 @@ export default function AdminSettings() {
                     if (s.key === 'WHATSAPP_VERIFY_TOKEN' && s.value) setWhatsappVerifyToken(s.value);
                     if (s.key === 'WHATSAPP_BOT_NUMBER' && s.value) setWhatsappBotNumber(s.value);
                     if (s.key === 'WHATSAPP_ADMIN_CALL_PHONE' && s.value) setWhatsappAdminCallPhone(s.value);
+                    if (s.key === 'WHATSAPP_OTP_TEMPLATE_NAME' && s.value) setWhatsappOtpTemplateName(s.value);
+                    if (s.key === 'WHATSAPP_OTP_TEMPLATE_LANG' && s.value) setWhatsappOtpTemplateLang(s.value);
                 });
             }
 
@@ -281,6 +288,8 @@ export default function AdminSettings() {
                     if (s.key === 'WHATSAPP_PHONE_NUMBER_ID') setWhatsappPhoneNumberId(prev => prev || s.value || '');
                     if (s.key === 'WHATSAPP_ACCESS_TOKEN') setWhatsappAccessToken(prev => prev || s.value || '');
                     if (s.key === 'WHATSAPP_VERIFY_TOKEN') setWhatsappVerifyToken(prev => prev || s.value || 'abumafhal_wa_verify_2026');
+                    if (s.key === 'WHATSAPP_OTP_TEMPLATE_NAME') setWhatsappOtpTemplateName(prev => s.value || prev || 'verification_code');
+                    if (s.key === 'WHATSAPP_OTP_TEMPLATE_LANG') setWhatsappOtpTemplateLang(prev => s.value || prev || 'en_US');
                     if (s.key === 'global_announcement') {
                         try {
                             const parsed = JSON.parse(s.value);
@@ -473,6 +482,8 @@ export default function AdminSettings() {
                 { key: 'WHATSAPP_PHONE_NUMBER_ID', value: whatsappPhoneNumberId },
                 { key: 'WHATSAPP_ACCESS_TOKEN', value: whatsappAccessToken },
                 { key: 'WHATSAPP_VERIFY_TOKEN', value: whatsappVerifyToken },
+                { key: 'WHATSAPP_OTP_TEMPLATE_NAME', value: whatsappOtpTemplateName.trim() },
+                { key: 'WHATSAPP_OTP_TEMPLATE_LANG', value: whatsappOtpTemplateLang.trim() || 'en_US' },
                 { key: 'vtu_vendor', value: vtuVendor },
                 { key: 'global_announcement', value: JSON.stringify({
                     text: announcementText,
@@ -502,8 +513,12 @@ export default function AdminSettings() {
                 { key: 'WHATSAPP_PHONE_NUMBER_ID', value: whatsappPhoneNumberId },
                 { key: 'WHATSAPP_ACCESS_TOKEN', value: whatsappAccessToken },
                 { key: 'WHATSAPP_VERIFY_TOKEN', value: whatsappVerifyToken },
+                { key: 'WHATSAPP_OTP_TEMPLATE_NAME', value: whatsappOtpTemplateName.trim() },
+                { key: 'WHATSAPP_OTP_TEMPLATE_LANG', value: whatsappOtpTemplateLang.trim() || 'en_US' },
                 { key: 'WHATSAPP_BOT_NUMBER', value: whatsappBotNumber },
-                { key: 'WHATSAPP_ADMIN_CALL_PHONE', value: whatsappAdminCallPhone }
+                { key: 'WHATSAPP_ADMIN_CALL_PHONE', value: whatsappAdminCallPhone },
+                { key: 'WHATSAPP_OTP_TEMPLATE_NAME', value: whatsappOtpTemplateName.trim() },
+                { key: 'WHATSAPP_OTP_TEMPLATE_LANG', value: whatsappOtpTemplateLang.trim() || 'en_US' }
             ];
             for (const item of waSecretsToSync) {
                 if (item.value) {
@@ -832,10 +847,96 @@ export default function AdminSettings() {
                                 keyboardType="phone-pad" 
                                 placeholder="Lambar kiran gaggawa na Admin (Misali: 2348145853539)" 
                             />
+                            <InputRow 
+                                label="Meta Approved OTP Template Name" 
+                                value={whatsappOtpTemplateName} 
+                                onChangeText={setWhatsappOtpTemplateName} 
+                                placeholder="Misali: verification_code (daga Meta WhatsApp Manager)" 
+                            />
+                            <InputRow 
+                                label="OTP Template Language Code" 
+                                value={whatsappOtpTemplateLang} 
+                                onChangeText={setWhatsappOtpTemplateLang} 
+                                placeholder="en_US ko en" 
+                            />
+                            <View style={{ padding: 12, backgroundColor: '#FFFBEB', borderRadius: 10, marginTop: 8, borderWidth: 1, borderColor: '#FDE68A' }}>
+                                <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#92400E', marginBottom: 6 }}>
+                                    🧪 Test WhatsApp & SMS OTP Delivery Live
+                                </Text>
+                                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                                    <TextInput
+                                        value={otpTestPhone}
+                                        onChangeText={setOtpTestPhone}
+                                        placeholder="08012345678"
+                                        placeholderTextColor="#94A3B8"
+                                        keyboardType="phone-pad"
+                                        style={{
+                                            flex: 1,
+                                            height: 38,
+                                            backgroundColor: '#FFFFFF',
+                                            borderWidth: 1,
+                                            borderColor: '#E2E8F0',
+                                            borderRadius: 9,
+                                            paddingHorizontal: 10,
+                                            fontSize: 12.5,
+                                            color: '#0F172A',
+                                            fontWeight: '700',
+                                        }}
+                                    />
+                                    <TouchableOpacity
+                                        disabled={testingOtp}
+                                        onPress={async () => {
+                                            if (!otpTestPhone.trim()) {
+                                                Alert.alert('Test Phone Needed', 'Shigar da lambar waya (misali 08012345678) don gwada OTP.');
+                                                return;
+                                            }
+                                            setTestingOtp(true);
+                                            setOtpTestResult(null);
+                                            try {
+                                                const { data, error } = await supabase.functions.invoke('send-otp', {
+                                                    body: { action: 'test_whatsapp_otp', identifier: otpTestPhone.trim() }
+                                                });
+                                                if (error) throw error;
+                                                setOtpTestResult(data);
+                                            } catch (err: any) {
+                                                setOtpTestResult({ success: false, message: err?.message || 'Test failed' });
+                                            } finally {
+                                                setTestingOtp(false);
+                                            }
+                                        }}
+                                        style={{
+                                            height: 38,
+                                            paddingHorizontal: 14,
+                                            borderRadius: 9,
+                                            backgroundColor: '#0F172A',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                        }}
+                                    >
+                                        {testingOtp ? (
+                                            <ActivityIndicator size="small" color="#FDE047" />
+                                        ) : (
+                                            <Text style={{ color: '#FDE047', fontSize: 11.5, fontWeight: '900' }}>Run Test</Text>
+                                        )}
+                                    </TouchableOpacity>
+                                </View>
+                                {otpTestResult && (
+                                    <View style={{ marginTop: 8, padding: 8, borderRadius: 8, backgroundColor: otpTestResult.success ? '#ECFDF5' : '#FFF1F2' }}>
+                                        <Text style={{ fontSize: 11, fontWeight: '800', color: otpTestResult.success ? '#065F46' : '#9F1239' }}>
+                                            {otpTestResult.success ? '✅ ' : '⚠️ '}{otpTestResult.message}
+                                        </Text>
+                                        {otpTestResult.diagnostics && (
+                                            <Text style={{ fontSize: 10, color: '#334155', marginTop: 4, lineHeight: 15 }}>
+                                                {`• 24h Window: ${otpTestResult.diagnostics.inside24hWindow ? 'YES' : 'NO'}\n• WhatsApp: ${otpTestResult.diagnostics.whatsapp?.detail || '—'}\n• Termii SMS: ${otpTestResult.diagnostics.termiiSms?.detail || '—'}\n• BigiSub SMS: ${otpTestResult.diagnostics.bigiSms?.detail || '—'}`}
+                                            </Text>
+                                        )}
+                                    </View>
+                                )}
+                            </View>
                             <View style={{ padding: 12, backgroundColor: '#F0FDF4', borderRadius: 8, marginTop: 8, borderWidth: 1, borderColor: '#DCFCE7' }}>
                                 <Text style={{ fontSize: 11, fontWeight: '700', color: '#166534', marginBottom: 4 }}>🔗 Meta Webhook Endpoint URL:</Text>
                                 <Text style={{ fontSize: 10, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', color: '#15803D' }}>
-                                    https://&lt;PROJECT_REF&gt;.supabase.co/functions/v1/whatsapp-bot
+                                    https://uagcxrtdqttayulvgpwg.supabase.co/functions/v1/whatsapp-bot
                                 </Text>
                             </View>
                         </View>

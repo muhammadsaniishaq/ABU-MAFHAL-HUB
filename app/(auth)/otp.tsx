@@ -1,16 +1,17 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
-    View,
-    Text,
-    TouchableOpacity,
-    TextInput,
-    KeyboardAvoidingView,
-    Platform,
-    Alert,
-    ActivityIndicator,
-    StyleSheet,
-    Image,
-    Linking,
+  View,
+  Text,
+  TouchableOpacity,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
+  ActivityIndicator,
+  StyleSheet,
+  Image,
+  ScrollView,
+  Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams, Stack } from 'expo-router';
@@ -22,1187 +23,1448 @@ import * as SecureStore from 'expo-secure-store';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '../../services/supabase';
-import { useAppSettings } from '../../hooks/useAppSettings';
+
+const L = {
+  bg: '#F4F7FB',
+  card: '#FFFFFF',
+  cardBorder: '#E2E8F0',
+  navy: '#0A1628',
+  navyMid: '#132645',
+  gold: '#D4A017',
+  goldAmber: '#F59E0B',
+  goldDk: '#92400E',
+  goldLight: '#FEF3C7',
+  emerald: '#10B981',
+  emeraldBg: '#ECFDF5',
+  emeraldBorder: '#A7F3D0',
+  emeraldDk: '#065F46',
+  sky: '#0284C7',
+  skyBg: '#E0F2FE',
+  coral: '#EF4444',
+  coralBg: '#FFF1F2',
+  coralBorder: '#FECDD3',
+  textPrimary: '#0A1628',
+  textSecondary: '#475569',
+  textMuted: '#64748B',
+};
+
+type DeliveryChannel = 'email' | 'whatsapp' | 'sms';
 
 export default function OTP() {
-    const { settings } = useAppSettings();
-    const params = useLocalSearchParams<{
-        email?: string;
-        phone?: string;
-        mode?: string;
-        type?: string;
-        name?: string;
-        factorId?: string;
-        forceResend?: string;
-        tempFullName?: string;
-        tempUsername?: string;
-        tempPhone?: string;
-        tempCustomId?: string;
-        tempReferralCode?: string;
-        source?: string;
-    }>();
+  const params = useLocalSearchParams<{
+    email?: string;
+    phone?: string;
+    mode?: string;
+    type?: string;
+    name?: string;
+    factorId?: string;
+    forceResend?: string;
+    tempFullName?: string;
+    tempUsername?: string;
+    tempPhone?: string;
+    tempCustomId?: string;
+    tempReferralCode?: string;
+    source?: string;
+  }>();
 
-    const router = useRouter();
-    const [targetEmail, setTargetEmail] = useState<string>(params.email || '');
-    const [otp, setOtp] = useState<string[]>(new Array(6).fill(''));
-    const [loading, setLoading] = useState(false);
-    const [resending, setResending] = useState(false);
-    const [counter, setCounter] = useState(60);
-    const [userAvatar, setUserAvatar] = useState<string | null>(null);
-    const [userName, setUserName] = useState<string>('');
-    const inputRefs = useRef<Array<TextInput | null>>([]);
-    const initialEmailSentRef = useRef(false);
+  const router = useRouter();
+  const [targetEmail, setTargetEmail] = useState<string>(params.email || '');
+  const [targetPhone, setTargetPhone] = useState<string>(params.phone || params.tempPhone || '');
+  const [activeUserId, setActiveUserId] = useState<string | null>(null);
+  const [otp, setOtp] = useState<string[]>(new Array(6).fill(''));
+  const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [counter, setCounter] = useState(60);
+  const [userAvatar, setUserAvatar] = useState<string | null>(null);
+  const [userName, setUserName] = useState<string>(params.tempFullName || params.name || '');
+  const [activeChannel, setActiveChannel] = useState<DeliveryChannel>('email');
+  const [deliveredViaLabel, setDeliveredViaLabel] = useState<string>('Email');
+  const [statusNotice, setStatusNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
-    useEffect(() => {
-        if (params.type === '2fa') {
-            // Google Authenticator 2FA: dynamic TOTP codes are generated on-device, do NOT dispatch email!
-            return;
+  const inputRefs = useRef<Array<TextInput | null>>([]);
+  const initialEmailSentRef = useRef(false);
+  const entranceAnim = useRef(new Animated.Value(0)).current;
+  const shakeAnim = useRef(new Animated.Value(0)).current;
+
+  const triggerShake = useCallback(() => {
+    Animated.sequence([
+      Animated.timing(shakeAnim, { toValue: 8, duration: 55, useNativeDriver: true }),
+      Animated.timing(shakeAnim, { toValue: -8, duration: 55, useNativeDriver: true }),
+      Animated.timing(shakeAnim, { toValue: 5, duration: 55, useNativeDriver: true }),
+      Animated.timing(shakeAnim, { toValue: 0, duration: 55, useNativeDriver: true }),
+    ]).start();
+  }, [shakeAnim]);
+
+  useEffect(() => {
+    Animated.spring(entranceAnim, {
+      toValue: 1,
+      friction: 8,
+      tension: 50,
+      useNativeDriver: true,
+    }).start();
+  }, [entranceAnim]);
+
+  useEffect(() => {
+    // Load active user metadata (userId, phone, avatar) in background even when email param exists
+    (async () => {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (user) {
+          setActiveUserId(user.id);
+          if (!targetEmail && user.email) {
+            setTargetEmail(user.email);
+          }
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('full_name, avatar_url, phone, whatsapp_number')
+            .eq('id', user.id)
+            .maybeSingle();
+          if (profile?.full_name) setUserName((prev) => prev || profile.full_name);
+          if (profile?.avatar_url) setUserAvatar(profile.avatar_url);
+          if (!targetPhone && (profile?.whatsapp_number || profile?.phone)) {
+            setTargetPhone(profile.whatsapp_number || profile.phone);
+          }
+        } else if (!targetPhone) {
+          const cachedPhone = await AsyncStorage.getItem('pending_reg_phone').catch(() => null);
+          if (cachedPhone) setTargetPhone(cachedPhone);
         }
-        if (!targetEmail) {
-            fetchActiveUserEmail();
-        } else if (!initialEmailSentRef.current) {
-            initialEmailSentRef.current = true;
-            // Check if fresh OTP was just sent by signup screen
-            checkAndSendOtpEmail(targetEmail);
+      } catch {}
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (params.type === '2fa') {
+      return;
+    }
+    if (targetEmail && !initialEmailSentRef.current) {
+      initialEmailSentRef.current = true;
+      checkAndSendOtpEmail(targetEmail);
+    }
+  }, [targetEmail]);
+
+  useEffect(() => {
+    const timer = counter > 0 && setInterval(() => setCounter((c) => c - 1), 1000);
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [counter]);
+
+  const checkAndSendOtpEmail = async (emailToSend: string) => {
+    if (params.type === '2fa') return;
+    const isFromSignup =
+      params.type === 'signup' ||
+      params.mode === 'signup' ||
+      params.source === 'registration' ||
+      params.source === 'login_unconfirmed';
+
+    if (isFromSignup && params.forceResend !== 'true') {
+      try {
+        const clean = emailToSend.toLowerCase().trim();
+        const existingTimeStr = await AsyncStorage.getItem(`otp_dispatched_at_${clean}`);
+        const isFresh = existingTimeStr ? Date.now() - parseInt(existingTimeStr, 10) < 60000 : false;
+        if (isFresh) {
+          setCounter(60);
+          setDeliveredViaLabel('Email');
+          return;
         }
-    }, [targetEmail]);
+      } catch {}
+    }
 
-    useEffect(() => {
-        const timer = counter > 0 && setInterval(() => setCounter((c) => c - 1), 1000);
-        return () => {
-            if (timer) clearInterval(timer);
-        };
-    }, [counter]);
+    await sendOtpEmail(emailToSend, true);
+  };
 
-    const fetchActiveUserEmail = async () => {
+  const sendOtpEmail = async (emailToSend: string, isAuto: boolean = false) => {
+    if (!emailToSend) return;
+    setResending(true);
+    setStatusNotice(null);
+    try {
+      const cleanEmailLower = emailToSend.toLowerCase().trim();
+      const isSignup =
+        params.mode === 'signup' ||
+        params.type === 'signup' ||
+        params.source === 'registration' ||
+        params.source === 'login_unconfirmed';
+      const otpPurpose = isSignup ? 'signup' : 'recovery';
+
+      const { data: edgeRes, error: edgeErr } = await supabase.functions.invoke('send-otp', {
+        body: {
+          action: 'send',
+          identifier: cleanEmailLower,
+          channel: 'email',
+          purpose: otpPurpose,
+          userId: activeUserId || undefined,
+          name: params.tempFullName || params.name || userName || undefined,
+        },
+      });
+
+      if (edgeErr || !edgeRes?.success) {
+        throw new Error(
+          edgeRes?.message ||
+            edgeErr?.message ||
+            'Unable to send verification code to your email right now. Please try WhatsApp or SMS.'
+        );
+      }
+
+      await AsyncStorage.setItem(`otp_dispatched_at_${cleanEmailLower}`, String(Date.now()));
+      setActiveChannel('email');
+      setDeliveredViaLabel('Email');
+      setCounter(60);
+      if (!isAuto) {
+        setStatusNotice({
+          kind: 'success',
+          text: `Fresh 6-digit code sent to ${cleanEmailLower}`,
+        });
+      }
+    } catch (error: any) {
+      setStatusNotice({
+        kind: 'error',
+        text: error?.message || 'Could not send email OTP right now.',
+      });
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const resolvePhoneForOtp = async (): Promise<string> => {
+    if (targetPhone && targetPhone.replace(/\D/g, '').length >= 10) return targetPhone;
+    const paramPhone = params.phone || params.tempPhone;
+    if (paramPhone && paramPhone.replace(/\D/g, '').length >= 10) return paramPhone;
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (user?.id) {
+        setActiveUserId(user.id);
+        const { data: prof } = await supabase
+          .from('profiles')
+          .select('phone, whatsapp_number')
+          .eq('id', user.id)
+          .maybeSingle();
+        const found = prof?.whatsapp_number || prof?.phone || '';
+        if (found) {
+          setTargetPhone(found);
+          return found;
+        }
+      }
+      if (targetEmail) {
+        const { data: profByEmail } = await supabase
+          .from('profiles')
+          .select('id, phone, whatsapp_number')
+          .ilike('email', targetEmail.trim().toLowerCase())
+          .maybeSingle();
+        if (profByEmail?.id) setActiveUserId(profByEmail.id);
+        const found = profByEmail?.whatsapp_number || profByEmail?.phone || '';
+        if (found) {
+          setTargetPhone(found);
+          return found;
+        }
+      }
+      const cached = await AsyncStorage.getItem('pending_reg_phone');
+      if (cached) {
+        setTargetPhone(cached);
+        return cached;
+      }
+    } catch {}
+    return '';
+  };
+
+  const handleSendPhoneOtp = async (preferredChannel: 'whatsapp' | 'sms') => {
+    const phoneToUse = await resolvePhoneForOtp();
+    if (!phoneToUse) {
+      setStatusNotice({
+        kind: 'error',
+        text: 'Phone number not linked yet. Please use Email OTP.',
+      });
+      return;
+    }
+
+    setResending(true);
+    setStatusNotice(null);
+    try {
+      const isSignup =
+        params.mode === 'signup' ||
+        params.type === 'signup' ||
+        params.source === 'registration' ||
+        params.source === 'login_unconfirmed';
+      const otpPurpose = isSignup ? 'signup' : 'recovery';
+
+      const { data, error } = await supabase.functions.invoke('send-otp', {
+        body: {
+          action: 'send',
+          identifier: phoneToUse,
+          channel: preferredChannel,
+          purpose: otpPurpose,
+          userId: activeUserId || undefined,
+          name: params.tempFullName || params.name || userName || undefined,
+          fallbackEmail: targetEmail ? targetEmail.toLowerCase().trim() : undefined,
+        },
+      });
+
+      if (error || !data?.success) {
+        throw new Error(
+          data?.message ||
+            error?.message ||
+            `Unable to send code via ${preferredChannel.toUpperCase()} right now. Please try Email OTP.`
+        );
+      }
+
+      const viaLabel =
+        Array.isArray(data?.deliveredVia) && data.deliveredVia.length > 0
+          ? data.deliveredVia.join(' & ')
+          : preferredChannel === 'whatsapp'
+            ? 'WhatsApp'
+            : 'SMS';
+
+      setActiveChannel(preferredChannel);
+      setDeliveredViaLabel(viaLabel);
+      setCounter(60);
+      setStatusNotice({
+        kind: 'success',
+        text: `6-digit security code delivered via ${viaLabel}! Enter it below.`,
+      });
+
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
+    } catch (e: any) {
+      setStatusNotice({
+        kind: 'error',
+        text: e?.message || 'Unable to deliver phone OTP at this time.',
+      });
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const handleOtpChange = (text: string, index: number) => {
+    setStatusNotice(null);
+    const numeric = text.replace(/[^0-9]/g, '');
+    if (numeric.length >= 6) {
+      const digits = numeric.slice(0, 6).split('');
+      setOtp(digits);
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
+      handleVerifyWithDigits(numeric.slice(0, 6));
+      return;
+    }
+
+    const value = numeric.slice(-1);
+    const newOtp = [...otp];
+    newOtp[index] = value;
+    setOtp(newOtp);
+
+    if (value && index < 5) {
+      inputRefs.current[index + 1]?.focus();
+    }
+
+    if (newOtp.every((digit) => digit !== '') && newOtp.join('').length === 6) {
+      handleVerifyWithDigits(newOtp.join(''));
+    }
+  };
+
+  const handleKeyPress = (e: any, index: number) => {
+    if (e.nativeEvent.key === 'Backspace' && !otp[index] && index > 0) {
+      inputRefs.current[index - 1]?.focus();
+    }
+  };
+
+  const handleVerifyWithDigits = async (codeToken: string) => {
+    if (codeToken.length !== 6 || loading) return;
+
+    setLoading(true);
+    setStatusNotice(null);
+
+    // Google Authenticator 2FA TOTP Verification Flow
+    if (params.type === '2fa') {
+      try {
+        let factorId = params.factorId;
+        if (!factorId) {
+          const { data: mfaData } = await supabase.auth.mfa.listFactors();
+          const activeTotp = mfaData?.totp?.find((f: any) => f.status === 'verified');
+          factorId = activeTotp?.id;
+        }
+        if (!factorId) {
+          throw new Error('No active Google Authenticator factor found on this account.');
+        }
+
+        const { data: challengeData, error: challengeError } = await supabase.auth.mfa.challenge({
+          factorId,
+        });
+        if (challengeError) throw challengeError;
+
+        const { error: verifyError } = await supabase.auth.mfa.verify({
+          factorId,
+          challengeId: challengeData.id,
+          code: codeToken,
+        });
+        if (verifyError) throw verifyError;
+
+        await AsyncStorage.setItem('mfa_verified_session', 'true');
+        await AsyncStorage.setItem('app_unlocked', 'false');
+
+        let userPin =
+          Platform.OS === 'web'
+            ? await AsyncStorage.getItem('user_transaction_pin')
+            : await SecureStore.getItemAsync('user_transaction_pin');
+
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!userPin && user?.id) {
+          const { data: prof } = await supabase
+            .from('profiles')
+            .select('transaction_pin')
+            .eq('id', user.id)
+            .maybeSingle();
+          if (prof?.transaction_pin) userPin = String(prof.transaction_pin);
+        }
+
+        if (user?.id && userPin) {
+          if (Platform.OS === 'web') {
+            await AsyncStorage.setItem(`user_transaction_pin_${user.id}`, userPin);
+            await AsyncStorage.setItem('user_transaction_pin', userPin);
+          } else {
+            await SecureStore.setItemAsync(`user_transaction_pin_${user.id}`, userPin);
+            await SecureStore.setItemAsync('user_transaction_pin', userPin);
+          }
+        }
+
+        router.replace((userPin ? '/(auth)/pin' : '/(auth)/pin-setup') as any);
+        return;
+      } catch (err: any) {
+        setLoading(false);
+        triggerShake();
+        setStatusNotice({
+          kind: 'error',
+          text: err?.message || 'Invalid 6-digit Authenticator code. Please try again.',
+        });
+        return;
+      }
+    }
+
+    try {
+      const inputCode = codeToken.trim();
+      const normalizedEmail = (targetEmail || '').toLowerCase().trim();
+      const isResetPassword = params.mode === 'reset-password' || params.mode === 'account-password';
+      const otpPurpose = isResetPassword ? 'recovery' : 'signup';
+
+      // 🛡️ STRICT 100% SERVER-SIDE OTP VERIFICATION (ZERO CLIENT AsyncStorage BYPASS!)
+      let isCodeValid = false;
+      let nativeVerifySuccess = false;
+      let activeAuthSession = null;
+      let serverResetToken: string | null = null;
+      let lastServerError = '';
+
+      const fallbackPhone = targetPhone || params.phone || params.tempPhone;
+
+      // Try active channel identifier first so phone-dispatched OTP matches immediately
+      const identifiersToVerify =
+        activeChannel !== 'email' && fallbackPhone
+          ? [fallbackPhone, normalizedEmail].filter(Boolean)
+          : [normalizedEmail, fallbackPhone].filter(Boolean);
+
+      for (const ident of identifiersToVerify) {
+        if (isCodeValid) break;
         try {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (user?.email) {
-                setTargetEmail(user.email);
-                const { data: profile } = await supabase
-                    .from('profiles')
-                    .select('full_name, avatar_url')
-                    .eq('id', user.id)
-                    .maybeSingle();
-                if (profile?.full_name) setUserName(profile.full_name);
-                if (profile?.avatar_url) setUserAvatar(profile.avatar_url);
-
-                if (!initialEmailSentRef.current) {
-                    initialEmailSentRef.current = true;
-                    checkAndSendOtpEmail(user.email);
-                }
+          const { data: verifyData, error: verifyErr } = await supabase.functions.invoke('send-otp', {
+            body: {
+              action: 'verify',
+              identifier: ident,
+              code: inputCode,
+              purpose: otpPurpose,
+              userId: activeUserId || undefined,
+            },
+          });
+          if (!verifyErr && verifyData?.success === true) {
+            isCodeValid = true;
+            if (verifyData?.resetToken) {
+              serverResetToken = String(verifyData.resetToken);
             }
-        } catch (e) {
-            console.log('Error fetching user email in OTP:', e);
-        }
-    };
+          } else if (verifyData?.message) {
+            lastServerError = verifyData.message;
+          }
+        } catch {}
+      }
 
-    const checkAndSendOtpEmail = async (emailToSend: string) => {
-        if (params.type === '2fa') return;
-        const isFromSignup = params.type === 'signup' || params.mode === 'signup' || params.source === 'registration' || params.source === 'login_unconfirmed';
-        
-        // If coming directly from Signup, verify if a fresh OTP code was already generated in signup
-        if (isFromSignup && params.forceResend !== 'true') {
-            try {
-                const clean = emailToSend.toLowerCase().trim();
-                const existingTimeStr = await AsyncStorage.getItem(`otp_dispatched_at_${clean}`);
-                const isFresh = existingTimeStr ? (Date.now() - parseInt(existingTimeStr, 10) < 60000) : false;
-                
-                if (isFresh) {
-                    setCounter(60);
-                    return;
-                }
-            } catch (_) {}
-        }
+      // Fallback to Supabase Auth native verifyOtp ONLY if send-otp didn't match
+      if (!isCodeValid && normalizedEmail) {
+        const otpTypesToTry: Array<'signup' | 'email' | 'recovery'> = isResetPassword
+          ? ['recovery', 'email']
+          : ['signup', 'email'];
 
-        await sendOtpEmail(emailToSend, true);
-    };
-
-    const sendOtpEmail = async (emailToSend: string, isForce: boolean = false) => {
-        if (!emailToSend) return;
-        setResending(true);
-        try {
-            const cleanEmailLower = emailToSend.toLowerCase().trim();
-            const isSignup = params.mode === 'signup' || params.type === 'signup' || params.source === 'registration' || params.source === 'login_unconfirmed';
-
-            // 🛡️ MANDATORY SERVER-DISPATCHED OTP FOR BOTH SIGNUP AND RECOVERY (ZERO CLIENT-GENERATED OTP!)
-            const otpPurpose = isSignup ? 'signup' : 'recovery';
-            const { data: edgeRes, error: edgeErr } = await supabase.functions.invoke('send-otp', {
-                body: {
-                    action: 'send',
-                    identifier: cleanEmailLower,
-                    channel: 'email',
-                    purpose: otpPurpose,
-                    name: params.tempFullName || params.name || userName || undefined,
-                }
+        for (const otpType of otpTypesToTry) {
+          try {
+            const { data: authData, error: authErr } = await supabase.auth.verifyOtp({
+              email: normalizedEmail,
+              token: inputCode,
+              type: otpType,
             });
 
-            if (edgeErr || !edgeRes?.success) {
-                throw new Error(edgeRes?.message || edgeErr?.message || 'Unable to send verification code to your email right now. Please try again.');
+            if (!authErr && (authData?.session || authData?.user)) {
+              nativeVerifySuccess = true;
+              isCodeValid = true;
+              if (authData.session) {
+                activeAuthSession = authData.session;
+                await supabase.auth.setSession(authData.session);
+              }
+              break;
             }
-
-            await AsyncStorage.setItem(`otp_dispatched_at_${cleanEmailLower}`, String(Date.now()));
-            setCounter(60);
-            if (!isForce) {
-                const successNotice = 'A fresh 6-digit verification code has been sent to your email!';
-                if (Platform.OS === 'web') alert(successNotice);
-                else Alert.alert('Code Sent ✉️', successNotice);
-            }
-        } catch (error: any) {
-            Alert.alert('Resend Failed', error.message || 'Could not send verification code email.');
-        } finally {
-            setResending(false);
+          } catch {}
         }
-    };
+      }
 
-    const handleSendWhatsappOtp = async () => {
-        let phoneToUse = params.phone || params.tempPhone;
-        if (!phoneToUse) {
-            try {
-                const { data: { user } } = await supabase.auth.getUser();
-                if (user?.id) {
-                    const { data: prof } = await supabase.from('profiles').select('phone, whatsapp_number').eq('id', user.id).maybeSingle();
-                    phoneToUse = prof?.whatsapp_number || prof?.phone;
-                }
-            } catch (_) {}
+      if (!isCodeValid && !nativeVerifySuccess) {
+        throw new Error(
+          lastServerError || 'Invalid or expired 6-digit OTP code. Please check your messages and try again.'
+        );
+      }
+
+      const isSignupFlow =
+        params.type === 'signup' ||
+        params.mode === 'signup' ||
+        params.source === 'registration' ||
+        params.source === 'login_unconfirmed';
+      let newlyCreatedUserId: string | null = null;
+
+      // 🛡️ ONLY CREATE USER RECORD IN DB AFTER PASSING SERVER OTP VERIFICATION!
+      if (isSignupFlow && params.source !== 'login_unconfirmed') {
+        const pendingPass = await AsyncStorage.getItem('pending_auth_pass');
+        const pendingName =
+          params.tempFullName ||
+          params.name ||
+          (await AsyncStorage.getItem('pending_reg_full_name')) ||
+          userName;
+        const pendingUsername =
+          params.tempUsername || (await AsyncStorage.getItem('pending_reg_username'));
+        const pendingPhone =
+          params.tempPhone ||
+          params.phone ||
+          (await AsyncStorage.getItem('pending_reg_phone'));
+        const pendingCountry = (await AsyncStorage.getItem('pending_reg_country')) || 'Nigeria';
+        const pendingRef =
+          params.tempReferralCode || (await AsyncStorage.getItem('pending_referral_code'));
+
+        const { data: createData, error: createErr } = await supabase.functions.invoke('auth-signup', {
+          body: {
+            email: normalizedEmail,
+            password: pendingPass,
+            full_name: pendingName,
+            username: pendingUsername,
+            phone: pendingPhone,
+            country: pendingCountry,
+            referral_code: pendingRef || null,
+          },
+        });
+
+        if (createErr || !createData?.success) {
+          throw new Error(
+            createData?.error || createErr?.message || 'Unable to complete account creation after OTP verification.'
+          );
         }
 
-        if (!phoneToUse) {
-            Alert.alert('Phone Number Not Found', 'Could not locate your phone number. Please check your email for the code or sign up again.');
-            return;
-        }
+        if (createData?.user?.id) newlyCreatedUserId = createData.user.id;
 
-        setResending(true);
-        try {
-            const isSignup = params.mode === 'signup' || params.type === 'signup' || params.source === 'registration' || params.source === 'login_unconfirmed';
-            const { data, error } = await supabase.functions.invoke('send-otp', {
-                body: {
-                    action: 'send',
-                    identifier: phoneToUse,
-                    channel: 'whatsapp',
-                    purpose: isSignup ? 'signup' : 'recovery',
-                    fallbackEmail: targetEmail ? targetEmail.toLowerCase().trim() : undefined,
-                }
+        if (pendingPass) {
+          try {
+            const { data: authData, error: signInErr } = await supabase.auth.signInWithPassword({
+              email: normalizedEmail,
+              password: pendingPass,
             });
-
-            if (error || !data?.success) {
-                throw new Error(data?.message || error?.message || 'Unable to send verification code to your phone right now. Please use Email OTP.');
+            if (!signInErr && authData?.session) {
+              await supabase.auth.setSession(authData.session);
+              activeAuthSession = authData.session;
+              await AsyncStorage.setItem('has_active_session', 'true');
+              await AsyncStorage.setItem('app_unlocked', 'true');
             }
-
-            setCounter(60);
-            const deliveredText = Array.isArray(data?.deliveredVia) && data.deliveredVia.length > 0
-                ? data.deliveredVia.join(' & ')
-                : 'your phone';
-            const msg = `A fresh 6-digit verification code has been automatically sent via ${deliveredText}. Enter the code below.`;
-            if (Platform.OS === 'web') {
-                alert(msg);
-            } else {
-                Alert.alert('OTP Code Sent 🔐', msg);
-            }
-        } catch (e: any) {
-            Alert.alert('Notice', e.message || 'Unable to deliver WhatsApp code at this time.');
-        } finally {
-            setResending(false);
+          } catch {}
         }
-    };
-
-    const handleOtpChange = (text: string, index: number) => {
-        const numeric = text.replace(/[^0-9]/g, '');
-        if (numeric.length >= 6) {
-            const digits = numeric.slice(0, 6).split('');
-            setOtp(digits);
-            if (Platform.OS !== 'web') {
-                try {
-                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                } catch (e) {}
-            }
-            handleVerifyWithDigits(numeric.slice(0, 6));
-            return;
-        }
-
-        const value = numeric.slice(-1);
-        const newOtp = [...otp];
-        newOtp[index] = value;
-        setOtp(newOtp);
-
-        if (value && index < 5) {
-            inputRefs.current[index + 1]?.focus();
-        }
-
-        // Auto submit if all 6 digits entered
-        if (newOtp.every((digit) => digit !== '') && newOtp.join('').length === 6) {
-            handleVerifyWithDigits(newOtp.join(''));
-        }
-    };
-
-    const handleKeyPress = (e: any, index: number) => {
-        if (e.nativeEvent.key === 'Backspace' && !otp[index] && index > 0) {
-            inputRefs.current[index - 1]?.focus();
-        }
-    };
-
-    const handleVerifyWithDigits = async (codeToken: string) => {
-        if (codeToken.length !== 6 || loading) return;
-
-        setLoading(true);
-
-        // Google Authenticator 2FA TOTP Verification Flow
-        if (params.type === '2fa') {
-            try {
-                let factorId = params.factorId;
-                if (!factorId) {
-                    const { data: mfaData } = await supabase.auth.mfa.listFactors();
-                    const activeTotp = mfaData?.totp?.find((f: any) => f.status === 'verified');
-                    factorId = activeTotp?.id;
-                }
-                if (!factorId) {
-                    throw new Error('No active Google Authenticator factor found on this account.');
-                }
-
-                const { data: challengeData, error: challengeError } = await supabase.auth.mfa.challenge({
-                    factorId
-                });
-                if (challengeError) throw challengeError;
-
-                const { error: verifyError } = await supabase.auth.mfa.verify({
-                    factorId,
-                    challengeId: challengeData.id,
-                    code: codeToken
-                });
-                if (verifyError) throw verifyError;
-
-                // 2FA Verified! Mark session verified
-                await AsyncStorage.setItem('mfa_verified_session', 'true');
-                await AsyncStorage.removeItem('app_unlocked');
-                await AsyncStorage.setItem('app_unlocked', 'false');
-
-                // Determine if user has a transaction PIN configured
-                let userPin = Platform.OS === 'web'
-                    ? await AsyncStorage.getItem('user_transaction_pin')
-                    : await SecureStore.getItemAsync('user_transaction_pin');
-
-                const { data: { user } } = await supabase.auth.getUser();
-                if (!userPin && user?.id) {
-                    const { data: prof } = await supabase.from('profiles').select('transaction_pin').eq('id', user.id).maybeSingle();
-                    if (prof?.transaction_pin) {
-                        userPin = String(prof.transaction_pin);
-                    }
-                }
-
-                if (user?.id && userPin) {
-                    if (Platform.OS === 'web') {
-                        await AsyncStorage.setItem(`user_transaction_pin_${user.id}`, userPin);
-                        await AsyncStorage.setItem('user_transaction_pin', userPin);
-                    } else {
-                        await SecureStore.setItemAsync(`user_transaction_pin_${user.id}`, userPin);
-                        await SecureStore.setItemAsync('user_transaction_pin', userPin);
-                    }
-                }
-
-                if (userPin) {
-                    router.replace('/(auth)/pin' as any);
-                } else {
-                    router.replace('/(auth)/pin-setup' as any);
-                }
-                return;
-            } catch (err: any) {
-                setLoading(false);
-                Alert.alert('2FA Verification Failed ❌', err.message || 'Invalid 6-digit Google Authenticator code. Please check your app and try again.');
-                return;
-            }
-        }
-
+      } else if (!activeAuthSession && !isResetPassword) {
         try {
-            const inputCode = codeToken.trim();
-            const normalizedEmail = (targetEmail || '').toLowerCase().trim();
-            const isResetPassword = params.mode === 'reset-password' || params.mode === 'account-password';
-            const otpPurpose = isResetPassword ? 'recovery' : 'signup';
-
-            // 🛡️ STRICT 100% SERVER-SIDE OTP VERIFICATION (ZERO CLIENT AsyncStorage BYPASS!)
-            let isCodeValid = false;
-            let nativeVerifySuccess = false;
-            let activeAuthSession = null;
-            let serverResetToken: string | null = null;
-            let lastServerError = '';
-
-            // 1. Verify directly against authoritative send-otp server (Email)
-            if (normalizedEmail) {
-                try {
-                    const { data: edgeVerifyData, error: edgeVerifyErr } = await supabase.functions.invoke('send-otp', {
-                        body: {
-                            action: 'verify',
-                            identifier: normalizedEmail,
-                            code: inputCode,
-                            purpose: otpPurpose,
-                        }
-                    });
-                    if (!edgeVerifyErr && edgeVerifyData?.success === true) {
-                        isCodeValid = true;
-                        if (edgeVerifyData?.resetToken) {
-                            serverResetToken = String(edgeVerifyData.resetToken);
-                        }
-                    } else if (edgeVerifyData?.message) {
-                        lastServerError = edgeVerifyData.message;
-                    }
-                } catch (_) {}
+          const pendingPass = await AsyncStorage.getItem('pending_auth_pass');
+          const emailToLogin = (await AsyncStorage.getItem('pending_auth_email')) || normalizedEmail;
+          if (pendingPass && emailToLogin) {
+            const { data: authData, error: signInErr } = await supabase.auth.signInWithPassword({
+              email: emailToLogin,
+              password: pendingPass,
+            });
+            if (!signInErr && authData?.session) {
+              await supabase.auth.setSession(authData.session);
+              activeAuthSession = authData.session;
+              await AsyncStorage.setItem('has_active_session', 'true');
+              await AsyncStorage.setItem('app_unlocked', 'true');
             }
+          }
+        } catch {}
+      } else if (activeAuthSession) {
+        await AsyncStorage.setItem('has_active_session', 'true');
+        await AsyncStorage.setItem('app_unlocked', 'true');
+      }
 
-            // 2. Verify against phone identifier if user requested Phone/SMS/WhatsApp OTP
-            const fallbackPhone = params.phone || params.tempPhone;
-            if (!isCodeValid && fallbackPhone) {
-                try {
-                    const { data: phoneVerifyData } = await supabase.functions.invoke('send-otp', {
-                        body: {
-                            action: 'verify',
-                            identifier: fallbackPhone,
-                            code: inputCode,
-                            purpose: otpPurpose,
-                        }
-                    });
-                    if (phoneVerifyData?.success === true) {
-                        isCodeValid = true;
-                        if (phoneVerifyData?.resetToken) {
-                            serverResetToken = String(phoneVerifyData.resetToken);
-                        }
-                    }
-                } catch (_) {}
-            }
+      // Clear temporary registration values
+      await AsyncStorage.multiRemove([
+        `recovery_otp_${normalizedEmail}`,
+        `recovery_otp_${targetEmail}`,
+        'latest_generated_otp',
+        'pending_auth_pass',
+        'pending_reg_full_name',
+        'pending_reg_username',
+        'pending_reg_phone',
+      ]).catch(() => {});
 
-            // 3. Fallback to Supabase Auth native verifyOtp ONLY if send-otp didn't match
-            if (!isCodeValid && normalizedEmail) {
-                const otpTypesToTry: Array<'signup' | 'email' | 'recovery'> = isResetPassword 
-                    ? ['recovery', 'email'] 
-                    : ['signup', 'email'];
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      const confirmedUserId = user?.id || newlyCreatedUserId;
+      if (confirmedUserId) {
+        await AsyncStorage.setItem(`verified_user_${confirmedUserId}`, 'true');
+        try {
+          await supabase.from('profiles').update({ status: 'active' }).eq('id', confirmedUserId);
+        } catch {}
 
-                for (const otpType of otpTypesToTry) {
-                    try {
-                        const { data: authData, error: authErr } = await supabase.auth.verifyOtp({
-                            email: normalizedEmail,
-                            token: inputCode,
-                            type: otpType,
-                        });
+        // Trigger Automatic Virtual Account Generation in Background
+        supabase.functions
+          .invoke('create-virtual-account', { body: { userId: confirmedUserId } })
+          .catch(() => {});
 
-                        if (!authErr && (authData?.session || authData?.user)) {
-                            nativeVerifySuccess = true;
-                            isCodeValid = true;
-                            if (authData.session) {
-                                activeAuthSession = authData.session;
-                                await supabase.auth.setSession(authData.session);
-                            }
-                            break;
-                        }
-                    } catch (_) {}
-                }
-            }
+        // Trigger Automatic Referral Recording
+        try {
+          const pendingRef =
+            params.tempReferralCode || (await AsyncStorage.getItem('pending_referral_code'));
+          if (pendingRef && pendingRef.trim()) {
+            await supabase.rpc('record_referral', {
+              referee_user_id: confirmedUserId,
+              referral_input: pendingRef.trim(),
+            });
+            await AsyncStorage.removeItem('pending_referral_code');
+          }
+        } catch {}
+      }
 
-            if (!isCodeValid && !nativeVerifySuccess) {
-                throw new Error(lastServerError || 'Invalid or expired 6-digit OTP code. Please check your email or phone and try again.');
-            }
+      if (user && params.tempFullName) {
+        await supabase.from('profiles').insert({
+          id: user.id,
+          full_name: params.tempFullName,
+          username: params.tempUsername,
+          phone: params.tempPhone,
+          email: targetEmail,
+          custom_id: params.tempCustomId,
+          referral_code: params.tempReferralCode || null,
+          role: 'user',
+          balance: 0,
+        });
+      }
 
-            const isSignupFlow = params.type === 'signup' || params.mode === 'signup' || params.source === 'registration' || params.source === 'login_unconfirmed';
-            let newlyCreatedUserId: string | null = null;
+      const isResetFlow = params.mode === 'reset-password' || params.mode === 'account-password';
+      const targetPath = isResetFlow ? '/(auth)/reset-password' : '/(auth)/pin-setup';
+      const nextParams: Record<string, string> = {
+        email: targetEmail,
+        ...(serverResetToken ? { resetToken: serverResetToken } : {}),
+      };
+      const successMsg = isResetFlow
+        ? '6-digit OTP verified securely! Now set your new account password.'
+        : '6-digit OTP verified securely!';
 
-            // 🛡️ ONLY CREATE USER RECORD IN DB AFTER PASSING SERVER OTP VERIFICATION!
-            if (isSignupFlow && params.source !== 'login_unconfirmed') {
-                const pendingPass = await AsyncStorage.getItem('pending_auth_pass');
-                const pendingName = params.tempFullName || params.name || (await AsyncStorage.getItem('pending_reg_full_name')) || userName;
-                const pendingUsername = params.tempUsername || (await AsyncStorage.getItem('pending_reg_username'));
-                const pendingPhone = params.tempPhone || params.phone || (await AsyncStorage.getItem('pending_reg_phone'));
-                const pendingCountry = (await AsyncStorage.getItem('pending_reg_country')) || 'Nigeria';
-                const pendingRef = params.tempReferralCode || (await AsyncStorage.getItem('pending_referral_code'));
+      if (Platform.OS === 'web') {
+        setStatusNotice({ kind: 'success', text: successMsg });
+        setTimeout(() => {
+          router.replace({ pathname: targetPath as any, params: nextParams });
+        }, 400);
+      } else {
+        Alert.alert('Verified ✅', successMsg, [
+          {
+            text: isResetFlow ? 'Set New Password' : 'Continue',
+            onPress: () => router.replace({ pathname: targetPath as any, params: nextParams }),
+          },
+        ]);
+      }
+    } catch (error: any) {
+      triggerShake();
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+      }
+      setStatusNotice({
+        kind: 'error',
+        text: error?.message || 'Invalid 6-digit code. Please check your messages and try again.',
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
 
-                const { data: createData, error: createErr } = await supabase.functions.invoke('auth-signup', {
-                    body: {
-                        email: normalizedEmail,
-                        password: pendingPass,
-                        full_name: pendingName,
-                        username: pendingUsername,
-                        phone: pendingPhone,
-                        country: pendingCountry,
-                        referral_code: pendingRef || null,
-                    }
-                });
+  const handlePasteCode = async () => {
+    try {
+      let text = '';
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+        text = await navigator.clipboard.readText();
+      } else {
+        text = await Clipboard.getStringAsync();
+      }
 
-                if (createErr || !createData?.success) {
-                    throw new Error(createData?.error || createErr?.message || 'Unable to complete account creation after OTP verification.');
-                }
+      const cleaned = (text || '').replace(/[^0-9]/g, '').trim();
+      if (cleaned.length >= 6) {
+        const digits = cleaned.slice(0, 6).split('');
+        setOtp(digits);
+        if (Platform.OS !== 'web') {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        }
+        handleVerifyWithDigits(cleaned.slice(0, 6));
+      } else if (cleaned.length > 0) {
+        const digits = [...otp];
+        for (let i = 0; i < cleaned.length && i < 6; i++) digits[i] = cleaned[i];
+        setOtp(digits);
+        if (digits.every((d) => d !== '')) handleVerifyWithDigits(digits.join(''));
+        else inputRefs.current[Math.min(cleaned.length, 5)]?.focus();
+      } else {
+        setStatusNotice({
+          kind: 'error',
+          text: 'No 6-digit code found in clipboard. Copy your code first, then tap Paste.',
+        });
+      }
+    } catch {}
+  };
 
-                if (createData?.user?.id) {
-                    newlyCreatedUserId = createData.user.id;
-                }
+  const getUserInitial = () => {
+    if (userName && userName.trim()) return userName.trim().charAt(0).toUpperCase();
+    if (targetEmail && targetEmail.trim()) return targetEmail.trim().charAt(0).toUpperCase();
+    return 'A';
+  };
 
-                // Establish active Supabase session
-                if (pendingPass) {
-                    try {
-                        const { data: authData, error: signInErr } = await supabase.auth.signInWithPassword({
-                            email: normalizedEmail,
-                            password: pendingPass,
-                        });
-                        if (!signInErr && authData?.session) {
-                            await supabase.auth.setSession(authData.session);
-                            activeAuthSession = authData.session;
-                            await AsyncStorage.setItem('has_active_session', 'true');
-                            await AsyncStorage.setItem('app_unlocked', 'true');
-                        }
-                    } catch (authSessionErr) {
-                        console.log('Auto sign-in session notice in OTP:', authSessionErr);
-                    }
-                }
-            } else if (!activeAuthSession && !isResetPassword) {
-                try {
-                    const pendingPass = await AsyncStorage.getItem('pending_auth_pass');
-                    const emailToLogin = (await AsyncStorage.getItem('pending_auth_email')) || normalizedEmail;
-                    if (pendingPass && emailToLogin) {
-                        const { data: authData, error: signInErr } = await supabase.auth.signInWithPassword({
-                            email: emailToLogin,
-                            password: pendingPass,
-                        });
-                        if (!signInErr && authData?.session) {
-                            await supabase.auth.setSession(authData.session);
-                            activeAuthSession = authData.session;
-                            await AsyncStorage.setItem('has_active_session', 'true');
-                            await AsyncStorage.setItem('app_unlocked', 'true');
-                        }
-                    }
-                } catch (authSessionErr) {
-                    console.log('Auto sign-in session notice:', authSessionErr);
-                }
-            } else if (activeAuthSession) {
-                await AsyncStorage.setItem('has_active_session', 'true');
-                await AsyncStorage.setItem('app_unlocked', 'true');
-            }
+  const is2FA = params.type === '2fa';
+  const maskedDestination =
+    activeChannel === 'email'
+      ? targetEmail || 'your registered email'
+      : targetPhone || targetEmail || 'your registered phone';
 
-            // Clear used OTP and temporary registration values
-            await AsyncStorage.removeItem(`recovery_otp_${normalizedEmail}`);
-            await AsyncStorage.removeItem(`recovery_otp_${targetEmail}`);
-            await AsyncStorage.removeItem('latest_generated_otp');
-            await AsyncStorage.removeItem('pending_auth_pass');
-            await AsyncStorage.removeItem('pending_reg_full_name');
-            await AsyncStorage.removeItem('pending_reg_username');
-            await AsyncStorage.removeItem('pending_reg_phone');
+  return (
+    <View style={s.container}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <StatusBar style="light" />
 
-            const { data: { user } } = await supabase.auth.getUser();
-            const confirmedUserId = user?.id || newlyCreatedUserId;
-            if (confirmedUserId) {
-                await AsyncStorage.setItem(`verified_user_${confirmedUserId}`, 'true');
-                try {
-                    await supabase.from('profiles').update({ status: 'active' }).eq('id', confirmedUserId);
-                } catch (e) {}
+      {/* Flagship Navy & Gold Top Curve Banner */}
+      <LinearGradient
+        colors={['#0A1628', '#152C52', '#0D1E3B']}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={s.heroBackdrop}
+      >
+        <View style={s.heroGoldOrb} />
+      </LinearGradient>
 
-                // Trigger Automatic Virtual Account Generation in Background
-                try {
-                    supabase.functions.invoke('create-virtual-account', {
-                        body: { userId: confirmedUserId }
-                    }).catch(e => console.log('Auto virtual account notice in OTP:', e));
-                } catch (vaErr) {
-                    console.log('Background VA dispatch in OTP notice:', vaErr);
-                }
+      <SafeAreaView style={s.safeArea}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={{ flex: 1 }}
+        >
+          <ScrollView
+            contentContainerStyle={s.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {/* Top Navigation Row */}
+            <View style={s.topBar}>
+              <TouchableOpacity
+                onPress={() => (router.canGoBack() ? router.back() : router.replace('/(auth)/login' as any))}
+                style={s.backBtn}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="arrow-back" size={18} color="#FDE047" />
+              </TouchableOpacity>
 
-                // Trigger Automatic Referral Recording
-                try {
-                    const pendingRef = params.tempReferralCode || (await AsyncStorage.getItem('pending_referral_code'));
-                    if (pendingRef && pendingRef.trim()) {
-                        await supabase.rpc('record_referral', {
-                            referee_user_id: confirmedUserId,
-                            referral_input: pendingRef.trim()
-                        });
-                        await AsyncStorage.removeItem('pending_referral_code');
-                    }
-                } catch (refErr) {
-                    console.log('Referral RPC record notice in OTP:', refErr);
-                }
-            }
-            if (user && params.tempFullName) {
-                await supabase.from('profiles').insert({
-                    id: user.id,
-                    full_name: params.tempFullName,
-                    username: params.tempUsername,
-                    phone: params.tempPhone,
-                    email: targetEmail,
-                    custom_id: params.tempCustomId,
-                    referral_code: params.tempReferralCode || null,
-                    role: 'user',
-                    balance: 0,
-                });
-            }
+              <View style={s.securityBadge}>
+                <Ionicons name="shield-checkmark" size={13} color="#4ADE80" />
+                <Text style={s.securityBadgeText}>
+                  {is2FA ? '2FA AUTH SHIELD' : 'OTP FORTRESS'}
+                </Text>
+              </View>
 
-            const isResetFlow = params.mode === 'reset-password' || params.mode === 'account-password';
-            const targetPath = isResetFlow ? '/(auth)/reset-password' : '/(auth)/pin-setup';
-            const nextParams: Record<string, string> = {
-                email: targetEmail,
-                ...(serverResetToken ? { resetToken: serverResetToken } : {})
-            };
-            const successMsg = isResetFlow 
-                ? 'Success! 6-digit OTP verified securely. Now set your new account password.'
-                : 'Success! 6-digit OTP verified securely.';
+              <View style={{ width: 38 }} />
+            </View>
 
-            if (Platform.OS === 'web') {
-                alert(successMsg);
-                router.replace({ pathname: targetPath as any, params: nextParams });
-            } else {
-                Alert.alert('Success', successMsg, [
-                    { 
-                        text: isResetFlow ? 'Set New Password' : 'Set New PIN', 
-                        onPress: () => router.replace({ pathname: targetPath as any, params: nextParams }) 
+            {/* 3D Executive Verification Card */}
+            <Animated.View
+              style={[
+                s.card3D,
+                {
+                  opacity: entranceAnim,
+                  transform: [
+                    {
+                      translateY: entranceAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [18, 0],
+                      }),
                     },
-                ]);
-            }
-        } catch (error: any) {
-            const errMsg = error.message || 'Invalid 6-digit code. Please check your email and try again.';
-            if (Platform.OS === 'web') alert(errMsg);
-            else Alert.alert('Verification Failed', errMsg);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleVerify = () => {
-        handleVerifyWithDigits(otp.join(''));
-    };
-
-    const handlePasteCode = async () => {
-        try {
-            let text = '';
-            if (Platform.OS === 'web') {
-                if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
-                    text = await navigator.clipboard.readText();
-                }
-            } else {
-                text = await Clipboard.getStringAsync();
-            }
-
-            const cleaned = (text || '').replace(/[^0-9]/g, '').trim();
-
-            if (cleaned.length >= 6) {
-                const digits = cleaned.slice(0, 6).split('');
-                setOtp(digits);
-                if (Platform.OS !== 'web') {
-                    try {
-                        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                    } catch (e) {}
-                }
-                // Automatically verify with 1 tap!
-                handleVerifyWithDigits(cleaned.slice(0, 6));
-            } else if (cleaned.length > 0) {
-                const digits = [...otp];
-                for (let i = 0; i < cleaned.length && i < 6; i++) {
-                    digits[i] = cleaned[i];
-                }
-                setOtp(digits);
-                if (digits.every((d) => d !== '') && digits.join('').length === 6) {
-                    handleVerifyWithDigits(digits.join(''));
-                } else {
-                    const nextIdx = Math.min(cleaned.length, 5);
-                    inputRefs.current[nextIdx]?.focus();
-                }
-            } else {
-                const msg = 'No valid 6-digit code found on clipboard. Please copy your code from Google Authenticator and tap Paste Code.';
-                if (Platform.OS === 'web') alert(msg);
-                else Alert.alert('Clipboard Empty 📋', msg);
-            }
-        } catch (err: any) {
-            console.log('Paste error in OTP:', err);
-        }
-    };
-
-    const handleResend = async () => {
-        if (!targetEmail) {
-            const msg = 'Email address is missing. Please log in again.';
-            if (Platform.OS === 'web') alert(msg);
-            else Alert.alert('Error', msg);
-            return;
-        }
-
-        await sendOtpEmail(targetEmail, false);
-    };
-
-    const getUserInitial = () => {
-        if (userName && userName.trim()) return userName.trim().charAt(0).toUpperCase();
-        if (targetEmail && targetEmail.trim()) return targetEmail.trim().charAt(0).toUpperCase();
-        return 'U';
-    };
-
-    return (
-        <View style={s.container}>
-            <Stack.Screen options={{ headerShown: false }} />
-            <StatusBar style="dark" />
-
-            {/* Subtle Luxury Executive Light Mesh Background */}
-            <LinearGradient
-                colors={['#F4F6FB', '#EDF2F7', '#F8FAFC']}
-                style={StyleSheet.absoluteFillObject}
-            />
-
-            {/* Decorative Navy and Gold Glow Rings */}
-            <View style={s.topGoldAura} />
-            <View style={s.topNavyAura} />
-
-            <SafeAreaView style={s.safeArea}>
-                <KeyboardAvoidingView
-                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-                    style={s.keyboardView}
+                  ],
+                },
+              ]}
+            >
+              {/* Emblem & Lock Crest */}
+              <View style={s.avatarWrapper}>
+                <LinearGradient
+                  colors={['#FDE047', '#F59E0B', '#B45309']}
+                  style={s.avatarBorderRing}
                 >
-                    {/* Top Bar Header */}
-                    <View style={s.topBar}>
-                        <TouchableOpacity
-                            onPress={() => {
-                                if (router.canGoBack()) router.back();
-                                else router.replace('/(auth)/login' as any);
-                            }}
-                            style={s.backBtn}
-                            activeOpacity={0.7}
-                        >
-                            <Ionicons name="arrow-back" size={18} color="#060B1E" />
-                        </TouchableOpacity>
+                  <View style={s.avatarInner}>
+                    {is2FA ? (
+                      <Ionicons name="key" size={26} color="#FDE047" />
+                    ) : userAvatar ? (
+                      <Image source={{ uri: userAvatar }} style={s.avatarImage} />
+                    ) : (
+                      <Text style={s.avatarInitialText}>{getUserInitial()}</Text>
+                    )}
+                  </View>
+                </LinearGradient>
+                <View style={s.lockBadge}>
+                  <Ionicons name="lock-closed" size={11} color={L.navy} />
+                </View>
+              </View>
 
-                        <View style={s.securityBadge}>
-                            <Ionicons name="shield-checkmark" size={13} color="#D97706" />
-                            <Text style={s.securityBadgeText}>
-                                {params.type === '2fa' ? "2FA VERIFICATION" : "SECURE OTP"}
-                            </Text>
-                        </View>
+              <Text style={s.titleText}>
+                {is2FA ? '2-Factor Authentication' : 'Verify Security Code'}
+              </Text>
+              <Text style={s.subtitleText}>
+                {is2FA
+                  ? 'Enter the dynamic 6-digit code from Google Authenticator or Authy'
+                  : 'Enter the 6-digit verification code sent to:'}
+              </Text>
 
-                        <View style={{ width: 36 }} />
+              {is2FA ? (
+                <View style={s.timerPill}>
+                  <Ionicons name="timer-outline" size={13} color={L.goldDk} />
+                  <Text style={s.timerPillText}>Refreshes every 30 seconds</Text>
+                </View>
+              ) : (
+                <View style={s.destPill}>
+                  <Ionicons
+                    name={activeChannel === 'email' ? 'mail' : activeChannel === 'whatsapp' ? 'logo-whatsapp' : 'chatbubble-ellipses'}
+                    size={13}
+                    color={activeChannel === 'whatsapp' ? '#16A34A' : L.goldDk}
+                  />
+                  <Text style={s.destPillText} numberOfLines={1}>
+                    {maskedDestination}
+                  </Text>
+                  <View style={s.viaChip}>
+                    <Text style={s.viaChipText}>{deliveredViaLabel}</Text>
+                  </View>
+                </View>
+              )}
+
+              {/* Live Status / Error Banner */}
+              {statusNotice && (
+                <View
+                  style={[
+                    s.noticeBanner,
+                    statusNotice.kind === 'error' ? s.noticeBannerErr : s.noticeBannerOk,
+                  ]}
+                >
+                  <Ionicons
+                    name={statusNotice.kind === 'error' ? 'alert-circle' : 'checkmark-circle'}
+                    size={16}
+                    color={statusNotice.kind === 'error' ? L.coral : L.emerald}
+                  />
+                  <Text
+                    style={[
+                      s.noticeBannerText,
+                      { color: statusNotice.kind === 'error' ? '#9F1239' : L.emeraldDk },
+                    ]}
+                  >
+                    {statusNotice.text}
+                  </Text>
+                </View>
+              )}
+
+              {/* 1-Tap Smart Paste Pill */}
+              <TouchableOpacity onPress={handlePasteCode} style={s.pasteBtn3D} activeOpacity={0.82}>
+                <Ionicons name="clipboard-outline" size={15} color={L.goldDk} />
+                <Text style={s.pasteBtnText}>Paste 6-Digit Code</Text>
+                <View style={s.pasteHintBadge}>
+                  <Text style={s.pasteHintText}>1-TAP</Text>
+                </View>
+              </TouchableOpacity>
+
+              {/* 6-Digit 3D OTP Input Boxes */}
+              <Animated.View style={[s.otpRow, { transform: [{ translateX: shakeAnim }] }]}>
+                {otp.map((digit, index) => (
+                  <View key={index} style={[s.otpBox3D, digit ? s.otpBoxFilled : s.otpBoxEmpty]}>
+                    <TextInput
+                      ref={(ref) => {
+                        inputRefs.current[index] = ref;
+                      }}
+                      style={s.otpInput}
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      value={digit}
+                      onChangeText={(value) => handleOtpChange(value, index)}
+                      onKeyPress={(e) => handleKeyPress(e, index)}
+                      selectionColor={L.goldAmber}
+                    />
+                  </View>
+                ))}
+              </Animated.View>
+
+              {/* 3D Royal Navy & Gold Confirm Button */}
+              <TouchableOpacity
+                onPress={() => handleVerifyWithDigits(otp.join(''))}
+                disabled={loading || otp.join('').length < 6}
+                activeOpacity={0.86}
+                style={[
+                  s.verifyBtn3D,
+                  (loading || otp.join('').length < 6) && s.verifyBtnDisabled,
+                ]}
+              >
+                <LinearGradient
+                  colors={['#0A1628', '#152C52']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={s.verifyBtnGrad}
+                >
+                  {loading ? (
+                    <ActivityIndicator color="#FDE047" size="small" />
+                  ) : (
+                    <View style={s.verifyBtnInner}>
+                      <Ionicons name="shield-checkmark" size={18} color="#FDE047" />
+                      <Text style={s.verifyBtnText}>
+                        {is2FA ? 'Verify 2FA Code' : 'Confirm Verification'}
+                      </Text>
                     </View>
+                  )}
+                </LinearGradient>
+              </TouchableOpacity>
 
-                    {/* Non-Scrolling Executive Card */}
-                    <View style={s.card}>
-                        {/* Avatar / 2FA Emblem */}
-                        <View style={s.avatarWrapper}>
-                            <LinearGradient
-                                colors={['#F5A623', '#D97706', '#B45309']}
-                                style={s.avatarBorderRing}
-                            >
-                                <View style={s.avatarInner}>
-                                    {params.type === '2fa' ? (
-                                        <Ionicons name="key" size={26} color="#F5A623" />
-                                    ) : userAvatar ? (
-                                        <Image source={{ uri: userAvatar }} style={s.avatarImage} />
-                                    ) : (
-                                        <Text style={s.avatarInitialText}>{getUserInitial()}</Text>
-                                    )}
-                                </View>
-                            </LinearGradient>
-                            <View style={s.lockBadge}>
-                                <Ionicons name="lock-closed" size={10} color="#FFFFFF" />
-                            </View>
-                        </View>
+              {/* Multi-Channel Instant Resend Dock (Email | WhatsApp | SMS) */}
+              {is2FA ? (
+                <View style={s.syncFooter}>
+                  <Ionicons name="shield-outline" size={13} color={L.textMuted} />
+                  <Text style={s.syncFooterText}>
+                    Protected by Time-based One-Time Password (RFC 6238)
+                  </Text>
+                </View>
+              ) : (
+                <View style={s.channelDock}>
+                  <View style={s.channelHeaderRow}>
+                    <Text style={s.channelHeaderText}>SEND CODE VIA ANOTHER CHANNEL</Text>
+                    {counter > 0 ? (
+                      <View style={s.counterBadge}>
+                        <Text style={s.counterText}>Retry in {counter}s</Text>
+                      </View>
+                    ) : (
+                      <Text style={s.readyText}>Ready</Text>
+                    )}
+                  </View>
 
-                        {/* Title & Subtitle */}
-                        <Text style={s.titleText}>
-                            {params.type === '2fa' ? "2-Factor Authentication" : "Enter Verification Code"}
-                        </Text>
-                        <Text style={s.subtitleText}>
-                            {params.type === '2fa'
-                                ? "Enter the 6-digit dynamic code generated by your Authenticator app (Google Authenticator / Authy)"
-                                : "Enter the 6-digit verification code sent to:"}
-                        </Text>
+                  <View style={s.channelButtonsRow}>
+                    <TouchableOpacity
+                      disabled={counter > 0 || resending}
+                      onPress={() => sendOtpEmail(targetEmail, false)}
+                      activeOpacity={0.82}
+                      style={[
+                        s.channelTile3D,
+                        activeChannel === 'email' && s.channelTileActive,
+                        (counter > 0 || resending) && s.channelTileMuted,
+                      ]}
+                    >
+                      <Ionicons
+                        name="mail-outline"
+                        size={16}
+                        color={activeChannel === 'email' ? '#FDE047' : L.navy}
+                      />
+                      <Text
+                        style={[
+                          s.channelTileTxt,
+                          activeChannel === 'email' && s.channelTileTxtActive,
+                        ]}
+                      >
+                        Email
+                      </Text>
+                    </TouchableOpacity>
 
-                        {params.type === '2fa' ? (
-                            <View style={s.timerPill}>
-                                <Ionicons name="timer-outline" size={13} color="#B45309" />
-                                <Text style={s.timerPillText}>Codes refresh every 30 seconds ⏱️</Text>
-                            </View>
-                        ) : (
-                            <Text style={s.emailHighlightText}>
-                                {targetEmail || 'your registered email'}
-                            </Text>
-                        )}
+                    <TouchableOpacity
+                      disabled={counter > 0 || resending}
+                      onPress={() => handleSendPhoneOtp('whatsapp')}
+                      activeOpacity={0.82}
+                      style={[
+                        s.channelTile3D,
+                        activeChannel === 'whatsapp' && s.channelTileWaActive,
+                        (counter > 0 || resending) && s.channelTileMuted,
+                      ]}
+                    >
+                      <Ionicons
+                        name="logo-whatsapp"
+                        size={16}
+                        color={activeChannel === 'whatsapp' ? '#FFFFFF' : '#16A34A'}
+                      />
+                      <Text
+                        style={[
+                          s.channelTileTxt,
+                          activeChannel === 'whatsapp' && { color: '#FFFFFF', fontWeight: '900' },
+                        ]}
+                      >
+                        WhatsApp
+                      </Text>
+                    </TouchableOpacity>
 
-                        {/* Paste Code Button */}
-                        <TouchableOpacity
-                            onPress={handlePasteCode}
-                            style={s.pasteBtn}
-                            activeOpacity={0.8}
-                        >
-                            <View style={s.pasteIconWrapper}>
-                                <Ionicons name="clipboard-outline" size={15} color="#D97706" />
-                            </View>
-                            <Text style={s.pasteBtnText}>Paste 6-Digit Code 📋</Text>
-                            <View style={s.pasteHintBadge}>
-                                <Text style={s.pasteHintText}>1-Tap</Text>
-                            </View>
-                        </TouchableOpacity>
+                    <TouchableOpacity
+                      disabled={counter > 0 || resending}
+                      onPress={() => handleSendPhoneOtp('sms')}
+                      activeOpacity={0.82}
+                      style={[
+                        s.channelTile3D,
+                        activeChannel === 'sms' && s.channelTileActive,
+                        (counter > 0 || resending) && s.channelTileMuted,
+                      ]}
+                    >
+                      <Ionicons
+                        name="chatbubble-ellipses-outline"
+                        size={16}
+                        color={activeChannel === 'sms' ? '#FDE047' : L.sky}
+                      />
+                      <Text
+                        style={[
+                          s.channelTileTxt,
+                          activeChannel === 'sms' && s.channelTileTxtActive,
+                        ]}
+                      >
+                        SMS
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
 
-                        {/* 6-Digit OTP Box Row */}
-                        <View style={s.otpRow}>
-                            {otp.map((digit, index) => (
-                                <View
-                                    key={index}
-                                    style={[
-                                        s.otpBox,
-                                        digit ? s.otpBoxFilled : s.otpBoxEmpty,
-                                    ]}
-                                >
-                                    <TextInput
-                                        ref={(ref) => {
-                                            inputRefs.current[index] = ref as TextInput;
-                                        }}
-                                        style={s.otpInput}
-                                        keyboardType="number-pad"
-                                        maxLength={6}
-                                        value={digit}
-                                        onChangeText={(value) => handleOtpChange(value, index)}
-                                        onKeyPress={(e) => handleKeyPress(e, index)}
-                                        selectionColor="#D97706"
-                                    />
-                                </View>
-                            ))}
-                        </View>
-
-                        {/* Royal Navy & 24K Gold Verify Button */}
-                        <TouchableOpacity
-                            onPress={handleVerify}
-                            disabled={loading}
-                            activeOpacity={0.85}
-                            style={s.verifyBtnWrapper}
-                        >
-                            <LinearGradient
-                                colors={['#060B1E', '#0D1636', '#142258']}
-                                start={{ x: 0, y: 0 }}
-                                end={{ x: 1, y: 0 }}
-                                style={s.verifyBtnGradient}
-                            >
-                                {loading ? (
-                                    <ActivityIndicator color="#F5A623" size="small" />
-                                ) : (
-                                    <View style={s.verifyBtnContent}>
-                                        <Ionicons name="shield-checkmark" size={18} color="#F5A623" />
-                                        <Text style={s.verifyBtnText}>
-                                            {params.type === '2fa' ? "Verify 2FA Token" : "Confirm Verification"}
-                                        </Text>
-                                    </View>
-                                )}
-                            </LinearGradient>
-                        </TouchableOpacity>
-
-                        {/* Footer & Resend Section */}
-                        {params.type === '2fa' ? (
-                            <View style={s.syncFooter}>
-                                <Ionicons name="shield-outline" size={13} color="#64748B" />
-                                <Text style={s.syncFooterText}>
-                                    Protected by Time-based One-Time Password (RFC 6238)
-                                </Text>
-                            </View>
-                        ) : (
-                            <View style={s.resendContainer}>
-                                <Text style={s.resendLabel}>Didn't receive the email?</Text>
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-                                    <TouchableOpacity
-                                        disabled={counter > 0 || resending}
-                                        onPress={handleResend}
-                                        style={s.resendBtn}
-                                        activeOpacity={0.7}
-                                    >
-                                        <Text
-                                            style={[
-                                                s.resendBtnText,
-                                                counter > 0 ? s.resendBtnDisabled : s.resendBtnActive,
-                                            ]}
-                                        >
-                                            Resend Email
-                                        </Text>
-                                        {counter > 0 && (
-                                            <View style={s.counterBadge}>
-                                                <Text style={s.counterText}>{counter}s</Text>
-                                            </View>
-                                        )}
-                                        {resending && <ActivityIndicator size="small" color="#D97706" style={{ marginLeft: 6 }} />}
-                                    </TouchableOpacity>
-
-                                    <TouchableOpacity
-                                        disabled={counter > 0 || resending}
-                                        onPress={handleSendWhatsappOtp}
-                                        style={s.whatsappResendBtn}
-                                        activeOpacity={0.7}
-                                    >
-                                        <Ionicons name="chatbubble-ellipses-outline" size={14} color={counter > 0 ? "#94A3B8" : "#059669"} style={{ marginRight: 4 }} />
-                                        <Text style={[s.whatsappResendText, counter > 0 && { color: '#94A3B8' }]}>
-                                            Send Phone OTP
-                                        </Text>
-                                    </TouchableOpacity>
-                                </View>
-                            </View>
-                        )}
+                  {resending && (
+                    <View style={s.sendingRow}>
+                      <ActivityIndicator size="small" color={L.goldAmber} />
+                      <Text style={s.sendingText}>Dispatching secure 6-digit code...</Text>
                     </View>
-                </KeyboardAvoidingView>
-            </SafeAreaView>
-        </View>
-    );
+                  )}
+
+                  <Text style={s.channelFootnote}>
+                    WhatsApp automatically falls back to instant DND SMS & Email if your 24h WhatsApp window is closed.
+                  </Text>
+                </View>
+              )}
+            </Animated.View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </View>
+  );
 }
 
 const s = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: '#F4F6FB',
-    },
-    topGoldAura: {
-        position: 'absolute',
-        top: -90,
-        right: -50,
-        width: 240,
-        height: 240,
-        borderRadius: 120,
-        backgroundColor: 'rgba(245, 166, 35, 0.08)',
-    },
-    topNavyAura: {
-        position: 'absolute',
-        top: -60,
-        left: -60,
-        width: 220,
-        height: 220,
-        borderRadius: 110,
-        backgroundColor: 'rgba(6, 11, 30, 0.05)',
-    },
-    safeArea: {
-        flex: 1,
-    },
-    keyboardView: {
-        flex: 1,
-        justifyContent: 'space-between',
-        paddingHorizontal: 16,
-        paddingBottom: 16,
-        alignSelf: 'center',
-        width: '100%',
-        maxWidth: 380,
-    },
-    topBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingTop: 8,
-        paddingBottom: 4,
-    },
-    backBtn: {
-        width: 36,
-        height: 36,
-        borderRadius: 18,
-        backgroundColor: '#FFFFFF',
-        borderColor: '#E2E8F0',
-        borderWidth: 1.5,
-        alignItems: 'center',
-        justifyContent: 'center',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.05,
-        shadowRadius: 3,
-        elevation: 2,
-    },
-    securityBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-        backgroundColor: '#FFFBEB',
-        borderColor: 'rgba(245, 166, 35, 0.5)',
-        borderWidth: 1,
-        paddingHorizontal: 10,
-        paddingVertical: 4.5,
-        borderRadius: 20,
-    },
-    securityBadgeText: {
-        color: '#B45309',
-        fontSize: 10,
-        fontWeight: '900',
-        letterSpacing: 0.6,
-    },
-    card: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: '#FFFFFF',
-        borderRadius: 24,
-        borderWidth: 1.5,
-        borderColor: '#E2E8F0',
-        paddingHorizontal: 18,
-        paddingVertical: 20,
-        marginVertical: 10,
-        shadowColor: '#060B1E',
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.06,
-        shadowRadius: 20,
-        elevation: 5,
-    },
-    avatarWrapper: {
-        position: 'relative',
-        marginBottom: 12,
-    },
-    avatarBorderRing: {
-        width: 60,
-        height: 60,
-        borderRadius: 30,
-        padding: 2.5,
-        alignItems: 'center',
-        justifyContent: 'center',
-        shadowColor: '#D97706',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.25,
-        shadowRadius: 10,
-        elevation: 6,
-    },
-    avatarInner: {
-        width: 55,
-        height: 55,
-        borderRadius: 27.5,
-        backgroundColor: '#060B1E',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    avatarImage: {
-        width: 55,
-        height: 55,
-        borderRadius: 27.5,
-    },
-    avatarInitialText: {
-        color: '#F5A623',
-        fontSize: 22,
-        fontWeight: '900',
-    },
-    lockBadge: {
-        position: 'absolute',
-        bottom: -2,
-        right: -2,
-        backgroundColor: '#D97706',
-        borderRadius: 10,
-        width: 18,
-        height: 18,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 2,
-        borderColor: '#FFFFFF',
-    },
-    titleText: {
-        color: '#060B1E',
-        fontSize: 19,
-        fontWeight: '900',
-        letterSpacing: -0.4,
-        marginBottom: 4,
-        textAlign: 'center',
-    },
-    subtitleText: {
-        color: '#475569',
-        fontSize: 11.5,
-        fontWeight: '500',
-        lineHeight: 16,
-        textAlign: 'center',
-        paddingHorizontal: 4,
-    },
-    timerPill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-        backgroundColor: '#FFFBEB',
-        borderColor: '#FDE68A',
-        borderWidth: 1,
-        borderRadius: 16,
-        paddingHorizontal: 10,
-        paddingVertical: 3.5,
-        marginTop: 6,
-        marginBottom: 14,
-    },
-    timerPillText: {
-        color: '#B45309',
-        fontSize: 10.5,
-        fontWeight: '700',
-    },
-    emailHighlightText: {
-        color: '#D97706',
-        fontSize: 12,
-        fontWeight: '700',
-        marginTop: 4,
-        marginBottom: 14,
-        textAlign: 'center',
-    },
-    pasteBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 7,
-        backgroundColor: '#FFFBEB',
-        borderColor: '#F5A623',
-        borderWidth: 1.5,
-        borderRadius: 20,
-        paddingVertical: 6.5,
-        paddingHorizontal: 14,
-        marginBottom: 16,
-        shadowColor: '#D97706',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.12,
-        shadowRadius: 4,
-        elevation: 2,
-    },
-    pasteIconWrapper: {
-        width: 20,
-        height: 20,
-        borderRadius: 10,
-        backgroundColor: 'rgba(245, 166, 35, 0.25)',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    pasteBtnText: {
-        color: '#060B1E',
-        fontSize: 11.5,
-        fontWeight: '800',
-    },
-    pasteHintBadge: {
-        backgroundColor: '#060B1E',
-        borderRadius: 8,
-        paddingHorizontal: 6,
-        paddingVertical: 2,
-    },
-    pasteHintText: {
-        color: '#F5A623',
-        fontSize: 9,
-        fontWeight: '900',
-    },
-    openWhatsappPill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
-        backgroundColor: '#ECFDF5',
-        borderColor: '#10B981',
-        borderWidth: 1.5,
-        borderRadius: 20,
-        paddingVertical: 5.5,
-        paddingHorizontal: 12,
-        marginBottom: 14,
-    },
-    openWhatsappText: {
-        color: '#059669',
-        fontSize: 11.5,
-        fontWeight: '800',
-    },
-    otpRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        width: '100%',
-        gap: 5,
-        marginBottom: 18,
-    },
-    otpBox: {
-        width: 42,
-        height: 48,
-        borderRadius: 11,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1.5,
-    },
-    otpBoxEmpty: {
-        backgroundColor: '#FFFFFF',
-        borderColor: '#CBD5E1',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.04,
-        shadowRadius: 2,
-        elevation: 1,
-    },
-    otpBoxFilled: {
-        backgroundColor: '#FFFDF5',
-        borderColor: '#D97706',
-        shadowColor: '#D97706',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.2,
-        shadowRadius: 5,
-        elevation: 3,
-    },
-    otpInput: {
-        color: '#060B1E',
-        fontSize: 20,
-        fontWeight: '900',
-        width: '100%',
-        textAlign: 'center',
-    },
-    verifyBtnWrapper: {
-        width: '100%',
-        marginBottom: 14,
-    },
-    verifyBtnGradient: {
-        height: 46,
-        borderRadius: 13,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1.5,
-        borderColor: '#F5A623',
-        shadowColor: '#060B1E',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.2,
-        shadowRadius: 8,
-        elevation: 4,
-    },
-    verifyBtnContent: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-    },
-    verifyBtnText: {
-        color: '#F5A623',
-        fontSize: 14,
-        fontWeight: '900',
-        letterSpacing: 0.3,
-    },
-    syncFooter: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-        paddingHorizontal: 6,
-    },
-    syncFooterText: {
-        color: '#64748B',
-        fontSize: 10,
-        fontWeight: '500',
-        textAlign: 'center',
-    },
-    resendContainer: {
-        alignItems: 'center',
-    },
-    resendLabel: {
-        color: '#64748B',
-        fontSize: 11,
-        fontWeight: '500',
-        marginBottom: 4,
-    },
-    resendBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    resendBtnText: {
-        fontSize: 12,
-        fontWeight: '800',
-    },
-    resendBtnActive: {
-        color: '#D97706',
-    },
-    resendBtnDisabled: {
-        color: '#94A3B8',
-    },
-    counterBadge: {
-        marginLeft: 6,
-        backgroundColor: '#FFFBEB',
-        paddingHorizontal: 7,
-        paddingVertical: 2,
-        borderRadius: 10,
-        borderWidth: 1,
-        borderColor: 'rgba(245, 166, 35, 0.4)',
-    },
-    counterText: {
-        color: '#D97706',
-        fontSize: 10,
-        fontWeight: '900',
-    },
-    whatsappResendBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 8,
-        paddingVertical: 3,
-        borderRadius: 8,
-        backgroundColor: '#ECFDF5',
-        borderWidth: 1,
-        borderColor: '#A7F3D0',
-    },
-    whatsappResendText: {
-        fontSize: 11.5,
-        fontWeight: '700',
-        color: '#059669',
-    },
+  container: {
+    flex: 1,
+    backgroundColor: L.bg,
+  },
+  heroBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 220,
+    borderBottomLeftRadius: 36,
+    borderBottomRightRadius: 36,
+    overflow: 'hidden',
+  },
+  heroGoldOrb: {
+    position: 'absolute',
+    top: -40,
+    right: -30,
+    width: 170,
+    height: 170,
+    borderRadius: 85,
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+  },
+  safeArea: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 32,
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 18,
+  },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(253, 224, 71, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  securityBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(74, 222, 128, 0.4)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+  },
+  securityBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  card3D: {
+    backgroundColor: L.card,
+    borderRadius: 28,
+    borderWidth: 1,
+    borderColor: L.cardBorder,
+    borderBottomWidth: 5,
+    borderBottomColor: '#CBD5E1',
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+    alignItems: 'center',
+    shadowColor: '#0A1628',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.12,
+    shadowRadius: 22,
+    elevation: 8,
+  },
+  avatarWrapper: {
+    position: 'relative',
+    marginBottom: 14,
+  },
+  avatarBorderRing: {
+    width: 68,
+    height: 68,
+    borderRadius: 24,
+    padding: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarInner: {
+    width: 62,
+    height: 62,
+    borderRadius: 21,
+    backgroundColor: L.navy,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: 62,
+    height: 62,
+  },
+  avatarInitialText: {
+    color: '#FDE047',
+    fontSize: 25,
+    fontWeight: '900',
+  },
+  lockBadge: {
+    position: 'absolute',
+    bottom: -3,
+    right: -3,
+    width: 22,
+    height: 22,
+    borderRadius: 8,
+    backgroundColor: '#FDE047',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  titleText: {
+    color: L.textPrimary,
+    fontSize: 21,
+    fontWeight: '900',
+    letterSpacing: -0.3,
+    marginBottom: 4,
+    textAlign: 'center',
+  },
+  subtitleText: {
+    color: L.textSecondary,
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  timerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: L.goldLight,
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 12,
+    marginBottom: 16,
+  },
+  timerPillText: {
+    color: L.goldDk,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  destPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: L.cardBorder,
+    borderRadius: 13,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    marginBottom: 14,
+    maxWidth: '100%',
+  },
+  destPillText: {
+    color: L.navy,
+    fontSize: 12,
+    fontWeight: '800',
+    flexShrink: 1,
+  },
+  viaChip: {
+    backgroundColor: L.emeraldBg,
+    borderWidth: 1,
+    borderColor: L.emeraldBorder,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 7,
+  },
+  viaChipText: {
+    color: L.emeraldDk,
+    fontSize: 9.5,
+    fontWeight: '900',
+  },
+  noticeBanner: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 13,
+    borderWidth: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    marginBottom: 14,
+  },
+  noticeBannerOk: {
+    backgroundColor: L.emeraldBg,
+    borderColor: L.emeraldBorder,
+  },
+  noticeBannerErr: {
+    backgroundColor: L.coralBg,
+    borderColor: L.coralBorder,
+  },
+  noticeBannerText: {
+    flex: 1,
+    fontSize: 11.5,
+    fontWeight: '700',
+    lineHeight: 16,
+  },
+  pasteBtn3D: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1.5,
+    borderBottomWidth: 3,
+    borderColor: '#F59E0B',
+    borderBottomColor: '#D97706',
+    borderRadius: 14,
+    paddingVertical: 7.5,
+    paddingHorizontal: 14,
+    marginBottom: 18,
+  },
+  pasteBtnText: {
+    color: L.navy,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  pasteHintBadge: {
+    backgroundColor: L.navy,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  pasteHintText: {
+    color: '#FDE047',
+    fontSize: 8.5,
+    fontWeight: '900',
+  },
+  otpRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    width: '100%',
+    gap: 6,
+    marginBottom: 20,
+  },
+  otpBox3D: {
+    flex: 1,
+    height: 54,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderBottomWidth: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  otpBoxEmpty: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#CBD5E1',
+    borderBottomColor: '#94A3B8',
+  },
+  otpBoxFilled: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#F59E0B',
+    borderBottomColor: '#B45309',
+  },
+  otpInput: {
+    color: L.navy,
+    fontSize: 22,
+    fontWeight: '900',
+    width: '100%',
+    textAlign: 'center',
+  },
+  verifyBtn3D: {
+    width: '100%',
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: '#F59E0B',
+    borderBottomWidth: 4,
+    borderBottomColor: '#B45309',
+    marginBottom: 18,
+  },
+  verifyBtnDisabled: {
+    opacity: 0.65,
+  },
+  verifyBtnGrad: {
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  verifyBtnInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  verifyBtnText: {
+    color: '#FDE047',
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 0.3,
+  },
+  syncFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  syncFooterText: {
+    color: L.textMuted,
+    fontSize: 10.5,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  channelDock: {
+    width: '100%',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: L.cardBorder,
+    padding: 12,
+  },
+  channelHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 9,
+  },
+  channelHeaderText: {
+    color: L.textMuted,
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  counterBadge: {
+    backgroundColor: L.goldLight,
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 8,
+  },
+  counterText: {
+    color: L.goldDk,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  readyText: {
+    color: L.emerald,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  channelButtonsRow: {
+    flexDirection: 'row',
+    gap: 7,
+  },
+  channelTile3D: {
+    flex: 1,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderBottomWidth: 3,
+    borderColor: L.cardBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  channelTileActive: {
+    backgroundColor: L.navy,
+    borderColor: L.navy,
+    borderBottomColor: L.goldAmber,
+  },
+  channelTileWaActive: {
+    backgroundColor: '#16A34A',
+    borderColor: '#16A34A',
+    borderBottomColor: '#15803D',
+  },
+  channelTileMuted: {
+    opacity: 0.55,
+  },
+  channelTileTxt: {
+    color: L.textPrimary,
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  channelTileTxtActive: {
+    color: '#FDE047',
+    fontWeight: '900',
+  },
+  sendingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    marginTop: 9,
+  },
+  sendingText: {
+    color: L.goldDk,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  channelFootnote: {
+    color: L.textMuted,
+    fontSize: 10,
+    textAlign: 'center',
+    lineHeight: 14,
+    marginTop: 9,
+  },
 });
-
