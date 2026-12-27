@@ -1,41 +1,59 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  View, Text, TouchableOpacity, TextInput, KeyboardAvoidingView,
-  Platform, ScrollView, ActivityIndicator, Alert, Image, StyleSheet, Dimensions, StatusBar,
-  Modal, Linking
+  View,
+  Text,
+  TouchableOpacity,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  ActivityIndicator,
+  Alert,
+  Image,
+  StyleSheet,
+  Modal,
+  Linking,
+  Animated,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { supabase } from '../../../services/supabase';
+import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
 import { decode } from 'base64-arraybuffer';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { supabase } from '../../../services/supabase';
+import { useAppSettings, formatWhatsAppPhone } from '../../../hooks/useAppSettings';
+import NinFlagshipHeader from '../../../components/nin/NinFlagshipHeader';
+import {
+  useNinSpotlightGuide,
+  NinSpotlightGuideOverlay,
+  NinTourStep,
+} from '../../../components/nin/NinSpotlightGuide';
 
-const { width: W } = Dimensions.get('window');
-const isWeb = Platform.OS === 'web';
-
-// Light Luxury Executive Design Tokens
 const L = {
-  bg: '#F4F6FB',
+  bg: '#F4F7FB',
   card: '#FFFFFF',
   cardBorder: '#E2E8F0',
-  navyHeader: '#0F172A',
-  navyMid: '#1E293B',
-  gold: '#FFD700',
-  goldDk: '#DAA520',
-  goldAmber: '#D97706',
+  navy: '#0A1628',
+  navyMid: '#132645',
+  gold: '#D4A017',
+  goldAmber: '#F59E0B',
+  goldDk: '#92400E',
   goldLight: '#FEF3C7',
-  textPrimary: '#0F172A',
-  textSecondary: '#334155',
-  textMuted: '#64748B',
   emerald: '#10B981',
   emeraldBg: '#ECFDF5',
   emeraldBorder: '#A7F3D0',
-  sky: '#0EA5E9',
-  skyBg: '#F0F9FF',
+  emeraldDk: '#065F46',
+  sky: '#0284C7',
+  skyBg: '#E0F2FE',
   coral: '#EF4444',
-  coralBg: '#FFF1F2',
+  textPrimary: '#0A1628',
+  textSecondary: '#475569',
+  textMuted: '#64748B',
 };
 
 type TicketMessage = {
@@ -47,15 +65,58 @@ type TicketMessage = {
 };
 
 const QUICK_RESPONSES = [
-  "Payment receipt attached 📄",
-  "Checking my bank app now ⏳",
-  "Verified and working, thank you! 👍",
-  "Please re-check the account 🔍",
+  'Payment receipt attached 📄',
+  'Checking my bank app now ⏳',
+  'Verified and working, thank you! 👍',
+  'Please re-check the account 🔍',
 ];
+
+const CHAT_TOUR_STEPS: NinTourStep[] = [
+  {
+    key: 'wallet',
+    icon: 'shield-checkmark',
+    accent: ['#10B981', '#059669'],
+    accentColor: '#10B981',
+    tag: 'LIVE RESOLUTION',
+    title: 'Real-Time Agent Channel',
+    desc: 'Messages sync live with our support team. If a wallet adjustment is completed, your updated balance reflects immediately here.',
+  },
+  {
+    key: 'chat',
+    icon: 'attach',
+    accent: ['#D4A017', '#F59E0B'],
+    accentColor: '#D4A017',
+    tag: 'RECEIPTS & RATING',
+    title: 'Attach Receipts & Quick Replies',
+    desc: 'Tap the paperclip icon to send payment screenshots, use 1-tap Quick Replies, long-press any bubble to copy, or tap Resolve when sorted.',
+    finishLabel: 'Start Chatting',
+  },
+];
+
+const copyStringSafely = async (text: string): Promise<boolean> => {
+  try {
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  try {
+    await Clipboard.setStringAsync(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 export default function UserTicketChatScreen() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const isDesktopWeb = Platform.OS === 'web' && width >= 768;
+  const { settings } = useAppSettings();
+
+  const [walletBalance, setWalletBalance] = useState<number>(0);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
   const [reply, setReply] = useState('');
   const [loading, setLoading] = useState(true);
@@ -66,72 +127,27 @@ export default function UserTicketChatScreen() {
   const [showRatingModal, setShowRatingModal] = useState(false);
   const [rating, setRating] = useState(5);
   const [feedbackComment, setFeedbackComment] = useState('');
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
   const scrollViewRef = useRef<ScrollView>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    setupChat();
+  // Luminous 3D Frosted-Glass Spotlight Guide
+  const guide = useNinSpotlightGuide('@ticket_chat_spotlight_v1', CHAT_TOUR_STEPS);
 
-    // Realtime Subscription for Live Messages & Status Updates
-    if (id) {
-      const msgChannel = supabase
-        .channel(`ticket_chat:${id}`)
-        .on('postgres_changes', { 
-          event: 'INSERT', 
-          schema: 'public', 
-          table: 'ticket_messages', 
-          filter: `ticket_id=eq.${id}` 
-        }, (payload) => {
-          setMessages(prev => {
-            if (prev.some(m => m.id === payload.new.id)) return prev;
-            return [...prev, payload.new as TicketMessage];
-          });
-          setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 100);
-        })
-        .subscribe();
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMsg(null), 2400);
+  }, []);
 
-      const ticketChannel = supabase
-        .channel(`ticket_status:${id}`)
-        .on('postgres_changes', {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'tickets',
-          filter: `id=eq.${id}`
-        }, (payload) => {
-          if (payload.new) {
-            setTicketDetails(payload.new);
-          }
-        })
-        .subscribe();
-
-      return () => {
-        supabase.removeChannel(msgChannel);
-        supabase.removeChannel(ticketChannel);
-      };
-    }
+  const fetchTicketDetails = useCallback(async () => {
+    if (!id) return;
+    const { data } = await supabase.from('tickets').select('*').eq('id', id).single();
+    if (data) setTicketDetails(data);
   }, [id]);
 
-  const setupChat = async () => {
-    setLoading(true);
-    const { data: { user } } = await supabase.auth.getUser();
-    if (user) {
-      setUserId(user.id);
-      await fetchTicketDetails();
-      await fetchMessages();
-    }
-    setLoading(false);
-  };
-
-  const fetchTicketDetails = async () => {
-    if (!id) return;
-    const { data } = await supabase
-      .from('tickets')
-      .select('*')
-      .eq('id', id)
-      .single();
-    if (data) setTicketDetails(data);
-  };
-
-  const fetchMessages = async () => {
+  const fetchMessages = useCallback(async () => {
     if (!id) return;
     const { data } = await supabase
       .from('ticket_messages')
@@ -139,29 +155,94 @@ export default function UserTicketChatScreen() {
       .eq('ticket_id', id)
       .order('created_at', { ascending: true });
     if (data) {
-      setMessages(data);
-      setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: false }), 50);
+      setMessages(data as TicketMessage[]);
+      setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: false }), 60);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    (async () => {
+      setLoading(true);
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (user) {
+        setUserId(user.id);
+        const [, , profRes] = await Promise.all([
+          fetchTicketDetails(),
+          fetchMessages(),
+          supabase.from('profiles').select('balance').eq('id', user.id).maybeSingle(),
+        ]);
+        if (profRes?.data) setWalletBalance(Number(profRes.data.balance || 0));
+      }
+      setLoading(false);
+    })();
+
+    if (!id) return;
+
+    const msgChannel = supabase
+      .channel(`ticket_chat:${id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'ticket_messages',
+          filter: `ticket_id=eq.${id}`,
+        },
+        (payload) => {
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === payload.new.id)) return prev;
+            return [...prev, payload.new as TicketMessage];
+          });
+          setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 100);
+        }
+      )
+      .subscribe();
+
+    const ticketChannel = supabase
+      .channel(`ticket_status:${id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'tickets',
+          filter: `id=eq.${id}`,
+        },
+        (payload) => {
+          if (payload.new) setTicketDetails(payload.new);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(msgChannel);
+      supabase.removeChannel(ticketChannel);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, [id, fetchTicketDetails, fetchMessages]);
 
   const sendMessage = async (textOverride?: string) => {
     const textToSend = textOverride || reply.trim();
     if (!textToSend || !userId || !id) return;
 
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
+
     setSending(true);
     if (!textOverride) setReply('');
 
     try {
-      const { error } = await supabase
-        .from('ticket_messages')
-        .insert({
-          ticket_id: id as string,
-          sender_id: userId,
-          message: textToSend
-        });
+      const { error } = await supabase.from('ticket_messages').insert({
+        ticket_id: id as string,
+        sender_id: userId,
+        message: textToSend,
+      });
 
       if (error) {
-        Alert.alert("Failed to Send", error.message);
+        Alert.alert('Failed to Send', error.message);
       } else {
         fetchMessages();
       }
@@ -171,32 +252,38 @@ export default function UserTicketChatScreen() {
   };
 
   const handleMarkResolved = async () => {
+    const proceed = async () => {
+      try {
+        await supabase.from('tickets').update({ status: 'resolved' }).eq('id', id);
+        await sendMessage('✅ User marked this ticket as Resolved.');
+        await fetchTicketDetails();
+        setShowRatingModal(true);
+      } catch {}
+    };
+
+    if (Platform.OS === 'web') {
+      await proceed();
+      return;
+    }
+
     Alert.alert(
-      "Mark Ticket as Resolved",
-      "Are you satisfied with the resolution and wish to close this ticket?",
+      'Mark Ticket as Resolved',
+      'Are you satisfied with the resolution and wish to close this ticket?',
       [
-        { text: "Cancel", style: "cancel" },
-        { 
-          text: "Yes, Resolve & Rate", 
-          onPress: async () => {
-            try {
-              await supabase.from('tickets').update({ status: 'resolved' }).eq('id', id);
-              await sendMessage("✅ User marked this ticket as Resolved.");
-              fetchTicketDetails();
-              setShowRatingModal(true);
-            } catch (e) {}
-          }
-        }
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Yes, Resolve & Rate', onPress: proceed },
       ]
     );
   };
 
   const submitRating = async () => {
     try {
-      await sendMessage(`⭐ Satisfaction Rating: ${rating}/5 Stars. ${feedbackComment.trim() ? `Feedback: "${feedbackComment.trim()}"` : ''}`);
+      await sendMessage(
+        `⭐ Satisfaction Rating: ${rating}/5 Stars.${feedbackComment.trim() ? ` Feedback: "${feedbackComment.trim()}"` : ''}`
+      );
       setShowRatingModal(false);
-      Alert.alert("Thank You! 🎉", "Your feedback helps us continuously improve our service.");
-    } catch (e) {}
+      showToast('Thank you for your feedback! ⭐');
+    } catch {}
   };
 
   const pickImage = async () => {
@@ -204,7 +291,10 @@ export default function UserTicketChatScreen() {
     try {
       const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (status !== 'granted' && Platform.OS !== 'web') {
-        Alert.alert("Permission Required", "Please grant access to your photo library to attach receipts or screenshots.");
+        Alert.alert(
+          'Permission Required',
+          'Please grant access to your photo library to attach receipts or screenshots.'
+        );
         return;
       }
 
@@ -212,7 +302,7 @@ export default function UserTicketChatScreen() {
         mediaTypes: ['images'],
         allowsEditing: true,
         quality: 0.6,
-        base64: true
+        base64: true,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -221,7 +311,7 @@ export default function UserTicketChatScreen() {
         const mimeType = asset.mimeType || 'image/jpeg';
 
         if (!base64Data) {
-          Alert.alert("Notice", "Unable to read selected image data.");
+          Alert.alert('Notice', 'Unable to read selected image data.');
           return;
         }
 
@@ -234,109 +324,157 @@ export default function UserTicketChatScreen() {
             .from('chat_images')
             .upload(filePath, decode(base64Data), {
               contentType: mimeType,
-              upsert: true
+              upsert: true,
             });
 
           if (!uploadError) {
-            const { data: { publicUrl } } = supabase.storage.from('chat_images').getPublicUrl(filePath);
+            const {
+              data: { publicUrl },
+            } = supabase.storage.from('chat_images').getPublicUrl(filePath);
             await sendMessage(`[IMAGE] ${publicUrl}`);
             return;
           }
         } catch (storageErr) {
-          console.warn("Storage upload fallback to Data URI:", storageErr);
+          console.warn('Storage upload fallback to Data URI:', storageErr);
         }
 
-        // 2. Guaranteed Reliable Fallback: Direct Data URI
+        // 2. Reliable Data URI Fallback
         const dataUri = `data:${mimeType};base64,${base64Data}`;
         await sendMessage(`[IMAGE] ${dataUri}`);
       }
     } catch (e: any) {
-      Alert.alert('Upload Error', e.message || 'Failed to attach image');
+      Alert.alert('Upload Error', e?.message || 'Failed to attach image');
     } finally {
       setSending(false);
     }
   };
 
   const handleCopy = async (text: string) => {
-    await Clipboard.setStringAsync(text);
-    Alert.alert("Copied", "Message copied to clipboard!");
+    const ok = await copyStringSafely(text);
+    if (ok) showToast('Message copied to clipboard!');
   };
 
-  const escalateToWhatsApp = () => {
-    const shortId = id ? (id as string).split('-')[0].toUpperCase() : '';
-    const text = `Hello Abu Mafhal Support, I am following up on Ticket #${shortId}: ${ticketDetails?.subject || ''}`;
-    Linking.openURL(`whatsapp://send?phone=2348145853539&text=${encodeURIComponent(text)}`).catch(() => {});
+  const escalateToWhatsApp = async () => {
+    const shortIdLocal = id ? String(id).split('-')[0].toUpperCase() : '';
+    const text = `Hello Abu Mafhal Support, I am following up on Ticket #${shortIdLocal}: ${ticketDetails?.subject || ''}`;
+    const rawWa = settings?.support_whatsapp || '2348145853539';
+    const cleanWa = formatWhatsAppPhone(rawWa, '2348145853539');
+    const webUrl = `https://wa.me/${cleanWa}?text=${encodeURIComponent(text)}`;
+    const nativeUrl = `whatsapp://send?phone=${cleanWa}&text=${encodeURIComponent(text)}`;
+    try {
+      if (Platform.OS === 'web') {
+        if (typeof window !== 'undefined') window.open(webUrl, '_blank');
+      } else {
+        const canOpen = await Linking.canOpenURL(nativeUrl).catch(() => false);
+        await Linking.openURL(canOpen ? nativeUrl : webUrl);
+      }
+    } catch {
+      Linking.openURL(webUrl).catch(() => {});
+    }
   };
 
   const isResolved = ticketDetails?.status === 'resolved';
-  const shortId = id ? (id as string).split('-')[0].toUpperCase() : '';
+  const shortId = id ? String(id).split('-')[0].toUpperCase() : '';
+
+  // Clean bottom clearance above floating ModernTabBar on mobile/web-mobile
+  const bottomDockClearance = isDesktopWeb
+    ? 14
+    : Math.max(insets.bottom, Platform.OS === 'ios' ? 20 : 14) + 74;
 
   return (
-    <KeyboardAvoidingView 
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined} 
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={s.container}
     >
-      <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
-      <Stack.Screen options={{ 
-        title: `#${shortId} Support Chat`,
-        headerShown: true,
-        headerStyle: { backgroundColor: '#0F172A' },
-        headerTintColor: L.gold,
-        headerTitleStyle: { fontWeight: '900', fontSize: 13.5 },
-        headerRight: () => (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <TouchableOpacity onPress={escalateToWhatsApp} style={s.headerWaBtn} activeOpacity={0.8}>
-              <Ionicons name="logo-whatsapp" size={13} color="#25D366" />
-            </TouchableOpacity>
+      <Stack.Screen options={{ headerShown: false }} />
+      <StatusBar style="light" />
 
-            {isResolved ? (
-              <View style={s.resolvedHeaderBadge}>
-                <Ionicons name="checkmark-circle" size={12} color={L.emerald} />
-                <Text style={s.resolvedHeaderText}>Resolved</Text>
-              </View>
-            ) : (
-              <TouchableOpacity onPress={handleMarkResolved} style={s.resolveBtn} activeOpacity={0.8}>
-                <Ionicons name="checkmark-done" size={12} color={L.emerald} />
-                <Text style={s.resolveBtnText}>Close</Text>
+      {/* Flagship 3D Motion Navy & Gold Header */}
+      <NinFlagshipHeader
+        title={`Ticket #${shortId}`}
+        badge={
+          isResolved
+            ? 'RESOLVED'
+            : ticketDetails?.status === 'in_progress'
+              ? 'AGENT LIVE'
+              : 'OPEN CASE'
+        }
+        badgeColor={
+          isResolved
+            ? '#4ADE80'
+            : ticketDetails?.status === 'in_progress'
+              ? '#38BDF8'
+              : '#FDE047'
+        }
+        icon="chatbubble-ellipses"
+        balance={walletBalance}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace('/(app)/tickets' as any))}
+        onGuidePress={guide.openGuide}
+        walletRef={guide.registerTarget('wallet')}
+        walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
+        onHeaderLayout={(bottomY) => {
+          guide.headerBottomRef.current = bottomY;
+        }}
+        subBar={
+          <View style={s.headerSubBar}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.headerSubject} numberOfLines={1}>
+                {ticketDetails?.subject || 'Live Support Conversation'}
+              </Text>
+              <Text style={s.headerMeta} numberOfLines={1}>
+                Priority: {(ticketDetails?.priority || 'Normal').toUpperCase()} • Tap refresh for latest
+              </Text>
+            </View>
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <TouchableOpacity
+                onPress={fetchMessages}
+                activeOpacity={0.8}
+                style={s.headerIconPill}
+              >
+                <Ionicons name="refresh" size={13} color="#FDE047" />
               </TouchableOpacity>
-            )}
-          </View>
-        )
-      }} />
 
-      <View style={isWeb ? s.webCenterContainer : { flex: 1 }}>
+              <TouchableOpacity
+                onPress={escalateToWhatsApp}
+                activeOpacity={0.8}
+                style={[s.headerIconPill, { backgroundColor: 'rgba(37, 211, 102, 0.22)', borderColor: '#25D366' }]}
+              >
+                <Ionicons name="logo-whatsapp" size={14} color="#4ADE80" />
+              </TouchableOpacity>
+
+              {!isResolved ? (
+                <TouchableOpacity
+                  onPress={handleMarkResolved}
+                  activeOpacity={0.85}
+                  style={s.headerResolvePill}
+                >
+                  <Ionicons name="checkmark-done" size={13} color={L.navy} />
+                  <Text style={s.headerResolveTxt}>Resolve</Text>
+                </TouchableOpacity>
+              ) : (
+                <View style={s.headerClosedBadge}>
+                  <Ionicons name="checkmark-circle" size={12} color="#4ADE80" />
+                  <Text style={s.headerClosedTxt}>Closed</Text>
+                </View>
+              )}
+            </View>
+          </View>
+        }
+      />
+
+      <View style={[s.chatShell, isDesktopWeb && s.desktopCenter]}>
         {loading ? (
           <View style={s.loadingBox}>
-            <ActivityIndicator size="small" color={L.goldDk} />
-            <Text style={s.loadingText}>Connecting to ticket channel...</Text>
+            <ActivityIndicator size="small" color={L.goldAmber} />
+            <Text style={s.loadingText}>Connecting to live support thread...</Text>
           </View>
         ) : (
           <>
-            {/* TICKET DETAILS HEADER BANNER */}
-            <View style={s.ticketBanner}>
-              <View style={s.ticketBannerLeft}>
-                <View style={s.ticketIconCircle}>
-                  <Ionicons name="chatbubble-ellipses" size={12} color={L.navyHeader} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.ticketBannerTitle} numberOfLines={1}>
-                    {ticketDetails?.subject || 'Live Support Chat'}
-                  </Text>
-                  <Text style={s.ticketBannerSub}>
-                    Priority: <Text style={{ color: L.goldAmber, fontWeight: '800' }}>{(ticketDetails?.priority || 'Normal').toUpperCase()}</Text> • Status: <Text style={{ color: isResolved ? L.emerald : L.sky, fontWeight: '800' }}>{(ticketDetails?.status || 'Open').toUpperCase()}</Text>
-                  </Text>
-                </View>
-              </View>
-
-              <TouchableOpacity onPress={fetchMessages} style={s.refreshBtn} activeOpacity={0.7}>
-                <Ionicons name="refresh-outline" size={15} color={L.textMuted} />
-              </TouchableOpacity>
-            </View>
-
-            {/* MESSAGES LIST */}
-            <ScrollView 
+            {/* MESSAGES THREAD */}
+            <ScrollView
               ref={scrollViewRef}
-              style={s.messagesScroll} 
+              style={s.messagesScroll}
               contentContainerStyle={s.messagesContent}
               showsVerticalScrollIndicator={false}
             >
@@ -349,31 +487,27 @@ export default function UserTicketChatScreen() {
                   return (
                     <View key={m.id} style={[s.msgRow, isUser ? s.msgRowUser : s.msgRowAgent]}>
                       {!isUser && (
-                        <View style={s.agentAvatarCircle}>
-                          <Ionicons name="shield-checkmark" size={11} color={L.goldAmber} />
+                        <View style={s.agentAvatar}>
+                          <Ionicons name="shield-checkmark" size={13} color={L.goldDk} />
                         </View>
                       )}
 
                       <View style={[s.msgBubble, isUser ? s.msgBubbleUser : s.msgBubbleAgent]}>
                         {!isUser && (
                           <View style={s.agentHeaderLine}>
-                            <Ionicons name="headset" size={9.5} color={L.goldAmber} style={{ marginRight: 3 }} />
+                            <Ionicons name="headset" size={10.5} color={L.goldDk} />
                             <Text style={s.agentLabel}>Abu Mafhal Support Agent</Text>
                           </View>
                         )}
 
-                        <TouchableOpacity 
-                          onLongPress={() => handleCopy(m.message)} 
+                        <TouchableOpacity
+                          onLongPress={() => handleCopy(m.message)}
                           onPress={() => isImage && imageUrl && setPreviewImage(imageUrl)}
                           activeOpacity={0.9}
                         >
                           {isImage && imageUrl ? (
                             <View style={s.imageWrap}>
-                              <Image 
-                                source={{ uri: imageUrl }} 
-                                style={s.msgImage}
-                                resizeMode="cover" 
-                              />
+                              <Image source={{ uri: imageUrl }} style={s.msgImage} resizeMode="cover" />
                               <View style={s.zoomOverlay}>
                                 <Ionicons name="scan-outline" size={12} color="#FFFFFF" />
                                 <Text style={s.zoomText}>Tap to zoom</Text>
@@ -387,11 +521,24 @@ export default function UserTicketChatScreen() {
                         </TouchableOpacity>
 
                         <View style={s.msgFooter}>
-                          <Text style={[s.msgTimeText, isUser && { color: 'rgba(255, 255, 255, 0.7)' }]}>
-                            {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          <Text
+                            style={[
+                              s.msgTimeText,
+                              isUser && { color: 'rgba(255, 255, 255, 0.68)' },
+                            ]}
+                          >
+                            {new Date(m.created_at).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
                           </Text>
                           {isUser && (
-                            <Ionicons name="checkmark-done" size={11} color={L.gold} style={{ marginLeft: 3 }} />
+                            <Ionicons
+                              name="checkmark-done"
+                              size={12}
+                              color="#FDE047"
+                              style={{ marginLeft: 4 }}
+                            />
                           )}
                         </View>
                       </View>
@@ -399,94 +546,114 @@ export default function UserTicketChatScreen() {
                   );
                 })
               ) : (
-                <View style={s.emptyChatBox}>
-                  <View style={s.emptyChatIconCircle}>
-                    <Ionicons name="chatbubbles-outline" size={24} color={L.goldDk} />
+                <View style={s.emptyChatCard3D}>
+                  <View style={s.emptyChatIconHalo}>
+                    <Ionicons name="chatbubbles-outline" size={26} color={L.goldDk} />
                   </View>
-                  <Text style={s.emptyChatTitle}>Chat Session Initialized</Text>
+                  <Text style={s.emptyChatTitle}>Live Channel Ready</Text>
                   <Text style={s.emptyChatDesc}>
-                    Type your message or attach transaction screenshots below. Our active support representative will assist you promptly.
+                    Send your message or attach payment screenshots below. Our dedicated specialist will respond right here.
                   </Text>
                 </View>
               )}
             </ScrollView>
 
-            {/* QUICK SMART REPLY CHIPS */}
-            {!isResolved && (
-              <View style={s.quickResponsesWrap}>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.quickResponsesContent}>
-                  {QUICK_RESPONSES.map((chip, idx) => (
+            {/* COMPOSER & QUICK REPLIES DOCK */}
+            <Animated.View
+              ref={guide.registerTarget('chat')}
+              onLayout={guide.registerLayoutY('chat')}
+              style={[
+                s.bottomDockWrap,
+                { paddingBottom: bottomDockClearance },
+                guide.getSpotlightAnimStyle('chat'),
+              ]}
+            >
+              {!isResolved && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={s.quickChipStrip}
+                  style={{ marginBottom: 8 }}
+                >
+                  {QUICK_RESPONSES.map((chip) => (
                     <TouchableOpacity
-                      key={idx}
+                      key={chip}
                       onPress={() => sendMessage(chip)}
-                      style={s.quickChip}
-                      activeOpacity={0.75}
+                      activeOpacity={0.8}
+                      style={s.quickChip3D}
                     >
                       <Text style={s.quickChipText}>{chip}</Text>
                     </TouchableOpacity>
                   ))}
                 </ScrollView>
-              </View>
-            )}
+              )}
 
-            {/* COMPACT INPUT BAR */}
-            {isResolved ? (
-              <View style={s.resolvedNoticeBar}>
-                <Ionicons name="checkmark-circle" size={15} color={L.emerald} style={{ marginRight: 6 }} />
-                <Text style={s.resolvedNoticeText}>This support ticket is resolved and closed.</Text>
-              </View>
-            ) : (
-              <View style={s.inputContainer}>
-                <View style={s.inputWrapper}>
-                  <TouchableOpacity 
-                    onPress={pickImage} 
-                    style={s.attachBtn}
-                    activeOpacity={0.8}
+              {isResolved ? (
+                <View style={s.resolvedNoticeBar}>
+                  <Ionicons name="checkmark-circle" size={16} color={L.emerald} />
+                  <Text style={s.resolvedNoticeText}>
+                    This support ticket has been resolved and closed.
+                  </Text>
+                </View>
+              ) : (
+                <View style={s.composerBar3D}>
+                  <TouchableOpacity
+                    onPress={pickImage}
+                    activeOpacity={0.82}
+                    style={s.attachBtn3D}
                   >
-                    <Ionicons name="attach" size={16} color={L.navyHeader} />
+                    <Ionicons name="attach" size={18} color={L.navy} />
                   </TouchableOpacity>
 
                   <TextInput
-                    placeholder="Type message to agent..."
+                    placeholder="Type message to support agent..."
                     placeholderTextColor="#94A3B8"
-                    style={s.textInput}
+                    style={s.composerInput}
                     value={reply}
                     onChangeText={setReply}
                     multiline
-                    selectionColor={L.goldDk}
+                    selectionColor={L.goldAmber}
                   />
 
                   <TouchableOpacity
                     onPress={() => sendMessage()}
                     disabled={sending || !reply.trim()}
-                    style={s.sendBtn}
                     activeOpacity={0.85}
+                    style={[
+                      s.sendBtn3D,
+                      (sending || !reply.trim()) && s.sendBtnDisabled,
+                    ]}
                   >
-                    <LinearGradient
-                      colors={sending || !reply.trim() ? ['#94A3B8', '#64748B'] : ['#0F172A', '#1E293B']}
-                      style={s.sendBtnGrad}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                    >
-                      {sending ? (
-                        <ActivityIndicator color={L.gold} size="small" />
-                      ) : (
-                        <Ionicons name="paper-plane" size={13} color={!reply.trim() ? '#E2E8F0' : L.gold} style={{ marginLeft: 1 }} />
-                      )}
-                    </LinearGradient>
+                    {sending ? (
+                      <ActivityIndicator color={L.navy} size="small" />
+                    ) : (
+                      <Ionicons
+                        name="paper-plane"
+                        size={15}
+                        color={!reply.trim() ? '#94A3B8' : L.navy}
+                      />
+                    )}
                   </TouchableOpacity>
                 </View>
-              </View>
-            )}
+              )}
+            </Animated.View>
           </>
         )}
       </View>
 
       {/* FULLSCREEN IMAGE PREVIEW MODAL */}
-      <Modal visible={!!previewImage} transparent animationType="fade" onRequestClose={() => setPreviewImage(null)}>
+      <Modal
+        visible={!!previewImage}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewImage(null)}
+      >
         <View style={s.imageModalOverlay}>
-          <TouchableOpacity onPress={() => setPreviewImage(null)} style={s.imageModalCloseBtn}>
-            <Ionicons name="close" size={20} color="#FFFFFF" />
+          <TouchableOpacity
+            onPress={() => setPreviewImage(null)}
+            style={s.imageModalCloseBtn}
+          >
+            <Ionicons name="close" size={22} color="#FFFFFF" />
           </TouchableOpacity>
           {previewImage && (
             <Image source={{ uri: previewImage }} style={s.imageModalImg} resizeMode="contain" />
@@ -494,20 +661,36 @@ export default function UserTicketChatScreen() {
         </View>
       </Modal>
 
-      {/* COMPACT SATISFACTION RATING MODAL */}
-      <Modal visible={showRatingModal} transparent animationType="fade" onRequestClose={() => setShowRatingModal(false)}>
+      {/* 3D SATISFACTION RATING MODAL */}
+      <Modal
+        visible={showRatingModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowRatingModal(false)}
+      >
         <View style={s.ratingModalOverlay}>
-          <View style={s.ratingModalCard}>
-            <View style={s.ratingIconCircle}>
-              <Ionicons name="star" size={22} color={L.goldAmber} />
+          <View style={s.ratingModalCard3D}>
+            <View style={s.ratingIconHalo}>
+              <Ionicons name="star" size={24} color={L.goldDk} />
             </View>
             <Text style={s.ratingTitle}>Rate Support Experience</Text>
-            <Text style={s.ratingSubtitle}>How satisfied are you with our agent's assistance?</Text>
+            <Text style={s.ratingSubtitle}>
+              How satisfied are you with our specialist's resolution?
+            </Text>
 
             <View style={s.starsRow}>
               {[1, 2, 3, 4, 5].map((star) => (
-                <TouchableOpacity key={star} onPress={() => setRating(star)} activeOpacity={0.75} style={{ padding: 3 }}>
-                  <Ionicons name={star <= rating ? "star" : "star-outline"} size={26} color={L.goldAmber} />
+                <TouchableOpacity
+                  key={star}
+                  onPress={() => setRating(star)}
+                  activeOpacity={0.75}
+                  style={{ padding: 4 }}
+                >
+                  <Ionicons
+                    name={star <= rating ? 'star' : 'star-outline'}
+                    size={30}
+                    color={star <= rating ? '#F59E0B' : '#CBD5E1'}
+                  />
                 </TouchableOpacity>
               ))}
             </View>
@@ -521,14 +704,31 @@ export default function UserTicketChatScreen() {
               multiline
             />
 
-            <TouchableOpacity onPress={submitRating} style={s.submitRatingBtn} activeOpacity={0.85}>
-              <LinearGradient colors={['#0F172A', '#1E293B']} style={s.submitRatingGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
-                <Text style={s.submitRatingText}>Submit Review</Text>
-              </LinearGradient>
+            <TouchableOpacity
+              onPress={submitRating}
+              activeOpacity={0.85}
+              style={s.submitRatingCta}
+            >
+              <Text style={s.submitRatingTxt}>Submit Review</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
+
+      {/* Non-blocking Floating Toast */}
+      {toastMsg && (
+        <View pointerEvents="none" style={s.toastWrap}>
+          <View style={s.toastPill}>
+            <Ionicons name="checkmark-circle" size={15} color="#4ADE80" />
+            <Text style={s.toastText} numberOfLines={1}>
+              {toastMsg}
+            </Text>
+          </View>
+        </View>
+      )}
+
+      {/* Luminous 3D Frosted Light-Glass Spotlight Guide */}
+      <NinSpotlightGuideOverlay {...guide.overlayProps} />
     </KeyboardAvoidingView>
   );
 }
@@ -538,116 +738,99 @@ const s = StyleSheet.create({
     flex: 1,
     backgroundColor: L.bg,
   },
-  webCenterContainer: {
+  chatShell: {
     flex: 1,
-    width: '100%',
-    maxWidth: 540,
-    alignSelf: 'center',
-    backgroundColor: L.bg,
   },
-  headerWaBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    backgroundColor: 'rgba(37, 211, 102, 0.15)',
+  desktopCenter: {
+    width: '100%',
+    maxWidth: 680,
+    alignSelf: 'center',
+  },
+
+  // Header subBar
+  headerSubBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 2,
+  },
+  headerSubject: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  headerMeta: {
+    color: '#CBD5E1',
+    fontSize: 9.5,
+    fontWeight: '700',
+    marginTop: 1,
+  },
+  headerIconPill: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  resolvedHeaderBadge: {
+  headerResolvePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: L.emeraldBg,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 8,
-    gap: 3,
-    borderWidth: 1,
-    borderColor: L.emeraldBorder,
+    gap: 4,
+    backgroundColor: '#4ADE80',
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: 10,
   },
-  resolvedHeaderText: {
-    color: L.emerald,
-    fontWeight: '800',
-    fontSize: 9.5,
+  headerResolveTxt: {
+    color: L.navy,
+    fontSize: 10.5,
+    fontWeight: '900',
   },
-  resolveBtn: {
+  headerClosedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: L.emeraldBg,
+    gap: 4,
+    backgroundColor: 'rgba(16, 185, 129, 0.2)',
     borderWidth: 1,
-    borderColor: L.emeraldBorder,
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
-    borderRadius: 8,
-    gap: 3,
+    borderColor: 'rgba(74, 222, 128, 0.45)',
+    height: 32,
+    paddingHorizontal: 9,
+    borderRadius: 10,
   },
-  resolveBtnText: {
-    color: L.emerald,
-    fontWeight: '800',
+  headerClosedTxt: {
+    color: '#86EFAC',
     fontSize: 10,
+    fontWeight: '900',
   },
+
   loadingBox: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    marginTop: 40,
   },
   loadingText: {
     color: L.textMuted,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
   },
-  ticketBanner: {
-    backgroundColor: L.card,
-    borderBottomWidth: 1,
-    borderBottomColor: L.cardBorder,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  ticketBannerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    marginRight: 8,
-  },
-  ticketIconCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 6,
-    backgroundColor: L.goldLight,
-    borderWidth: 1,
-    borderColor: L.goldDk,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 6,
-  },
-  ticketBannerTitle: {
-    color: L.navyHeader,
-    fontSize: 11.5,
-    fontWeight: '800',
-  },
-  ticketBannerSub: {
-    color: L.textMuted,
-    fontSize: 9,
-    marginTop: 1,
-  },
-  refreshBtn: {
-    padding: 4,
-  },
+
+  // Messages
   messagesScroll: {
     flex: 1,
   },
   messagesContent: {
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    paddingBottom: 16,
+    paddingHorizontal: 14,
+    paddingTop: 14,
+    paddingBottom: 18,
   },
   msgRow: {
     flexDirection: 'row',
-    marginBottom: 8,
+    marginBottom: 10,
     width: '100%',
   },
   msgRowUser: {
@@ -656,58 +839,58 @@ const s = StyleSheet.create({
   msgRowAgent: {
     justifyContent: 'flex-start',
   },
-  agentAvatarCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
+  agentAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 10,
     backgroundColor: L.goldLight,
     borderWidth: 1,
-    borderColor: L.goldDk,
+    borderColor: '#F59E0B',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 6,
+    marginRight: 8,
     marginTop: 2,
   },
   msgBubble: {
     maxWidth: '82%',
-    borderRadius: 12,
-    padding: 9,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.02,
-    shadowRadius: 2,
-    elevation: 1,
+    borderRadius: 18,
+    padding: 12,
   },
   msgBubbleUser: {
-    backgroundColor: L.navyHeader,
-    borderBottomRightRadius: 2,
+    backgroundColor: L.navy,
+    borderBottomRightRadius: 4,
     borderWidth: 1,
+    borderBottomWidth: 3,
     borderColor: L.navyMid,
+    borderBottomColor: '#050C18',
   },
   msgBubbleAgent: {
     backgroundColor: L.card,
-    borderBottomLeftRadius: 2,
+    borderBottomLeftRadius: 4,
     borderWidth: 1,
+    borderBottomWidth: 3,
     borderColor: L.cardBorder,
+    borderBottomColor: '#CBD5E1',
   },
   agentHeaderLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 4,
-    paddingBottom: 3,
+    gap: 5,
+    marginBottom: 5,
+    paddingBottom: 4,
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
   },
   agentLabel: {
-    color: L.goldAmber,
+    color: L.goldDk,
     fontWeight: '900',
-    fontSize: 8.5,
+    fontSize: 9.5,
     textTransform: 'uppercase',
-    letterSpacing: 0.3,
+    letterSpacing: 0.4,
   },
   msgText: {
-    fontSize: 11.5,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18.5,
     fontWeight: '500',
   },
   msgTextUser: {
@@ -718,253 +901,299 @@ const s = StyleSheet.create({
   },
   imageWrap: {
     position: 'relative',
-    borderRadius: 8,
+    borderRadius: 12,
     overflow: 'hidden',
   },
   msgImage: {
-    width: 180,
-    height: 180,
-    borderRadius: 8,
+    width: 196,
+    height: 196,
+    borderRadius: 12,
     backgroundColor: '#E2E8F0',
   },
   zoomOverlay: {
     position: 'absolute',
-    bottom: 4,
-    right: 4,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 6,
+    bottom: 6,
+    right: 6,
+    backgroundColor: 'rgba(10, 22, 40, 0.78)',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 8,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
+    gap: 4,
   },
   zoomText: {
     color: '#FFFFFF',
-    fontSize: 8.5,
-    fontWeight: '600',
+    fontSize: 9.5,
+    fontWeight: '700',
   },
   msgFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    marginTop: 3,
+    marginTop: 5,
   },
   msgTimeText: {
-    fontSize: 8.5,
-    fontWeight: '600',
+    fontSize: 9.5,
+    fontWeight: '700',
     color: L.textMuted,
   },
-  emptyChatBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: 40,
-    paddingHorizontal: 20,
-  },
-  emptyChatIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: L.goldLight,
+  emptyChatCard3D: {
+    backgroundColor: L.card,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: L.goldDk,
+    borderColor: L.cardBorder,
+    borderBottomWidth: 4,
+    borderBottomColor: '#CBD5E1',
+    padding: 24,
+    alignItems: 'center',
+    marginTop: 24,
+  },
+  emptyChatIconHalo: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    backgroundColor: L.goldLight,
+    borderWidth: 1.5,
+    borderColor: '#F59E0B',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10,
+    marginBottom: 11,
   },
   emptyChatTitle: {
-    color: L.navyHeader,
+    color: L.textPrimary,
+    fontSize: 15,
     fontWeight: '900',
-    fontSize: 13.5,
     marginBottom: 4,
   },
   emptyChatDesc: {
-    color: L.textMuted,
-    fontSize: 10.5,
+    color: L.textSecondary,
+    fontSize: 12,
     textAlign: 'center',
-    lineHeight: 15,
+    lineHeight: 17,
   },
-  quickResponsesWrap: {
-    backgroundColor: L.card,
-    paddingVertical: 5,
-    borderTopWidth: 1,
-    borderTopColor: L.cardBorder,
-  },
-  quickResponsesContent: {
-    paddingHorizontal: 10,
-    gap: 6,
-  },
-  quickChip: {
+
+  // Bottom Dock
+  bottomDockWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 8,
     backgroundColor: L.bg,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  quickChipStrip: {
+    gap: 7,
+    paddingVertical: 2,
+  },
+  quickChip3D: {
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
+    borderBottomWidth: 2.5,
     borderColor: L.cardBorder,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 6.5,
+    borderRadius: 12,
   },
   quickChipText: {
-    color: L.textSecondary,
-    fontSize: 9.5,
+    color: L.textPrimary,
+    fontSize: 11,
     fontWeight: '700',
   },
   resolvedNoticeBar: {
-    backgroundColor: L.card,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderTopWidth: 1,
-    borderTopColor: L.cardBorder,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 7,
+    backgroundColor: L.emeraldBg,
+    borderWidth: 1,
+    borderColor: L.emeraldBorder,
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
   },
   resolvedNoticeText: {
-    color: L.emerald,
+    color: L.emeraldDk,
+    fontSize: 12,
     fontWeight: '800',
-    fontSize: 11,
   },
-  inputContainer: {
-    backgroundColor: L.card,
-    paddingHorizontal: 10,
-    paddingTop: 6,
-    paddingBottom: Platform.OS === 'ios' ? 20 : 8,
-    borderTopWidth: 1,
-    borderTopColor: L.cardBorder,
-  },
-  inputWrapper: {
+  composerBar3D: {
     flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: L.bg,
+    alignItems: 'flex-end',
+    gap: 8,
+    backgroundColor: '#FFFFFF',
     borderRadius: 18,
     borderWidth: 1,
     borderColor: L.cardBorder,
-    paddingHorizontal: 5,
-    paddingVertical: 3,
+    borderBottomWidth: 4,
+    borderBottomColor: '#CBD5E1',
+    padding: 7,
   },
-  attachBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: L.card,
-    alignItems: 'center',
-    justifyContent: 'center',
+  attachBtn3D: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
     borderWidth: 1,
-    borderColor: L.cardBorder,
-  },
-  textInput: {
-    flex: 1,
-    color: L.textPrimary,
-    fontSize: 11.5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    maxHeight: 70,
-    fontWeight: '500',
-  },
-  sendBtn: {
-    borderRadius: 14,
-    overflow: 'hidden',
-  },
-  sendBtnGrad: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    borderColor: '#E2E8F0',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  composerInput: {
+    flex: 1,
+    minHeight: 38,
+    maxHeight: 96,
+    color: L.textPrimary,
+    fontSize: 13,
+    fontWeight: '500',
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+  },
+  sendBtn3D: {
+    width: 40,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#F59E0B',
+    borderBottomWidth: 3,
+    borderBottomColor: '#B45309',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sendBtnDisabled: {
+    backgroundColor: '#E2E8F0',
+    borderBottomColor: '#CBD5E1',
+  },
+
+  // Fullscreen Image Modal
   imageModalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.94)',
+    backgroundColor: 'rgba(6, 14, 27, 0.94)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 16,
   },
   imageModalCloseBtn: {
     position: 'absolute',
-    top: 50,
+    top: 44,
     right: 20,
-    zIndex: 10,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
+    zIndex: 10,
   },
   imageModalImg: {
-    width: Math.min(W * 0.9, 450),
-    height: Math.min(W * 0.9, 450),
+    width: '100%',
+    height: '80%',
   },
+
+  // Rating Modal
   ratingModalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.7)',
+    backgroundColor: 'rgba(6, 14, 27, 0.72)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 14,
+    padding: 20,
   },
-  ratingModalCard: {
+  ratingModalCard3D: {
     width: '100%',
-    maxWidth: 340,
-    backgroundColor: L.card,
-    borderRadius: 18,
+    maxWidth: 360,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 26,
     borderWidth: 1,
     borderColor: L.cardBorder,
-    padding: 16,
+    borderBottomWidth: 5,
+    borderBottomColor: '#CBD5E1',
+    padding: 22,
     alignItems: 'center',
   },
-  ratingIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  ratingIconHalo: {
+    width: 54,
+    height: 54,
+    borderRadius: 18,
     backgroundColor: L.goldLight,
-    borderWidth: 1,
-    borderColor: L.goldDk,
+    borderWidth: 1.5,
+    borderColor: '#F59E0B',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
+    marginBottom: 10,
   },
   ratingTitle: {
-    color: L.navyHeader,
+    color: L.textPrimary,
+    fontSize: 16,
     fontWeight: '900',
-    fontSize: 14,
-    marginBottom: 2,
+    marginBottom: 4,
   },
   ratingSubtitle: {
-    color: L.textMuted,
-    fontSize: 10.5,
+    color: L.textSecondary,
+    fontSize: 12,
     textAlign: 'center',
-    lineHeight: 14,
-    marginBottom: 12,
+    marginBottom: 14,
   },
   starsRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
-    marginBottom: 12,
+    marginBottom: 14,
   },
   feedbackInput: {
     width: '100%',
-    backgroundColor: L.bg,
-    borderRadius: 10,
+    minHeight: 72,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: L.cardBorder,
-    padding: 8,
+    borderRadius: 14,
+    padding: 12,
     color: L.textPrimary,
-    fontSize: 11,
-    minHeight: 48,
-    marginBottom: 12,
+    fontSize: 12.5,
+    textAlignVertical: 'top',
+    marginBottom: 14,
   },
-  submitRatingBtn: {
+  submitRatingCta: {
     width: '100%',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  submitRatingGrad: {
-    paddingVertical: 9,
+    height: 44,
+    borderRadius: 13,
+    backgroundColor: '#F59E0B',
+    borderBottomWidth: 3.5,
+    borderBottomColor: '#B45309',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  submitRatingText: {
-    color: L.gold,
+  submitRatingTxt: {
+    color: L.navy,
+    fontSize: 13,
     fontWeight: '900',
-    fontSize: 11.5,
+  },
+
+  // Toast
+  toastWrap: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 160,
+    alignItems: 'center',
+    zIndex: 80,
+  },
+  toastPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: L.navy,
+    borderWidth: 1,
+    borderColor: 'rgba(253, 224, 71, 0.45)',
+    paddingHorizontal: 15,
+    paddingVertical: 9.5,
+    borderRadius: 15,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.25,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  toastText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
   },
 });
-
