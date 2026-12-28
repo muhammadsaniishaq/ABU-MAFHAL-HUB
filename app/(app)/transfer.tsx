@@ -15,6 +15,7 @@ import {
     Image,
     FlatList,
     Animated,
+    Easing,
     RefreshControl,
 } from 'react-native';
 import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -48,72 +49,77 @@ import {
     cleanNigerianDigits,
 } from '../../components/nin/NinSpotlightGuide';
 
-// ─── Design Tokens (Royal Navy + Luxury Gold + Clean Light Surface) ──────────
+// ─── 2026 Flagship Neo-Bank Design System ────────────────────────────────────
 const T = {
-    bg: '#F4F7FB',
-    card: '#FFFFFF',
-    cardBorder: '#CBD5E1',
-    navyDark: '#050C1F',
-    navy: '#0D1B3E',
-    navyMid: '#162C63',
+    bg: '#F1F5FA',
+    surface: '#FFFFFF',
+    surfaceSoft: '#F8FAFC',
+    border: '#E2E8F0',
+    borderStrong: '#CBD5E1',
+    obsidian: '#050B18',
+    navy: '#0B1736',
+    royal: '#152C6B',
+    sapphire: '#2563EB',
     gold: '#F5A623',
+    goldBright: '#FBBF24',
     goldDark: '#D97706',
     goldDeep: '#92400E',
-    goldSoft: '#FEF3C7',
+    goldSoft: '#FFFBEB',
     goldBorder: '#FDE68A',
     emerald: '#10B981',
     emeraldDark: '#059669',
     emeraldSoft: '#ECFDF5',
-    sky: '#0284C7',
+    sky: '#0EA5E9',
     skySoft: '#E0F2FE',
     indigo: '#4F46E5',
     indigoSoft: '#EEF2FF',
-    danger: '#DC2626',
+    violet: '#7C3AED',
+    violetSoft: '#F5F3FF',
+    danger: '#EF4444',
+    dangerDark: '#DC2626',
     dangerSoft: '#FEF2F2',
-    textPrimary: '#0F172A',
-    textSecondary: '#475569',
-    textMuted: '#64748B',
-    borderLight: '#E2E8F0',
-    surfaceMuted: '#F8FAFC',
+    ink: '#0A1328',
+    inkSub: '#475569',
+    inkMuted: '#64748B',
 };
 
 const TRANSFER_TOUR_STEPS: NinTourStep[] = [
     {
         key: 'wallet',
         icon: 'wallet',
-        accent: ['#0D1B3E', '#1E3A8A'],
-        accentColor: '#F59E0B',
+        accent: ['#0B1736', '#1D4ED8'],
+        accentColor: '#F5A623',
         tag: 'STEP 1 • LIVE WALLET SYNC',
-        title: 'Live Transferable Balance',
-        desc: 'Your ABU MAFHAL balance updates automatically before and after every Bank or Member transfer. Tap anytime to top up your wallet.',
+        title: 'Real-Time Wallet Balance',
+        desc: 'Your balance stays synced automatically before and after every Bank or Member transfer. Tap anytime to top up.',
     },
     {
         key: 'pass',
-        icon: 'shield-checkmark',
-        accent: ['#065F46', '#059669'],
+        icon: 'sparkles',
+        accent: ['#065F46', '#10B981'],
         accentColor: '#10B981',
-        tag: 'STEP 2 • 3D FLIPPABLE PASS',
-        title: 'Flip 3D for Fees & Daily Limits',
-        desc: 'Front shows your live wallet, clearance status & quick shortcuts (Fund, QR Pay, Beneficiaries). Tap Flip 3D to check NIBSS fees & your live 24-hour transfer limit meter.',
+        tag: 'STEP 2 • 3D HOLOGRAPHIC PASS',
+        title: 'Flip 3D Card & Quick Dock',
+        desc: 'Tap your 3D metallic card to reveal live NIBSS transfer fees and your real-time 24-hour spending limit meter. Use the 4 glowing dock icons below for 1-tap shortcuts.',
     },
     {
         key: 'modeTabs',
         icon: 'swap-horizontal',
-        accent: ['#1E3A8A', '#2563EB'],
+        accent: ['#1E3A8A', '#3B82F6'],
         accentColor: '#3B82F6',
-        tag: 'STEP 3 • DUAL CHANNELS',
-        title: 'NIBSS Bank or ₦0 Member P2P',
-        desc: 'Send instantly to any Nigerian bank via NIBSS, or switch to "To Member" for 100% FREE instant wallet-to-wallet transfers using phone, email, or contacts.',
+        tag: 'STEP 3 • SLIDING CHANNEL PILL',
+        title: 'Bank Transfer or ₦0 Member P2P',
+        desc: 'Glide seamlessly between instant NIBSS Nigerian bank settlements and 100% FREE member-to-member wallet transfers.',
     },
     {
         key: 'form',
         icon: 'paper-plane',
-        accent: ['#92400E', '#D97706'],
+        accent: ['#92400E', '#F59E0B'],
         accentColor: '#F59E0B',
-        tag: 'STEP 4 • SMART PASTE & 1-TAP REPEAT',
-        title: 'Auto-Detect Bank, Cloud Favorites & Receipts',
-        desc: 'Tap Smart Paste to auto-detect both 10-digit account & bank name, star recipients to your cloud Beneficiaries Vault, repeat past transfers in 1 tap, and share PDF/PNG receipts.',
-        finishLabel: 'Start Transfer 🚀',
+        tag: 'STEP 4 • SMART BANK VISUAL GRID',
+        title: 'Smart Paste, Visual Banks & 1-Tap Repeat',
+        desc: 'Paste any account text to auto-detect both NUBAN & bank name, pick popular banks from the icon grid, star cloud favorites, and download official PDF/PNG receipts.',
+        finishLabel: 'Start Sending ⚡',
     },
 ];
 
@@ -121,6 +127,7 @@ export interface BankItem {
     id: string;
     code: string;
     name: string;
+    shortName?: string;
     slug?: string;
     logo?: string;
     color?: string;
@@ -177,27 +184,27 @@ const VERIFIED_BANK_LOGOS: Record<string, string> = {
 };
 
 const DEFAULT_BANKS: BankItem[] = [
-    { id: '171', code: '999992', name: 'OPay Digital Services (OPay)', logo: VERIFIED_BANK_LOGOS['999992'], color: '#00B050' },
-    { id: '169', code: '999991', name: 'PalmPay', logo: VERIFIED_BANK_LOGOS['999991'], color: '#662D91' },
-    { id: '688', code: '50515', name: 'Moniepoint MFB', logo: VERIFIED_BANK_LOGOS['50515'], color: '#0056D2' },
-    { id: '168', code: '50211', name: 'Kuda Bank', logo: VERIFIED_BANK_LOGOS['50211'], color: '#40196D' },
-    { id: '9', code: '058', name: 'Guaranty Trust Bank (GTBank)', logo: VERIFIED_BANK_LOGOS['058'], color: '#E03C31' },
-    { id: '21', code: '057', name: 'Zenith Bank', logo: VERIFIED_BANK_LOGOS['057'], color: '#D42E12' },
-    { id: '1', code: '044', name: 'Access Bank', logo: VERIFIED_BANK_LOGOS['044'], color: '#0033A1' },
-    { id: '7', code: '011', name: 'First Bank of Nigeria', logo: VERIFIED_BANK_LOGOS['011'], color: '#003B70' },
-    { id: '20', code: '033', name: 'United Bank for Africa (UBA)', logo: VERIFIED_BANK_LOGOS['033'], color: '#C8102E' },
-    { id: '17', code: '232', name: 'Sterling Bank', logo: VERIFIED_BANK_LOGOS['232'], color: '#E31B23' },
-    { id: '19', code: '035', name: 'Wema Bank (ALAT)', logo: VERIFIED_BANK_LOGOS['035'], color: '#781848' },
-    { id: '6', code: '070', name: 'Fidelity Bank', logo: VERIFIED_BANK_LOGOS['070'], color: '#1B365D' },
-    { id: '8', code: '214', name: 'First City Monument Bank (FCMB)', logo: VERIFIED_BANK_LOGOS['214'], color: '#5B2C82' },
-    { id: '18', code: '032', name: 'Union Bank of Nigeria', logo: VERIFIED_BANK_LOGOS['032'], color: '#009FE3' },
-    { id: '16', code: '221', name: 'Stanbic IBTC Bank', logo: VERIFIED_BANK_LOGOS['221'], color: '#0033A0' },
-    { id: '14', code: '076', name: 'Polaris Bank', logo: VERIFIED_BANK_LOGOS['076'], color: '#5C2D91' },
-    { id: '166', code: '302', name: 'TAJ Bank', logo: VERIFIED_BANK_LOGOS['302'], color: '#C41230' },
-    { id: '167', code: '301', name: 'Jaiz Bank', logo: VERIFIED_BANK_LOGOS['301'], color: '#047857' },
-    { id: '5', code: '050', name: 'Ecobank Nigeria', logo: VERIFIED_BANK_LOGOS['050'], color: '#005C8A' },
-    { id: '11', code: '082', name: 'Keystone Bank', logo: VERIFIED_BANK_LOGOS['082'], color: '#002B49' },
-    { id: '303', code: '303', name: 'Lotus Bank', logo: VERIFIED_BANK_LOGOS['303'], color: '#0A3B32' },
+    { id: '171', code: '999992', name: 'OPay Digital Services (OPay)', shortName: 'OPay', logo: VERIFIED_BANK_LOGOS['999992'], color: '#00B050' },
+    { id: '169', code: '999991', name: 'PalmPay', shortName: 'PalmPay', logo: VERIFIED_BANK_LOGOS['999991'], color: '#662D91' },
+    { id: '688', code: '50515', name: 'Moniepoint MFB', shortName: 'Moniepoint', logo: VERIFIED_BANK_LOGOS['50515'], color: '#0056D2' },
+    { id: '168', code: '50211', name: 'Kuda Bank', shortName: 'Kuda', logo: VERIFIED_BANK_LOGOS['50211'], color: '#40196D' },
+    { id: '9', code: '058', name: 'Guaranty Trust Bank (GTBank)', shortName: 'GTBank', logo: VERIFIED_BANK_LOGOS['058'], color: '#E03C31' },
+    { id: '21', code: '057', name: 'Zenith Bank', shortName: 'Zenith', logo: VERIFIED_BANK_LOGOS['057'], color: '#D42E12' },
+    { id: '1', code: '044', name: 'Access Bank', shortName: 'Access', logo: VERIFIED_BANK_LOGOS['044'], color: '#0033A1' },
+    { id: '20', code: '033', name: 'United Bank for Africa (UBA)', shortName: 'UBA', logo: VERIFIED_BANK_LOGOS['033'], color: '#C8102E' },
+    { id: '7', code: '011', name: 'First Bank of Nigeria', shortName: 'FirstBank', logo: VERIFIED_BANK_LOGOS['011'], color: '#003B70' },
+    { id: '17', code: '232', name: 'Sterling Bank', shortName: 'Sterling', logo: VERIFIED_BANK_LOGOS['232'], color: '#E31B23' },
+    { id: '19', code: '035', name: 'Wema Bank (ALAT)', shortName: 'Wema', logo: VERIFIED_BANK_LOGOS['035'], color: '#781848' },
+    { id: '6', code: '070', name: 'Fidelity Bank', shortName: 'Fidelity', logo: VERIFIED_BANK_LOGOS['070'], color: '#1B365D' },
+    { id: '8', code: '214', name: 'First City Monument Bank (FCMB)', shortName: 'FCMB', logo: VERIFIED_BANK_LOGOS['214'], color: '#5B2C82' },
+    { id: '18', code: '032', name: 'Union Bank of Nigeria', shortName: 'Union', logo: VERIFIED_BANK_LOGOS['032'], color: '#009FE3' },
+    { id: '16', code: '221', name: 'Stanbic IBTC Bank', shortName: 'Stanbic', logo: VERIFIED_BANK_LOGOS['221'], color: '#0033A0' },
+    { id: '14', code: '076', name: 'Polaris Bank', shortName: 'Polaris', logo: VERIFIED_BANK_LOGOS['076'], color: '#5C2D91' },
+    { id: '166', code: '302', name: 'TAJ Bank', shortName: 'TAJ', logo: VERIFIED_BANK_LOGOS['302'], color: '#C41230' },
+    { id: '167', code: '301', name: 'Jaiz Bank', shortName: 'Jaiz', logo: VERIFIED_BANK_LOGOS['301'], color: '#047857' },
+    { id: '5', code: '050', name: 'Ecobank Nigeria', shortName: 'Ecobank', logo: VERIFIED_BANK_LOGOS['050'], color: '#005C8A' },
+    { id: '11', code: '082', name: 'Keystone Bank', shortName: 'Keystone', logo: VERIFIED_BANK_LOGOS['082'], color: '#002B49' },
+    { id: '303', code: '303', name: 'Lotus Bank', shortName: 'Lotus', logo: VERIFIED_BANK_LOGOS['303'], color: '#0A3B32' },
 ];
 
 const BANK_KEYWORD_HINTS: Array<{ keywords: string[]; code: string }> = [
@@ -225,8 +232,79 @@ const BANK_KEYWORD_HINTS: Array<{ keywords: string[]; code: string }> = [
 ];
 
 export const MIN_TRANSFER_AMOUNT = 100;
-const QUICK_AMOUNTS = [500, 1000, 2000, 5000, 10000, 20000, 50000];
-const NARRATION_PRESETS = ['Support', 'Payment', 'Bill', 'Business', 'Family', 'Gift'];
+const QUICK_AMOUNTS = [1000, 2000, 5000, 10000, 20000, 50000, 100000];
+const NARRATION_PRESETS = [
+    { label: 'Support', icon: 'heart-outline' as const },
+    { label: 'Payment', icon: 'card-outline' as const },
+    { label: 'Business', icon: 'briefcase-outline' as const },
+    { label: 'Family', icon: 'home-outline' as const },
+    { label: 'Bill', icon: 'receipt-outline' as const },
+    { label: 'Gift', icon: 'gift-outline' as const },
+];
+
+// ─── Ultra-Modern 3D Glossy Gradient Squircle Icon Badge ─────────────────────
+function Glass3DIcon({
+    name,
+    colors,
+    size = 40,
+    iconSize = 19,
+    iconColor = '#FFFFFF',
+    glowColor,
+}: {
+    name: keyof typeof Ionicons.glyphMap;
+    colors: [string, string];
+    size?: number;
+    iconSize?: number;
+    iconColor?: string;
+    glowColor?: string;
+}) {
+    const radius = Math.round(size * 0.34);
+    return (
+        <View
+            style={{
+                width: size,
+                height: size,
+                borderRadius: radius,
+                shadowColor: glowColor || colors[0],
+                shadowOffset: { width: 0, height: 6 },
+                shadowOpacity: 0.28,
+                shadowRadius: 10,
+                elevation: 5,
+            }}
+        >
+            <LinearGradient
+                colors={colors}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={{
+                    flex: 1,
+                    borderRadius: radius,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderWidth: 1,
+                    borderColor: 'rgba(255,255,255,0.32)',
+                    overflow: 'hidden',
+                }}
+            >
+                {/* Specular glass top highlight */}
+                <View
+                    pointerEvents="none"
+                    style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: '44%',
+                        backgroundColor: 'rgba(255,255,255,0.18)',
+                        borderTopLeftRadius: radius,
+                        borderTopRightRadius: radius,
+                    }}
+                />
+                <Ionicons name={name} size={iconSize} color={iconColor} />
+            </LinearGradient>
+        </View>
+    );
+}
 
 // Safe cross-platform clipboard helpers
 async function safeCopyText(text: string): Promise<boolean> {
@@ -258,8 +336,8 @@ async function safeReadClipboard(): Promise<string> {
     }
 }
 
-// Safe Bank Logo Component
-function BankLogoBadge({ bank, size = 26 }: { bank: BankItem; size?: number }) {
+// Crisp Bank Logo Tile with Colored Fallback Ring
+function BankLogoBadge({ bank, size = 30 }: { bank: BankItem; size?: number }) {
     const [imgFailed, setImgFailed] = useState(false);
     const logoUri = VERIFIED_BANK_LOGOS[bank.code] || bank.logo;
 
@@ -268,19 +346,19 @@ function BankLogoBadge({ bank, size = 26 }: { bank: BankItem; size?: number }) {
     }, [bank.code, bank.logo]);
 
     if (!logoUri || imgFailed) {
-        const initial = (bank.name || 'B').charAt(0).toUpperCase();
+        const initial = (bank.shortName || bank.name || 'B').charAt(0).toUpperCase();
         const bg = bank.color || T.navy;
         return (
             <View
                 style={{
                     width: size,
                     height: size,
-                    borderRadius: size / 2,
+                    borderRadius: Math.round(size * 0.36),
                     backgroundColor: bg,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    borderWidth: 1,
-                    borderColor: 'rgba(245, 166, 35, 0.45)',
+                    borderWidth: 1.5,
+                    borderColor: 'rgba(255,255,255,0.5)',
                 }}
             >
                 <Text style={{ color: '#FFFFFF', fontSize: size * 0.44, fontWeight: '900' }}>{initial}</Text>
@@ -293,7 +371,7 @@ function BankLogoBadge({ bank, size = 26 }: { bank: BankItem; size?: number }) {
             style={{
                 width: size,
                 height: size,
-                borderRadius: size / 2,
+                borderRadius: Math.round(size * 0.36),
                 backgroundColor: '#FFFFFF',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -304,7 +382,7 @@ function BankLogoBadge({ bank, size = 26 }: { bank: BankItem; size?: number }) {
         >
             <Image
                 source={{ uri: logoUri }}
-                style={{ width: size * 0.84, height: size * 0.84, resizeMode: 'contain' }}
+                style={{ width: size * 0.78, height: size * 0.78, resizeMode: 'contain' }}
                 onError={() => setImgFailed(true)}
             />
         </View>
@@ -503,11 +581,15 @@ export default function TransferScreen() {
     const insets = useSafeAreaInsets();
     const { settings } = useAppSettings();
 
-    // Flagship 3D Spotlight Guide & Entrance / Flip Animations (strictly above early returns)
-    const guide = useNinSpotlightGuide('@transfer_hub_spotlight_v2', TRANSFER_TOUR_STEPS);
+    // Flagship 3D Spotlight Guide & Motion Values (strictly above early returns)
+    const guide = useNinSpotlightGuide('@transfer_hub_spotlight_v3', TRANSFER_TOUR_STEPS);
     const [passFlipped, setPassFlipped] = useState(false);
     const passFlipAnim = useRef(new Animated.Value(0)).current;
     const entranceAnim = useRef(new Animated.Value(0)).current;
+    const shimmerAnim = useRef(new Animated.Value(0)).current;
+    const pulseAnim = useRef(new Animated.Value(1)).current;
+    const tabSlideAnim = useRef(new Animated.Value(0)).current;
+    const [segmentWidth, setSegmentWidth] = useState(0);
     const [refreshing, setRefreshing] = useState(false);
 
     // Floating Toast Banner
@@ -519,17 +601,47 @@ export default function TransferScreen() {
         toastTimerRef.current = setTimeout(() => setToastMsg(null), 2600);
     }, []);
 
+    // Entrance + Silky Card Shimmer + Live Status Pulse
     useEffect(() => {
         Animated.spring(entranceAnim, {
             toValue: 1,
             friction: 8,
-            tension: 54,
+            tension: 52,
             useNativeDriver: true,
         }).start();
+
+        const shimmerLoop = Animated.loop(
+            Animated.sequence([
+                Animated.timing(shimmerAnim, {
+                    toValue: 1,
+                    duration: 2800,
+                    easing: Easing.inOut(Easing.ease),
+                    useNativeDriver: true,
+                }),
+                Animated.delay(2400),
+                Animated.timing(shimmerAnim, {
+                    toValue: 0,
+                    duration: 0,
+                    useNativeDriver: true,
+                }),
+            ])
+        );
+        shimmerLoop.start();
+
+        const pulseLoop = Animated.loop(
+            Animated.sequence([
+                Animated.timing(pulseAnim, { toValue: 1.35, duration: 900, useNativeDriver: true }),
+                Animated.timing(pulseAnim, { toValue: 1, duration: 900, useNativeDriver: true }),
+            ])
+        );
+        pulseLoop.start();
+
         return () => {
+            shimmerLoop.stop();
+            pulseLoop.stop();
             if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
         };
-    }, [entranceAnim]);
+    }, [entranceAnim, shimmerAnim, pulseAnim]);
 
     const handleTogglePassFlip = useCallback(() => {
         if (Platform.OS !== 'web') {
@@ -540,7 +652,7 @@ export default function TransferScreen() {
         Animated.spring(passFlipAnim, {
             toValue: next ? 1 : 0,
             friction: 7,
-            tension: 58,
+            tension: 56,
             useNativeDriver: true,
         }).start();
     }, [passFlipped, passFlipAnim]);
@@ -549,9 +661,22 @@ export default function TransferScreen() {
     const passBackRotate = passFlipAnim.interpolate({ inputRange: [0, 1], outputRange: ['180deg', '360deg'] });
     const passFrontOpacity = passFlipAnim.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [1, 1, 0, 0] });
     const passBackOpacity = passFlipAnim.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [0, 0, 1, 1] });
+    const shimmerTranslate = shimmerAnim.interpolate({ inputRange: [0, 1], outputRange: [-260, 420] });
 
     // Mode: 'bank' = Bank Account Settlement | 'p2p' = Member-to-Member
     const [activeTab, setActiveTab] = useState<'bank' | 'p2p'>('bank');
+
+    const switchTab = useCallback((nextTab: 'bank' | 'p2p') => {
+        setActiveTab(nextTab);
+        setTransferError(null);
+        Animated.spring(tabSlideAnim, {
+            toValue: nextTab === 'bank' ? 0 : 1,
+            friction: 8,
+            tension: 75,
+            useNativeDriver: true,
+        }).start();
+        if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }, [tabSlideAnim]);
 
     // User & Wallet States
     const [currentUserId, setCurrentUserId] = useState<string>('');
@@ -656,7 +781,7 @@ export default function TransferScreen() {
         setIsUserInsufficientBalance(isUserBal);
     }, []);
 
-    // Helper: Match a bank object by code or fuzzy name
+    // Match a bank object by code or fuzzy name
     const findBankMatch = useCallback((bankNameOrCode?: string, fallbackCode?: string): BankItem | null => {
         if (!bankNameOrCode && !fallbackCode) return null;
         if (fallbackCode) {
@@ -666,13 +791,11 @@ export default function TransferScreen() {
         const raw = String(bankNameOrCode || '').trim().toLowerCase();
         if (!raw) return null;
 
-        // Exact / partial match against banksList
         const direct = banksList.find(
             (b) => b.name.toLowerCase() === raw || b.name.toLowerCase().includes(raw) || raw.includes(b.name.toLowerCase().split(' ')[0])
         );
         if (direct) return direct;
 
-        // Keyword hint detection (OPay, GTB, PalmPay, Moniepoint, etc.)
         for (const hint of BANK_KEYWORD_HINTS) {
             if (hint.keywords.some((kw) => raw.includes(kw))) {
                 const found = banksList.find((b) => b.code === hint.code) || DEFAULT_BANKS.find((b) => b.code === hint.code);
@@ -682,7 +805,7 @@ export default function TransferScreen() {
         return null;
     }, [banksList]);
 
-    // Apply incoming deep-link params (e.g. from Beneficiaries Vault -> Pay)
+    // Deep-link params (e.g. from Beneficiaries Vault -> Pay)
     const appliedParamsRef = useRef<string>('');
     useEffect(() => {
         const key = `${params.tab || ''}|${params.accountNumber || ''}|${params.bankName || ''}|${params.bankCode || ''}|${params.recipient || ''}|${params.amount || ''}`;
@@ -690,10 +813,10 @@ export default function TransferScreen() {
         appliedParamsRef.current = key;
 
         if (params.tab === 'p2p' || params.recipient) {
-            setActiveTab('p2p');
+            switchTab('p2p');
             if (params.recipient) setRecipientQuery(String(params.recipient));
         } else if (params.accountNumber) {
-            setActiveTab('bank');
+            switchTab('bank');
             const digits = String(params.accountNumber).replace(/\D/g, '').slice(0, 10);
             if (digits) setAccountNumber(digits);
             const matched = findBankMatch(params.bankName, params.bankCode);
@@ -704,7 +827,7 @@ export default function TransferScreen() {
         if (params.amount) {
             setAmount(String(params.amount).replace(/[^0-9.]/g, ''));
         }
-    }, [params, findBankMatch, showToast]);
+    }, [params, findBankMatch, showToast, switchTab]);
 
     // 24-Hour Cooldown Countdown Timer
     useEffect(() => {
@@ -762,26 +885,21 @@ export default function TransferScreen() {
     const mergedBankBeneficiaries = useMemo(() => {
         const seen = new Set<string>();
         const out: RecentBeneficiary[] = [];
-        // Cloud favorites first
         for (const c of cloudBankBeneficiaries) {
-            const key = `${c.accountNumber}`;
-            if (c.accountNumber && !seen.has(key)) {
-                seen.add(key);
+            if (c.accountNumber && !seen.has(c.accountNumber)) {
+                seen.add(c.accountNumber);
                 out.push(c);
             }
         }
-        // Local recents second
         for (const l of localRecentBeneficiaries) {
-            const key = `${l.accountNumber}`;
-            if (l.accountNumber && !seen.has(key)) {
-                seen.add(key);
+            if (l.accountNumber && !seen.has(l.accountNumber)) {
+                seen.add(l.accountNumber);
                 out.push(l);
             }
         }
         return out.slice(0, 12);
     }, [cloudBankBeneficiaries, localRecentBeneficiaries]);
 
-    // Check if current verified bank account is saved in Cloud Beneficiaries
     const matchingCloudBeneficiary = useMemo(() => {
         const cleanAcc = accountNumber.trim();
         if (cleanAcc.length !== 10) return null;
@@ -790,7 +908,6 @@ export default function TransferScreen() {
 
     const isSavedFavorite = Boolean(matchingCloudBeneficiary);
 
-    // Load local scoped recents
     const getBeneficiaryKey = (userId: string) => `@recent_beneficiaries_${userId}`;
     const getP2PKey = (userId: string) => `@recent_p2p_${userId}`;
 
@@ -1036,9 +1153,7 @@ export default function TransferScreen() {
         if (numAmount < MIN_TRANSFER_AMOUNT) return false;
         if (exceedsSingleLimit || exceedsDailyLimit) return false;
         if (totalDebit > userBalance) return false;
-        if (activeTab === 'p2p') {
-            return !!matchedUser;
-        }
+        if (activeTab === 'p2p') return !!matchedUser;
         return !!selectedBank && accountNumber.trim().length === 10 && !!accountName.trim();
     }, [
         isDeviceVerified, isKycLoading, isTier3Qualified, isTransferUnlocked,
@@ -1087,7 +1202,7 @@ export default function TransferScreen() {
         }
     }, [accountNumber, selectedBank, settings?.transfer_provider]);
 
-    // Smart Paste for Bank Account (detects BOTH 10-digit NUBAN & bank name from clipboard text!)
+    // Smart Paste for Bank Account (auto-detects BOTH 10-digit NUBAN & bank name!)
     const handleSmartPasteBank = async () => {
         const raw = await safeReadClipboard();
         if (!raw.trim()) {
@@ -1104,18 +1219,17 @@ export default function TransferScreen() {
         }
         setAccountNumber(cleaned);
 
-        // Try auto-detecting bank name mentioned in pasted text!
         const detectedBank = findBankMatch(raw);
         if (detectedBank) {
             setSelectedBank(detectedBank);
-            showToast(`Detected ${cleaned} • ${detectedBank.name.split(' ')[0]} ⚡`);
+            showToast(`Auto-detected ${cleaned} • ${detectedBank.shortName || detectedBank.name.split(' ')[0]} ⚡`);
         } else {
             showToast(`Pasted ${cleaned}`);
         }
         if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     };
 
-    // Smart Paste for P2P Member (cleans +234 / spaces / dashes for phones OR keeps email/username)
+    // Smart Paste for P2P Member
     const handleSmartPasteP2P = async () => {
         const raw = (await safeReadClipboard()).trim();
         if (!raw) {
@@ -1139,7 +1253,7 @@ export default function TransferScreen() {
         if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     };
 
-    // Native Phone Contacts Picker for P2P Member Transfer
+    // Native Phone Contacts Picker for P2P
     const handlePickPhoneContact = async () => {
         if (Platform.OS === 'web') {
             showToast('Contacts picker is available on Android & iOS');
@@ -1174,7 +1288,7 @@ export default function TransferScreen() {
         }
     };
 
-    // Cloud-Synced Favorite Beneficiary Toggle (syncs directly with Supabase `beneficiaries` table!)
+    // Cloud-Synced Favorite Beneficiary Toggle
     const handleToggleFavoriteBeneficiary = async () => {
         if (!accountNumber || !selectedBank || !accountName || !currentUserId || savingFavorite) return;
         setSavingFavorite(true);
@@ -1187,7 +1301,7 @@ export default function TransferScreen() {
                     .eq('id', matchingCloudBeneficiary.cloudId)
                     .eq('user_id', currentUserId);
                 setCloudBankBeneficiaries((prev) => prev.filter((b) => b.cloudId !== matchingCloudBeneficiary.cloudId));
-                showToast('Removed from Saved Beneficiaries');
+                showToast('Removed from Cloud Vault');
             } else {
                 const { data, error } = await supabase
                     .from('beneficiaries')
@@ -1214,7 +1328,7 @@ export default function TransferScreen() {
                         ...prev,
                     ]);
                     await saveRecentBeneficiary(accountNumber.trim(), accountName.trim(), selectedBank.code, selectedBank.name);
-                    showToast('Saved to Cloud Beneficiaries Vault ★');
+                    showToast('Saved to Beneficiaries Vault ★');
                 } else {
                     await saveRecentBeneficiary(accountNumber.trim(), accountName.trim(), selectedBank.code, selectedBank.name);
                     showToast('Saved to Recent Beneficiaries ★');
@@ -1267,7 +1381,7 @@ export default function TransferScreen() {
         return () => clearTimeout(timer);
     }, [accountNumber, selectedBank, handleVerifyBeneficiary]);
 
-    // Debounced Search for P2P Member (smart phone/email/username normalization)
+    // Debounced Search for P2P Member
     useEffect(() => {
         const raw = recipientQuery.trim();
         if (raw.length < 3) {
@@ -1324,7 +1438,6 @@ export default function TransferScreen() {
         return () => clearTimeout(timer);
     }, [recipientQuery, currentUserId]);
 
-    // Quick Select Beneficiary Chip
     const handleSelectRecentBeneficiary = (b: RecentBeneficiary) => {
         const bankMatch = findBankMatch(b.bankName, b.bankCode) || {
             id: b.bankCode || b.bankName,
@@ -1332,16 +1445,14 @@ export default function TransferScreen() {
             name: b.bankName,
             logo: VERIFIED_BANK_LOGOS[b.bankCode],
         };
-        setActiveTab('bank');
+        switchTab('bank');
         setSelectedBank(bankMatch);
         setAccountNumber(b.accountNumber);
         setAccountName(b.accountName);
         setResolveError(null);
         showToast(`Selected ${b.accountName.split(' ')[0]}`);
-        if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     };
 
-    // 1-Tap Repeat Transfer ("Send Again") from History or Receipt Modal
     const handleRepeatTransfer = (info: {
         isP2P: boolean;
         accountNumber?: string;
@@ -1352,10 +1463,10 @@ export default function TransferScreen() {
     }) => {
         setSuccessModalVisible(false);
         if (info.isP2P) {
-            setActiveTab('p2p');
+            switchTab('p2p');
             if (info.accountName) setRecipientQuery(info.accountName);
         } else {
-            setActiveTab('bank');
+            switchTab('bank');
             const bankMatch = findBankMatch(info.bankName, info.bankCode);
             if (bankMatch) setSelectedBank(bankMatch);
             if (info.accountNumber && info.accountNumber.replace(/\D/g, '').length === 10) {
@@ -1366,12 +1477,11 @@ export default function TransferScreen() {
         if (info.amount && info.amount >= MIN_TRANSFER_AMOUNT) {
             setAmount(String(Math.round(info.amount)));
         }
-        guide.scrollViewRef.current?.scrollTo({ y: 200, animated: true });
-        showToast('Transfer details loaded — confirm amount ⚡');
+        guide.scrollViewRef.current?.scrollTo({ y: 240, animated: true });
+        showToast('Transfer details loaded ⚡');
         if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     };
 
-    // Open Past Receipt from History (uses real `tx.details`!)
     const handleOpenHistoryReceipt = (tx: any) => {
         const info = extractHistoryTxInfo(tx);
         setLastTxDetails({
@@ -1393,7 +1503,7 @@ export default function TransferScreen() {
         if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     };
 
-    // Initiate Transfer (Opens Executive Confirmation Modal)
+    // Initiate Transfer
     const handleInitiateTransfer = () => {
         if (isDeviceVerified === false) {
             setShowDevice2FAModal(true);
@@ -1406,7 +1516,7 @@ export default function TransferScreen() {
         if (!isTier3Qualified) {
             showTransferNotice(
                 'Tier 3 Verification Required 🔒',
-                'Transfer Feature Locked: In compliance with financial security regulations, fund transfers require a Tier 3 Verified Account (Advanced Identity & Proof of Address).',
+                'Transfer Feature Locked: Fund transfers require a Tier 3 Verified Account (Advanced Identity & Proof of Address).',
                 false
             );
             return;
@@ -1422,7 +1532,7 @@ export default function TransferScreen() {
         if (isTransferPending) {
             showTransferNotice(
                 'Application Under Review ⏳',
-                'Your Transfer Activation Application is currently being audited by our Compliance Team. Once approved, a mandatory 24-hour security cooldown begins before transfers unlock.',
+                'Your Transfer Activation Application is currently being audited by our Compliance Team. Once approved, a 24-hour security cooldown begins before transfers unlock.',
                 false
             );
             return;
@@ -1501,30 +1611,18 @@ export default function TransferScreen() {
         setConfirmModalVisible(true);
     };
 
-    // Execute Confirmed Transfer via Edge Function / RPC (100% Preserved Security Pipeline)
+    // Execute Confirmed Transfer via Edge Function / RPC
     const handleExecuteConfirmedTransfer = async (authPin?: string) => {
         setIsSubmitting(true);
         setTransferError(null);
 
         try {
-            if (isKycLoading || !isTier3Qualified) {
-                throw new Error('Transfer Feature Locked: Fund transfers require a Tier 3 Verified Account.');
-            }
-            if (isTransferNotApplied) {
-                throw new Error('Transfer Activation Required: Please submit your Transfer Activation Application.');
-            }
-            if (isTransferPending) {
-                throw new Error('Application Under Review: Your Transfer Activation Application is currently being audited.');
-            }
-            if (isTransferCooldownActive) {
-                throw new Error(`Security Cooldown Active: Transfers will unlock in ${formatRemainingTime(cooldownRemainingSeconds)}.`);
-            }
-            if (!isTransferUnlocked) {
-                throw new Error('Transfer Locked: Your account has not yet unlocked transfer privileges.');
-            }
-            if (userStatus && userStatus !== 'active') {
-                throw new Error('Your account is currently restricted. Transfers are disabled.');
-            }
+            if (isKycLoading || !isTier3Qualified) throw new Error('Transfer Feature Locked: Fund transfers require a Tier 3 Verified Account.');
+            if (isTransferNotApplied) throw new Error('Transfer Activation Required: Please submit your Transfer Activation Application.');
+            if (isTransferPending) throw new Error('Application Under Review: Your Transfer Activation Application is currently being audited.');
+            if (isTransferCooldownActive) throw new Error(`Security Cooldown Active: Transfers will unlock in ${formatRemainingTime(cooldownRemainingSeconds)}.`);
+            if (!isTransferUnlocked) throw new Error('Transfer Locked: Your account has not yet unlocked transfer privileges.');
+            if (userStatus && userStatus !== 'active') throw new Error('Your account is currently restricted. Transfers are disabled.');
 
             const currentTotalDebit = totalDebit;
             const currentAmount = numAmount;
@@ -1584,9 +1682,7 @@ export default function TransferScreen() {
 
                 try {
                     const { data: prof } = await supabase.from('profiles').select('balance').eq('id', currentUserId).maybeSingle();
-                    if (prof && prof.balance !== undefined && prof.balance !== null) {
-                        setUserBalance(Number(prof.balance));
-                    }
+                    if (prof && prof.balance !== undefined && prof.balance !== null) setUserBalance(Number(prof.balance));
                 } catch {}
 
                 setLastTxDetails({
@@ -1628,12 +1724,8 @@ export default function TransferScreen() {
                     },
                 });
 
-                if (error) {
-                    throw new Error(error.message || 'Bank settlement connection failed. No funds were debited from your wallet.');
-                }
-                if (!data || data.success !== true || !data.dispatched) {
-                    throw new Error(data?.message || 'Bank transfer was not accepted by the payment gateway. Your wallet was NOT charged.');
-                }
+                if (error) throw new Error(error.message || 'Bank settlement connection failed. No funds were debited from your wallet.');
+                if (!data || data.success !== true || !data.dispatched) throw new Error(data?.message || 'Bank transfer was not accepted by the payment gateway. Your wallet was NOT charged.');
                 if (String(data.status || '').toUpperCase() === 'FAILED' || String(data.status || '').toUpperCase() === 'REJECTED') {
                     throw new Error(data?.message || 'Bank gateway rejected the transfer. Your wallet was NOT charged.');
                 }
@@ -1662,9 +1754,7 @@ export default function TransferScreen() {
 
                 try {
                     const { data: prof } = await supabase.from('profiles').select('balance').eq('id', currentUserId).maybeSingle();
-                    if (prof && prof.balance !== undefined && prof.balance !== null) {
-                        setUserBalance(Number(prof.balance));
-                    }
+                    if (prof && prof.balance !== undefined && prof.balance !== null) setUserBalance(Number(prof.balance));
                 } catch {}
 
                 await saveRecentBeneficiary(accountNumber.trim(), accountName.trim(), selectedBank!.code, selectedBank!.name);
@@ -1690,7 +1780,6 @@ export default function TransferScreen() {
             if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
             if (currentUserId) fetchTransferHistory(currentUserId);
 
-            // Reset form
             setAmount('');
             setNote('');
             setRecipientQuery('');
@@ -1711,9 +1800,7 @@ export default function TransferScreen() {
             if (currentUserId) {
                 try {
                     const { data: prof } = await supabase.from('profiles').select('balance').eq('id', currentUserId).maybeSingle();
-                    if (prof && prof.balance !== undefined && prof.balance !== null) {
-                        setUserBalance(Number(prof.balance));
-                    }
+                    if (prof && prof.balance !== undefined && prof.balance !== null) setUserBalance(Number(prof.balance));
                 } catch {}
             }
 
@@ -1723,7 +1810,7 @@ export default function TransferScreen() {
         }
     };
 
-    // Direct PDF or PNG Share (Works on BOTH Mobile & Web!)
+    // Direct PDF or PNG Share (Works on BOTH Mobile & Web)
     const handleShareReceiptFormat = async (format: 'pdf' | 'png') => {
         if (!lastTxDetails || isSharingFile) return;
         const exportData = buildExportReceiptData(lastTxDetails, currentUserName);
@@ -1772,7 +1859,13 @@ export default function TransferScreen() {
         );
     }, [banksList, bankSearchText]);
 
-    const popularBanks = useMemo(() => banksList.slice(0, 8), [banksList]);
+    const popularBankGrid = useMemo(() => {
+        // Guarantee top 8 iconic Nigerian banks with crisp logos & short names
+        return DEFAULT_BANKS.slice(0, 8).map((def) => {
+            const live = banksList.find((b) => b.code === def.code);
+            return live ? { ...live, shortName: def.shortName, logo: def.logo, color: def.color } : def;
+        });
+    }, [banksList]);
 
     const filteredHistory = useMemo(() => {
         if (historyFilter === 'all') return transferHistory;
@@ -1784,9 +1877,9 @@ export default function TransferScreen() {
     const renderTransferComplianceGate = () => {
         if (isKycLoading) {
             return (
-                <View style={[s.gateCard, { borderColor: T.borderLight, backgroundColor: T.surfaceMuted, alignItems: 'center' }]}>
+                <View style={[s.gateCard, { borderColor: T.border, backgroundColor: T.surfaceSoft, alignItems: 'center' }]}>
                     <ActivityIndicator size="small" color={T.goldDark} />
-                    <Text style={[s.gateSub, { marginTop: 8, textAlign: 'center', color: T.textMuted }]}>
+                    <Text style={[s.gateSub, { marginTop: 8, textAlign: 'center', color: T.inkMuted }]}>
                         Verifying Transfer Security Clearance...
                     </Text>
                 </View>
@@ -1795,27 +1888,27 @@ export default function TransferScreen() {
 
         if (!isTier3Qualified) {
             return (
-                <View style={[s.gateCard, { backgroundColor: '#FFF5F5', borderColor: '#FECACA', borderBottomColor: '#EF4444' }]}>
+                <View style={[s.gateCard, { backgroundColor: '#FFF5F5', borderColor: '#FECACA', borderBottomColor: T.danger }]}>
                     <View style={s.gateHeaderRow}>
-                        <View style={[s.gateIconCircle, { backgroundColor: '#FEE2E2' }]}>
-                            <Ionicons name="lock-closed" size={18} color={T.danger} />
-                        </View>
+                        <Glass3DIcon name="lock-closed" colors={['#EF4444', '#B91C1C']} size={42} iconSize={20} />
                         <View style={{ flex: 1 }}>
                             <View style={s.gateTitleRow}>
                                 <Text style={[s.gateTitle, { color: '#991B1B' }]}>Transfer Privilege Locked</Text>
-                                <View style={[s.gatePill, { backgroundColor: T.danger }]}>
+                                <View style={[s.gatePill, { backgroundColor: T.dangerDark }]}>
                                     <Text style={s.gatePillText}>TIER {userKycTier || 1}</Text>
                                 </View>
                             </View>
                             <Text style={[s.gateSub, { color: '#7F1D1D' }]}>
-                                Fund transfers require a Tier 3 Verified Account (Advanced Identity & Proof of Address). Upgrade now to unlock transfers.
+                                Fund transfers require a Tier 3 Verified Account (Advanced Identity &amp; Proof of Address). Upgrade now to unlock transfers.
                             </Text>
                         </View>
                     </View>
-                    <TouchableOpacity onPress={() => router.push('/(app)/kyc' as any)} style={s.gateGoldBtn} activeOpacity={0.85}>
-                        <Ionicons name="shield-checkmark" size={15} color={T.navyDark} />
-                        <Text style={s.gateGoldBtnText}>UPGRADE TO TIER 3 NOW</Text>
-                        <Ionicons name="arrow-forward" size={14} color={T.navyDark} />
+                    <TouchableOpacity onPress={() => router.push('/(app)/kyc' as any)} activeOpacity={0.86} style={{ marginTop: 14 }}>
+                        <LinearGradient colors={['#F59E0B', '#D97706']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.gateActionGrad}>
+                            <Ionicons name="shield-checkmark" size={16} color={T.obsidian} />
+                            <Text style={s.gateGoldBtnText}>UPGRADE TO TIER 3 NOW</Text>
+                            <Ionicons name="arrow-forward" size={15} color={T.obsidian} />
+                        </LinearGradient>
                     </TouchableOpacity>
                 </View>
             );
@@ -1823,11 +1916,9 @@ export default function TransferScreen() {
 
         if (isTransferNotApplied) {
             return (
-                <View style={[s.gateCard, { backgroundColor: '#FFFBEB', borderColor: T.goldBorder, borderBottomColor: T.goldDark }]}>
+                <View style={[s.gateCard, { backgroundColor: T.goldSoft, borderColor: T.goldBorder, borderBottomColor: T.goldDark }]}>
                     <View style={s.gateHeaderRow}>
-                        <View style={[s.gateIconCircle, { backgroundColor: T.goldSoft }]}>
-                            <Ionicons name="document-text" size={18} color={T.goldDark} />
-                        </View>
+                        <Glass3DIcon name="document-text" colors={['#F59E0B', '#B45309']} size={42} iconSize={20} />
                         <View style={{ flex: 1 }}>
                             <View style={s.gateTitleRow}>
                                 <Text style={[s.gateTitle, { color: T.goldDeep }]}>Activation Required</Text>
@@ -1840,14 +1931,12 @@ export default function TransferScreen() {
                             </Text>
                         </View>
                     </View>
-                    <TouchableOpacity
-                        onPress={() => setShowActivationModal(true)}
-                        style={[s.gateGoldBtn, { backgroundColor: T.navy, borderColor: T.gold }]}
-                        activeOpacity={0.85}
-                    >
-                        <Ionicons name="create-outline" size={15} color={T.gold} />
-                        <Text style={[s.gateGoldBtnText, { color: '#FFFFFF' }]}>APPLY FOR TRANSFER ACTIVATION</Text>
-                        <Ionicons name="arrow-forward" size={14} color={T.gold} />
+                    <TouchableOpacity onPress={() => setShowActivationModal(true)} activeOpacity={0.86} style={{ marginTop: 14 }}>
+                        <LinearGradient colors={[T.navy, T.royal]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.gateActionGrad}>
+                            <Ionicons name="create-outline" size={16} color={T.gold} />
+                            <Text style={[s.gateGoldBtnText, { color: '#FFFFFF' }]}>APPLY FOR TRANSFER ACTIVATION</Text>
+                            <Ionicons name="arrow-forward" size={15} color={T.gold} />
+                        </LinearGradient>
                     </TouchableOpacity>
                 </View>
             );
@@ -1855,11 +1944,9 @@ export default function TransferScreen() {
 
         if (isTransferPending) {
             return (
-                <View style={[s.gateCard, { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0', borderBottomColor: T.emerald }]}>
+                <View style={[s.gateCard, { backgroundColor: T.emeraldSoft, borderColor: '#BBF7D0', borderBottomColor: T.emerald }]}>
                     <View style={s.gateHeaderRow}>
-                        <View style={[s.gateIconCircle, { backgroundColor: '#DCFCE7' }]}>
-                            <Ionicons name="hourglass-outline" size={18} color="#15803D" />
-                        </View>
+                        <Glass3DIcon name="hourglass-outline" colors={['#10B981', '#047857']} size={42} iconSize={20} />
                         <View style={{ flex: 1 }}>
                             <View style={s.gateTitleRow}>
                                 <Text style={[s.gateTitle, { color: '#166534' }]}>Application Under Review</Text>
@@ -1878,11 +1965,9 @@ export default function TransferScreen() {
 
         if (isTransferRejected) {
             return (
-                <View style={[s.gateCard, { backgroundColor: '#FEF2F2', borderColor: '#FCA5A5', borderBottomColor: T.danger }]}>
+                <View style={[s.gateCard, { backgroundColor: T.dangerSoft, borderColor: '#FCA5A5', borderBottomColor: T.dangerDark }]}>
                     <View style={s.gateHeaderRow}>
-                        <View style={[s.gateIconCircle, { backgroundColor: '#FEE2E2' }]}>
-                            <Ionicons name="close-circle" size={18} color={T.danger} />
-                        </View>
+                        <Glass3DIcon name="close-circle" colors={['#EF4444', '#991B1B']} size={42} iconSize={20} />
                         <View style={{ flex: 1 }}>
                             <Text style={[s.gateTitle, { color: '#991B1B' }]}>Activation Declined</Text>
                             <Text style={[s.gateSub, { color: '#7F1D1D' }]}>
@@ -1890,13 +1975,11 @@ export default function TransferScreen() {
                             </Text>
                         </View>
                     </View>
-                    <TouchableOpacity
-                        onPress={() => setShowActivationModal(true)}
-                        style={[s.gateGoldBtn, { backgroundColor: T.danger }]}
-                        activeOpacity={0.85}
-                    >
-                        <Ionicons name="refresh-outline" size={15} color="#FFFFFF" />
-                        <Text style={[s.gateGoldBtnText, { color: '#FFFFFF' }]}>RE-APPLY FOR ACTIVATION</Text>
+                    <TouchableOpacity onPress={() => setShowActivationModal(true)} activeOpacity={0.86} style={{ marginTop: 14 }}>
+                        <LinearGradient colors={['#EF4444', '#B91C1C']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.gateActionGrad}>
+                            <Ionicons name="refresh-outline" size={16} color="#FFFFFF" />
+                            <Text style={[s.gateGoldBtnText, { color: '#FFFFFF' }]}>RE-APPLY FOR ACTIVATION</Text>
+                        </LinearGradient>
                     </TouchableOpacity>
                 </View>
             );
@@ -1904,20 +1987,18 @@ export default function TransferScreen() {
 
         if (isTransferCooldownActive) {
             return (
-                <View style={[s.gateCard, { backgroundColor: '#FFFBEB', borderColor: T.gold, borderBottomColor: T.goldDark }]}>
+                <View style={[s.gateCard, { backgroundColor: T.goldSoft, borderColor: T.gold, borderBottomColor: T.goldDark }]}>
                     <View style={s.gateHeaderRow}>
-                        <View style={[s.gateIconCircle, { backgroundColor: T.goldSoft }]}>
-                            <Ionicons name="shield-checkmark" size={20} color={T.goldDark} />
-                        </View>
+                        <Glass3DIcon name="shield-checkmark" colors={['#F59E0B', '#D97706']} size={42} iconSize={20} />
                         <View style={{ flex: 1 }}>
                             <View style={s.gateTitleRow}>
-                                <Text style={[s.gateTitle, { color: T.goldDeep }]}>Approved • Security Cooldown</Text>
+                                <Text style={[s.gateTitle, { color: T.goldDeep }]}>Approved • 24h Buffer</Text>
                                 <View style={[s.gatePill, { backgroundColor: T.goldDark }]}>
-                                    <Text style={s.gatePillText}>24H BUFFER</Text>
+                                    <Text style={s.gatePillText}>COOLDOWN</Text>
                                 </View>
                             </View>
                             <Text style={[s.gateSub, { color: '#78350F' }]}>
-                                Your transfer privilege is approved! Mandatory anti-theft maturation timer active:
+                                Your transfer privilege is approved! Anti-theft maturation countdown active:
                             </Text>
                         </View>
                     </View>
@@ -1935,151 +2016,216 @@ export default function TransferScreen() {
         return null;
     };
 
-    // ─── Primary Submit CTA Button ────────────────────────────────────────────
+    // ─── Luxury 3D Gradient Submit CTA Button ─────────────────────────────────
     const renderSubmitButton = (tabType: 'bank' | 'p2p') => {
         const isBank = tabType === 'bank';
+
         if (isSubmitting) {
             return (
-                <TouchableOpacity style={[s.submitBtn, s.submitBtnActive]} disabled activeOpacity={1}>
-                    <ActivityIndicator color={T.gold} size="small" />
-                    <Text style={[s.submitBtnText, { marginLeft: 8 }]}>DISPATCHING TRANSFER...</Text>
-                </TouchableOpacity>
+                <View style={s.submitWrap}>
+                    <LinearGradient colors={[T.obsidian, T.navy, T.royal]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.submitGrad}>
+                        <ActivityIndicator color={T.gold} size="small" />
+                        <Text style={s.submitBtnText}>ROUTING ENCRYPTED TRANSFER...</Text>
+                    </LinearGradient>
+                </View>
             );
         }
         if (isKycLoading) {
             return (
-                <TouchableOpacity style={[s.submitBtn, s.submitBtnDisabled]} disabled activeOpacity={1}>
-                    <ActivityIndicator color={T.textMuted} size="small" />
-                    <Text style={[s.submitBtnText, s.submitBtnTextDisabled, { marginLeft: 8 }]}>CHECKING CLEARANCE...</Text>
-                </TouchableOpacity>
+                <View style={[s.submitDisabledBox]}>
+                    <ActivityIndicator color={T.inkMuted} size="small" />
+                    <Text style={s.submitBtnTextDisabled}>CHECKING CLEARANCE...</Text>
+                </View>
             );
         }
         if (!isTier3Qualified) {
             return (
-                <TouchableOpacity onPress={() => router.push('/(app)/kyc' as any)} style={[s.submitBtn, { backgroundColor: '#B45309', borderBottomColor: '#78350F' }]} activeOpacity={0.85}>
-                    <Ionicons name="lock-closed" size={16} color="#FFFFFF" />
-                    <Text style={s.submitBtnText}>UPGRADE TO TIER 3 TO TRANSFER</Text>
+                <TouchableOpacity onPress={() => router.push('/(app)/kyc' as any)} activeOpacity={0.86} style={s.submitWrap}>
+                    <LinearGradient colors={['#D97706', '#B45309']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.submitGrad}>
+                        <Ionicons name="lock-closed" size={17} color="#FFFFFF" />
+                        <Text style={s.submitBtnText}>UPGRADE TO TIER 3 TO TRANSFER</Text>
+                    </LinearGradient>
                 </TouchableOpacity>
             );
         }
         if (isTransferNotApplied) {
             return (
-                <TouchableOpacity onPress={() => setShowActivationModal(true)} style={[s.submitBtn, { backgroundColor: T.goldDark, borderBottomColor: '#92400E' }]} activeOpacity={0.85}>
-                    <Ionicons name="document-text" size={16} color="#FFFFFF" />
-                    <Text style={s.submitBtnText}>APPLY FOR TRANSFER ACTIVATION</Text>
+                <TouchableOpacity onPress={() => setShowActivationModal(true)} activeOpacity={0.86} style={s.submitWrap}>
+                    <LinearGradient colors={['#F59E0B', '#D97706']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.submitGrad}>
+                        <Ionicons name="document-text" size={17} color={T.obsidian} />
+                        <Text style={[s.submitBtnText, { color: T.obsidian }]}>APPLY FOR TRANSFER ACTIVATION</Text>
+                    </LinearGradient>
                 </TouchableOpacity>
             );
         }
         if (isTransferPending) {
             return (
-                <TouchableOpacity style={[s.submitBtn, { backgroundColor: '#475569', borderBottomColor: '#334155' }]} disabled activeOpacity={1}>
-                    <Ionicons name="hourglass-outline" size={16} color="#FFFFFF" />
+                <View style={[s.submitDisabledBox, { backgroundColor: '#475569' }]}>
+                    <Ionicons name="hourglass-outline" size={17} color="#FFFFFF" />
                     <Text style={s.submitBtnText}>APPLICATION UNDER REVIEW</Text>
-                </TouchableOpacity>
+                </View>
             );
         }
         if (isTransferRejected) {
             return (
-                <TouchableOpacity onPress={() => setShowActivationModal(true)} style={[s.submitBtn, { backgroundColor: T.danger, borderBottomColor: '#991B1B' }]} activeOpacity={0.85}>
-                    <Ionicons name="refresh-circle" size={17} color="#FFFFFF" />
-                    <Text style={s.submitBtnText}>RE-APPLY FOR TRANSFER ACTIVATION</Text>
+                <TouchableOpacity onPress={() => setShowActivationModal(true)} activeOpacity={0.86} style={s.submitWrap}>
+                    <LinearGradient colors={['#EF4444', '#B91C1C']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.submitGrad}>
+                        <Ionicons name="refresh-circle" size={18} color="#FFFFFF" />
+                        <Text style={s.submitBtnText}>RE-APPLY FOR TRANSFER ACTIVATION</Text>
+                    </LinearGradient>
                 </TouchableOpacity>
             );
         }
         if (isTransferCooldownActive) {
             return (
-                <TouchableOpacity style={[s.submitBtn, { backgroundColor: T.goldSoft, borderWidth: 1.5, borderColor: T.gold, borderBottomColor: T.goldDark }]} disabled activeOpacity={1}>
+                <View style={[s.submitDisabledBox, { backgroundColor: T.goldSoft, borderWidth: 1.5, borderColor: T.gold }]}>
                     <Ionicons name="timer-outline" size={17} color={T.goldDark} />
                     <Text style={[s.submitBtnText, { color: T.goldDeep }]}>
                         UNLOCKS IN {formatRemainingTime(cooldownRemainingSeconds)}
                     </Text>
-                </TouchableOpacity>
+                </View>
             );
         }
 
         const btnLabel =
             numAmount > 0 && numAmount < MIN_TRANSFER_AMOUNT
-                ? `MINIMUM IS ₦${MIN_TRANSFER_AMOUNT}`
+                ? `Minimum Transfer is ₦${MIN_TRANSFER_AMOUNT}`
                 : exceedsSingleLimit
-                ? `MAX SINGLE LIMIT ₦${maxSingleLimit.toLocaleString()}`
+                ? `Max Single Limit ₦${maxSingleLimit.toLocaleString()}`
                 : exceedsDailyLimit
-                ? 'EXCEEDS DAILY LIMIT'
+                ? 'Exceeds Remaining Daily Limit'
                 : insufficientBalance
-                ? 'INSUFFICIENT WALLET BALANCE'
+                ? 'Insufficient Wallet Balance'
                 : isFormValid
                 ? (isBank
-                    ? `SEND ₦${numAmount.toLocaleString('en-NG')} TO BANK`
-                    : `SEND ₦${numAmount.toLocaleString('en-NG')} (₦0 FEE)`)
-                : (isBank ? 'COMPLETE RECIPIENT & AMOUNT' : 'SELECT MEMBER & AMOUNT');
+                    ? `Send ₦${numAmount.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
+                    : `Send ₦${numAmount.toLocaleString('en-NG', { minimumFractionDigits: 2 })} • FREE`)
+                : (isBank ? 'Enter Recipient & Amount' : 'Select Member & Amount');
+
+        if (!isFormValid) {
+            return (
+                <View style={s.submitDisabledBox}>
+                    <Ionicons name={isBank ? 'paper-plane-outline' : 'flash-outline'} size={17} color={T.inkMuted} />
+                    <Text style={s.submitBtnTextDisabled}>{btnLabel}</Text>
+                </View>
+            );
+        }
 
         return (
-            <TouchableOpacity
-                onPress={handleInitiateTransfer}
-                style={[s.submitBtn, isFormValid ? s.submitBtnActive : s.submitBtnDisabled]}
-                disabled={!isFormValid}
-                activeOpacity={0.85}
-            >
-                <Ionicons
-                    name={isBank ? 'paper-plane' : 'flash'}
-                    size={17}
-                    color={isFormValid ? T.gold : T.textMuted}
-                />
-                <Text style={[s.submitBtnText, !isFormValid && s.submitBtnTextDisabled]}>
-                    {btnLabel}
-                </Text>
-                {isFormValid && <Ionicons name="arrow-forward-circle" size={18} color={T.gold} />}
+            <TouchableOpacity onPress={handleInitiateTransfer} activeOpacity={0.88} style={s.submitWrap}>
+                <LinearGradient
+                    colors={isBank ? [T.obsidian, T.navy, '#1E3A8A'] : ['#064E3B', '#047857', '#10B981']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={s.submitGradActive}
+                >
+                    <Animated.View
+                        pointerEvents="none"
+                        style={[
+                            s.btnShimmerBeam,
+                            { transform: [{ translateX: shimmerTranslate }, { skewX: '-22deg' }] },
+                        ]}
+                    />
+                    <View style={s.submitIconOrb}>
+                        <Ionicons name={isBank ? 'paper-plane' : 'flash'} size={16} color={T.obsidian} />
+                    </View>
+                    <Text style={s.submitBtnText}>{btnLabel}</Text>
+                    <View style={s.submitArrowOrb}>
+                        <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
+                    </View>
+                </LinearGradient>
             </TouchableOpacity>
         );
     };
 
-    // ─── Shared Amount, Narration & Breakdown Studio ──────────────────────────
+    // ─── Revolut / Neo-Bank Centered Hero Amount Studio ───────────────────────
     const renderAmountAndNarrationStudio = () => (
         <View style={s.amountStudioWrap}>
-            <View style={s.fieldHeaderRow}>
-                <Text style={s.fieldLabel}>{activeTab === 'bank' ? '3. Transfer Amount (NGN)' : '2. Transfer Amount (NGN)'}</Text>
-                <Text style={s.fieldLimitHint}>
-                    Avail: ₦{userBalance.toLocaleString('en-NG', { maximumFractionDigits: 0 })}
-                </Text>
-            </View>
-
-            {/* Big Hero ₦ Input */}
-            <View style={[
-                s.heroAmountBox,
-                numAmount >= MIN_TRANSFER_AMOUNT && !insufficientBalance && !exceedsSingleLimit && !exceedsDailyLimit && s.heroAmountBoxActive,
-                (insufficientBalance || exceedsSingleLimit || exceedsDailyLimit) && s.heroAmountBoxError,
-            ]}>
-                <View style={s.heroCurrencyBadge}>
-                    <Text style={s.heroCurrencyTxt}>₦</Text>
+            <View style={s.sectionTitleRow}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Glass3DIcon
+                        name="cash"
+                        colors={['#F59E0B', '#D97706']}
+                        size={28}
+                        iconSize={14}
+                        glowColor="#F59E0B"
+                    />
+                    <Text style={s.sectionTitleTxt}>Amount &amp; Remark</Text>
                 </View>
-                <TextInput
-                    style={s.heroAmountInput}
-                    placeholder="0.00"
-                    placeholderTextColor="#94A3B8"
-                    value={amount}
-                    onChangeText={(t) => {
-                        setAmount(t.replace(/[^0-9.]/g, ''));
-                        setTransferError(null);
-                    }}
-                    keyboardType="decimal-pad"
-                />
-                {amount ? (
-                    <TouchableOpacity onPress={() => setAmount('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                        <Ionicons name="close-circle" size={18} color="#94A3B8" />
-                    </TouchableOpacity>
-                ) : null}
+                <View style={s.availMiniPill}>
+                    <View style={[s.liveDotSmall, { backgroundColor: T.emerald }]} />
+                    <Text style={s.availMiniTxt}>
+                        Avail ₦{userBalance.toLocaleString('en-NG', { maximumFractionDigits: 0 })}
+                    </Text>
+                </View>
             </View>
 
-            {/* Formatted Amount & Validation Notices */}
+            {/* Centered Neo-Bank Amount Canvas */}
+            <LinearGradient
+                colors={
+                    insufficientBalance || exceedsSingleLimit || exceedsDailyLimit
+                        ? ['#FFF5F5', '#FEF2F2']
+                        : numAmount >= MIN_TRANSFER_AMOUNT
+                        ? ['#FFFFFF', '#FFFDF5']
+                        : ['#F8FAFC', '#FFFFFF']
+                }
+                style={[
+                    s.heroAmountCanvas,
+                    numAmount >= MIN_TRANSFER_AMOUNT && !insufficientBalance && !exceedsSingleLimit && !exceedsDailyLimit && s.heroAmountCanvasActive,
+                    (insufficientBalance || exceedsSingleLimit || exceedsDailyLimit) && s.heroAmountCanvasErr,
+                ]}
+            >
+                <Text style={s.heroAmountTopLabel}>HOW MUCH ARE YOU SENDING?</Text>
+
+                <View style={s.heroAmountCenterRow}>
+                    <Text style={[s.heroNairaSymbol, numAmount > 0 && { color: T.navy }]}>₦</Text>
+                    <TextInput
+                        style={s.heroBigInput}
+                        placeholder="0.00"
+                        placeholderTextColor="#CBD5E1"
+                        value={amount}
+                        onChangeText={(t) => {
+                            setAmount(t.replace(/[^0-9.]/g, ''));
+                            setTransferError(null);
+                        }}
+                        keyboardType="decimal-pad"
+                        textAlign="center"
+                    />
+                    {amount ? (
+                        <TouchableOpacity onPress={() => setAmount('')} style={s.heroClearBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                            <Ionicons name="close" size={13} color={T.inkSub} />
+                        </TouchableOpacity>
+                    ) : null}
+                </View>
+
+                {/* Live Fee & Balance After Pill directly inside Hero Stage */}
+                {numAmount >= MIN_TRANSFER_AMOUNT && !insufficientBalance && !exceedsSingleLimit && !exceedsDailyLimit ? (
+                    <View style={s.heroLiveStatusPill}>
+                        <Ionicons name="checkmark-circle" size={13} color={T.emeraldDark} />
+                        <Text style={s.heroLiveStatusTxt}>
+                            Fee {activeTab === 'p2p' ? '₦0 FREE' : `₦${transferFee}`} • Left: ₦{remainingAfterDebit.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+                        </Text>
+                    </View>
+                ) : (
+                    <Text style={s.heroSubCaption}>
+                        {activeTab === 'p2p'
+                            ? 'Instant 0-second settlement • ₦0.00 fee'
+                            : `Fee ₦${feeBelow10k} (<₦${(feeThreshold / 1000).toFixed(0)}k) • ₦${feeAbove10k} (₦${(feeThreshold / 1000).toFixed(0)}k+)`}
+                    </Text>
+                )}
+            </LinearGradient>
+
+            {/* Validation Warnings */}
             {numAmount > 0 && numAmount < MIN_TRANSFER_AMOUNT && (
-                <View style={s.inlineWarnRow}>
-                    <Ionicons name="alert-circle" size={14} color={T.danger} />
+                <View style={s.inlineWarnPill}>
+                    <Ionicons name="alert-circle" size={14} color={T.dangerDark} />
                     <Text style={s.inlineWarnTxt}>Minimum transfer amount is ₦{MIN_TRANSFER_AMOUNT}.00</Text>
                 </View>
             )}
 
             {exceedsSingleLimit && (
-                <View style={s.inlineWarnRow}>
-                    <Ionicons name="shield-outline" size={14} color={T.danger} />
+                <View style={s.inlineWarnPill}>
+                    <Ionicons name="shield-outline" size={14} color={T.dangerDark} />
                     <Text style={s.inlineWarnTxt}>
                         Single transfer cap for Tier {effectiveTier} is ₦{maxSingleLimit.toLocaleString('en-NG')}.
                     </Text>
@@ -2087,8 +2233,8 @@ export default function TransferScreen() {
             )}
 
             {!exceedsSingleLimit && exceedsDailyLimit && (
-                <View style={s.inlineWarnRow}>
-                    <Ionicons name="speedometer-outline" size={14} color={T.danger} />
+                <View style={s.inlineWarnPill}>
+                    <Ionicons name="speedometer-outline" size={14} color={T.dangerDark} />
                     <Text style={s.inlineWarnTxt}>
                         Exceeds your remaining 24h limit of ₦{remainingDailyLimit.toLocaleString('en-NG')}.
                     </Text>
@@ -2097,11 +2243,9 @@ export default function TransferScreen() {
 
             {insufficientBalance && (
                 <View style={s.insufficientCard}>
-                    <View style={s.insufficientIconWrap}>
-                        <Ionicons name="wallet-outline" size={17} color={T.danger} />
-                    </View>
+                    <Glass3DIcon name="wallet" colors={['#EF4444', '#B91C1C']} size={34} iconSize={16} />
                     <View style={{ flex: 1 }}>
-                        <Text style={s.insufficientTitle}>Insufficient Wallet Balance</Text>
+                        <Text style={s.insufficientTitle}>Low Wallet Balance</Text>
                         <Text style={s.insufficientText}>
                             Need ₦{totalDebit.toLocaleString('en-NG', { minimumFractionDigits: 2 })} • Have ₦{userBalance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
                         </Text>
@@ -2111,13 +2255,13 @@ export default function TransferScreen() {
                         onPress={() => router.push('/(app)/wallet' as any)}
                         activeOpacity={0.85}
                     >
-                        <Ionicons name="add-circle" size={14} color={T.gold} />
+                        <Ionicons name="add" size={14} color={T.obsidian} />
                         <Text style={s.topupSmallBtnText}>Fund</Text>
                     </TouchableOpacity>
                 </View>
             )}
 
-            {/* Single Clean 3D Quick-Amount Grid (NO duplicate rows!) */}
+            {/* Clean 4×2 Tactile Amount Pills */}
             <View style={s.quickGrid}>
                 {QUICK_AMOUNTS.map((amt) => {
                     const active = amount === String(amt);
@@ -2126,7 +2270,7 @@ export default function TransferScreen() {
                             key={amt}
                             onPress={() => handleQuickAmountSelect(amt)}
                             style={[s.quickPill, active && s.quickPillActive]}
-                            activeOpacity={0.75}
+                            activeOpacity={0.76}
                         >
                             <Text style={[s.quickPillTxt, active && s.quickPillTxtActive]}>
                                 ₦{amt >= 1000 ? `${amt / 1000}k` : amt}
@@ -2137,19 +2281,20 @@ export default function TransferScreen() {
                 <TouchableOpacity
                     onPress={() => handleQuickAmountSelect('max')}
                     style={[s.quickPill, s.quickPillMax]}
-                    activeOpacity={0.75}
+                    activeOpacity={0.76}
                 >
                     <Text style={s.quickPillMaxTxt}>MAX</Text>
                 </TouchableOpacity>
             </View>
 
-            {/* Narration + Presets */}
-            <Text style={[s.fieldLabel, { marginTop: 12 }]}>Narration / Remark (Optional)</Text>
-            <View style={s.inputBox}>
-                <Ionicons name="chatbox-ellipses-outline" size={15} color={T.textMuted} style={{ marginRight: 8 }} />
+            {/* Narration Input + Icon Preset Chips */}
+            <View style={[s.modernInputBox, { marginTop: 14 }]}>
+                <View style={s.inputLeadingIcon}>
+                    <Ionicons name="chatbubble-ellipses-outline" size={16} color={T.inkSub} />
+                </View>
                 <TextInput
                     style={s.textInput}
-                    placeholder="What is this transfer for?"
+                    placeholder="Add a note or remark (optional)"
                     placeholderTextColor="#94A3B8"
                     value={note}
                     onChangeText={setNote}
@@ -2157,31 +2302,32 @@ export default function TransferScreen() {
                 />
                 {note ? (
                     <TouchableOpacity onPress={() => setNote('')}>
-                        <Ionicons name="close-circle" size={16} color="#94A3B8" />
+                        <Ionicons name="close-circle" size={17} color="#94A3B8" />
                     </TouchableOpacity>
                 ) : null}
             </View>
 
-            <View style={s.presetRow}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.presetScrollRow}>
                 {NARRATION_PRESETS.map((p) => {
-                    const active = note === p;
+                    const active = note === p.label;
                     return (
                         <TouchableOpacity
-                            key={p}
+                            key={p.label}
                             onPress={() => {
-                                setNote(p);
+                                setNote(p.label);
                                 if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                             }}
                             style={[s.presetChip, active && s.presetChipActive]}
-                            activeOpacity={0.7}
+                            activeOpacity={0.75}
                         >
-                            <Text style={[s.presetChipTxt, active && s.presetChipTxtActive]}>{p}</Text>
+                            <Ionicons name={p.icon} size={12} color={active ? T.gold : T.inkSub} />
+                            <Text style={[s.presetChipTxt, active && s.presetChipTxtActive]}>{p.label}</Text>
                         </TouchableOpacity>
                     );
                 })}
-            </View>
+            </ScrollView>
 
-            {/* Live Financial Summary & Remaining Balance Card */}
+            {/* Compact Live Debit Summary Strip */}
             {numAmount > 0 && (
                 <View style={s.summaryCard}>
                     <View style={s.summaryRow}>
@@ -2199,18 +2345,6 @@ export default function TransferScreen() {
                         <Text style={s.summaryTotalLbl}>Total Wallet Debit</Text>
                         <Text style={s.summaryTotalVal}>₦{totalDebit.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</Text>
                     </View>
-                    <View style={s.summaryBalanceAfterRow}>
-                        <Ionicons
-                            name={insufficientBalance ? 'alert-circle' : 'checkmark-circle'}
-                            size={13}
-                            color={insufficientBalance ? T.danger : T.emeraldDark}
-                        />
-                        <Text style={[s.summaryBalanceAfterTxt, { color: insufficientBalance ? T.danger : T.emeraldDark }]}>
-                            {insufficientBalance
-                                ? 'Top up wallet to cover total debit'
-                                : `Balance after transfer: ₦${remainingAfterDebit.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`}
-                        </Text>
-                    </View>
                 </View>
             )}
         </View>
@@ -2221,12 +2355,12 @@ export default function TransferScreen() {
         return (
             <View style={s.lockScreenWrap}>
                 <StatusBar style="light" />
-                <LinearGradient colors={[T.navyDark, T.navy, T.navyMid]} style={s.lockHeroCard}>
+                <LinearGradient colors={[T.obsidian, T.navy, T.royal]} style={s.lockHeroCard}>
                     <View style={s.lockShieldWrap}>
                         <ActivityIndicator size="large" color={T.gold} />
                     </View>
                     <Text style={s.lockTitle}>Securing Transfer Channel</Text>
-                    <Text style={s.lockSub}>Verifying Device 2FA & NIBSS Encryption...</Text>
+                    <Text style={s.lockSub}>Verifying Device 2FA &amp; NIBSS Encryption...</Text>
                 </LinearGradient>
             </View>
         );
@@ -2237,33 +2371,25 @@ export default function TransferScreen() {
         return (
             <View style={s.lockScreenWrap}>
                 <StatusBar style="light" />
-                <LinearGradient colors={[T.navyDark, T.navy, T.navyMid]} style={s.lockHeroCard}>
-                    <View style={s.lockShieldWrap}>
-                        <Ionicons name="shield-checkmark" size={34} color={T.gold} />
-                    </View>
+                <LinearGradient colors={[T.obsidian, T.navy, T.royal]} style={s.lockHeroCard}>
+                    <Glass3DIcon name="shield-checkmark" colors={['#F59E0B', '#D97706']} size={66} iconSize={32} iconColor={T.obsidian} />
                     <View style={s.lockBadge}>
                         <Ionicons name="lock-closed" size={10} color={T.gold} />
                         <Text style={s.lockBadgeTxt}>NEW DEVICE PROTECTION</Text>
                     </View>
                     <Text style={s.lockTitle}>Device Authorization Required</Text>
                     <Text style={s.lockSub}>
-                        To protect your funds against unauthorized transfers, please complete a quick one-time security check for this device.
+                        To protect your funds against unauthorized transfers, complete a quick one-time security check for this device.
                     </Text>
 
-                    <TouchableOpacity
-                        onPress={() => setShowDevice2FAModal(true)}
-                        style={s.lockPrimaryBtn}
-                        activeOpacity={0.85}
-                    >
-                        <Ionicons name="finger-print" size={18} color={T.navyDark} />
-                        <Text style={s.lockPrimaryBtnTxt}>AUTHORIZE THIS DEVICE</Text>
+                    <TouchableOpacity onPress={() => setShowDevice2FAModal(true)} activeOpacity={0.86} style={{ width: '100%' }}>
+                        <LinearGradient colors={['#FBBF24', '#F59E0B', '#D97706']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.lockPrimaryBtn}>
+                            <Ionicons name="finger-print" size={19} color={T.obsidian} />
+                            <Text style={s.lockPrimaryBtnTxt}>AUTHORIZE THIS DEVICE</Text>
+                        </LinearGradient>
                     </TouchableOpacity>
 
-                    <TouchableOpacity
-                        onPress={() => router.replace('/(app)/dashboard')}
-                        style={s.lockSecondaryBtn}
-                        activeOpacity={0.75}
-                    >
+                    <TouchableOpacity onPress={() => router.replace('/(app)/dashboard')} style={s.lockSecondaryBtn} activeOpacity={0.75}>
                         <Ionicons name="arrow-back" size={14} color="#CBD5E1" />
                         <Text style={s.lockSecondaryBtnTxt}>Return to Dashboard</Text>
                     </TouchableOpacity>
@@ -2296,11 +2422,16 @@ export default function TransferScreen() {
             {
                 translateY: entranceAnim.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [14, 0],
+                    outputRange: [16, 0],
                 }),
             },
         ],
     };
+
+    const slidingThumbTranslate = tabSlideAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, Math.max(0, (segmentWidth - 8) / 2)],
+    });
 
     return (
         <View style={s.container}>
@@ -2309,7 +2440,7 @@ export default function TransferScreen() {
             {/* ── FLAGSHIP 3D ROYAL NAVY & GOLD HEADER ── */}
             <NinFlagshipHeader
                 title="Transfer Funds"
-                badge={activeTab === 'p2p' ? '₦0 P2P LIVE' : 'NIBSS LIVE'}
+                badge={activeTab === 'p2p' ? '₦0 P2P' : 'NIBSS LIVE'}
                 badgeColor="#4ADE80"
                 icon="paper-plane"
                 balance={userBalance}
@@ -2323,41 +2454,25 @@ export default function TransferScreen() {
                 steps={[
                     { n: '1', label: 'Recipient', done: recipientReady, active: !recipientReady },
                     { n: '2', label: 'Amount', done: amountReady, active: recipientReady && !amountReady },
-                    { n: '3', label: 'Authorize', done: isFormValid, active: recipientReady && amountReady },
+                    { n: '3', label: 'Send', done: isFormValid, active: recipientReady && amountReady },
                 ]}
                 progressRatio={headerProgressRatio}
                 progressComplete={isFormValid}
                 subBar={
                     <View style={s.headerSubRow}>
                         <View style={s.headerSubLeft}>
-                            <Ionicons name="shield-checkmark" size={12} color="#4ADE80" />
-                            <Text style={s.headerSubText}>256-Bit Bank Settlement • Instant</Text>
+                            <Animated.View style={[s.liveDotSmall, { backgroundColor: '#4ADE80', transform: [{ scale: pulseAnim }] }]} />
+                            <Text style={s.headerSubText}>Instant Bank &amp; P2P Settlement Network</Text>
                         </View>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                            {userBalance > 0 && isTransferUnlocked && (
-                                <TouchableOpacity
-                                    onPress={() => handleQuickAmountSelect('max')}
-                                    style={s.headerMaxPill}
-                                    activeOpacity={0.8}
-                                >
-                                    <Text style={s.headerMaxPillTxt}>MAX</Text>
-                                </TouchableOpacity>
-                            )}
-                            <TouchableOpacity onPress={fetchUserData} style={s.headerSyncPill} activeOpacity={0.8}>
-                                <Ionicons
-                                    name="sync-outline"
-                                    size={12.5}
-                                    color="#FDE68A"
-                                    style={loadingBalance ? { transform: [{ rotate: '45deg' }] } : undefined}
-                                />
-                                <Text style={s.headerSyncPillTxt}>Sync</Text>
-                            </TouchableOpacity>
-                        </View>
+                        <TouchableOpacity onPress={fetchUserData} style={s.headerSyncPill} activeOpacity={0.8}>
+                            <Ionicons name="sync-outline" size={12.5} color="#FDE68A" />
+                            <Text style={s.headerSyncPillTxt}>Sync</Text>
+                        </TouchableOpacity>
                     </View>
                 }
             />
 
-            {/* ── MAIN SCROLLABLE BODY ── */}
+            {/* ── MAIN SCROLLABLE NEO-BANK BODY ── */}
             <ScrollView
                 ref={guide.scrollViewRef}
                 onScroll={guide.handleScroll}
@@ -2383,7 +2498,7 @@ export default function TransferScreen() {
                 keyboardShouldPersistTaps="handled"
             >
                 <Animated.View style={entranceStyle}>
-                    {/* ── 3D FLIPPABLE METALLIC NIBSS TRANSFER PASS ── */}
+                    {/* ── 3D HOLOGRAPHIC FLIPPABLE NEO-BANK TRANSFER PASS ── */}
                     <Animated.View
                         ref={guide.registerTarget('pass')}
                         collapsable={false}
@@ -2397,50 +2512,64 @@ export default function TransferScreen() {
                                 s.transferPassFace,
                                 {
                                     opacity: passFrontOpacity,
-                                    transform: [{ perspective: 1100 }, { rotateY: passFrontRotate }],
+                                    transform: [{ perspective: 1200 }, { rotateY: passFrontRotate }],
                                 },
                             ]}
                         >
                             <TouchableOpacity activeOpacity={0.96} onPress={handleTogglePassFlip} style={{ flex: 1 }}>
                                 <LinearGradient
-                                    colors={[T.navyDark, '#0F2254', '#1B3A82']}
+                                    colors={['#040A18', '#0D2152', '#193C8C']}
                                     start={{ x: 0, y: 0 }}
                                     end={{ x: 1, y: 1 }}
                                     style={s.transferPassFrontGrad}
                                 >
+                                    {/* Animated Holographic Light Shimmer Sweep */}
+                                    <Animated.View
+                                        pointerEvents="none"
+                                        style={[
+                                            s.cardShimmerBeam,
+                                            { transform: [{ translateX: shimmerTranslate }, { skewX: '-25deg' }] },
+                                        ]}
+                                    />
                                     <View pointerEvents="none" style={s.passOrbTopRight} />
                                     <View pointerEvents="none" style={s.passOrbBottomLeft} />
 
+                                    {/* Card Top Row: EMV Chip + Status + Eye + Flip */}
                                     <View style={s.passTopRow}>
-                                        <View style={s.passStatusPill}>
-                                            <View style={[s.passStatusDot, { backgroundColor: isTransferUnlocked ? '#4ADE80' : T.gold }]} />
-                                            <Text style={s.passStatusText}>
-                                                {isTransferUnlocked
-                                                    ? 'NIBSS INSTANT ACTIVE'
-                                                    : isTransferCooldownActive
-                                                    ? '24H SECURITY BUFFER'
-                                                    : isTransferPending
-                                                    ? 'UNDER REVIEW'
-                                                    : `TIER ${effectiveTier} GATE`}
-                                            </Text>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                                            {/* Metallic Gold EMV Chip */}
+                                            <LinearGradient colors={['#FDE68A', '#F59E0B', '#B45309']} style={s.emvChip}>
+                                                <View style={s.emvLineH} />
+                                                <View style={s.emvLineV} />
+                                            </LinearGradient>
+                                            <View style={s.passStatusPill}>
+                                                <View style={[s.liveDotSmall, { backgroundColor: isTransferUnlocked ? '#4ADE80' : T.gold }]} />
+                                                <Text style={s.passStatusText}>
+                                                    {isTransferUnlocked
+                                                        ? 'NIBSS ACTIVE'
+                                                        : isTransferCooldownActive
+                                                        ? '24H BUFFER'
+                                                        : isTransferPending
+                                                        ? 'REVIEWING'
+                                                        : `TIER ${effectiveTier}`}
+                                                </Text>
+                                            </View>
                                         </View>
+
                                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                            <TouchableOpacity
-                                                onPress={() => setShowBalance(!showBalance)}
-                                                style={s.passEyeBtn}
-                                                activeOpacity={0.75}
-                                            >
+                                            <TouchableOpacity onPress={() => setShowBalance(!showBalance)} style={s.passEyeBtn} activeOpacity={0.75}>
                                                 <Ionicons name={showBalance ? 'eye-outline' : 'eye-off-outline'} size={14} color="#FDE68A" />
                                             </TouchableOpacity>
                                             <TouchableOpacity onPress={handleTogglePassFlip} style={s.passFlipChip} activeOpacity={0.8}>
-                                                <Ionicons name="sync" size={11} color="#FDE68A" />
-                                                <Text style={s.passFlipChipTxt}>Limits 3D</Text>
+                                                <Ionicons name="repeat" size={12} color="#FDE68A" />
+                                                <Text style={s.passFlipChipTxt}>Flip 3D</Text>
                                             </TouchableOpacity>
                                         </View>
                                     </View>
 
+                                    {/* Center Hero Balance */}
                                     <View>
-                                        <Text style={s.passLabel}>AVAILABLE TRANSFER WALLET</Text>
+                                        <Text style={s.passLabel}>TRANSFERABLE WALLET BALANCE</Text>
                                         <Text style={s.passBalanceMain}>
                                             {showBalance
                                                 ? `₦${userBalance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
@@ -2448,32 +2577,19 @@ export default function TransferScreen() {
                                         </Text>
                                     </View>
 
-                                    {/* Quick Action Bar directly on Pass */}
-                                    <View style={s.passQuickActionRow}>
-                                        <TouchableOpacity
-                                            onPress={() => router.push('/(app)/wallet' as any)}
-                                            style={s.passQuickPill}
-                                            activeOpacity={0.8}
-                                        >
-                                            <Ionicons name="add-circle" size={13} color={T.gold} />
-                                            <Text style={s.passQuickPillTxt}>Fund</Text>
-                                        </TouchableOpacity>
-                                        <TouchableOpacity
-                                            onPress={() => router.push('/(app)/qr-pay' as any)}
-                                            style={s.passQuickPill}
-                                            activeOpacity={0.8}
-                                        >
-                                            <Ionicons name="qr-code" size={12.5} color="#38BDF8" />
-                                            <Text style={s.passQuickPillTxt}>QR Pay</Text>
-                                        </TouchableOpacity>
-                                        <TouchableOpacity
-                                            onPress={() => router.push('/(app)/beneficiaries' as any)}
-                                            style={s.passQuickPill}
-                                            activeOpacity={0.8}
-                                        >
-                                            <Ionicons name="people" size={12.5} color="#4ADE80" />
-                                            <Text style={s.passQuickPillTxt}>Vault ({cloudBankBeneficiaries.length})</Text>
-                                        </TouchableOpacity>
+                                    {/* Bottom Card Signature Strip */}
+                                    <View style={s.passFooterRow}>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                                            <Ionicons name="wifi" size={12} color="rgba(253, 230, 138, 0.85)" style={{ transform: [{ rotate: '90deg' }] }} />
+                                            <Text style={s.passHolderTxt} numberOfLines={1}>
+                                                {(currentUserName || 'ABU MAFHAL MEMBER').toUpperCase()}
+                                            </Text>
+                                        </View>
+                                        <View style={s.passLimitBadge}>
+                                            <Text style={s.passLimitBadgeTxt}>
+                                                ₦{(remainingDailyLimit / 1000000).toFixed(1)}M left today
+                                            </Text>
+                                        </View>
                                     </View>
                                 </LinearGradient>
                             </TouchableOpacity>
@@ -2487,27 +2603,27 @@ export default function TransferScreen() {
                                 s.transferPassFaceBack,
                                 {
                                     opacity: passBackOpacity,
-                                    transform: [{ perspective: 1100 }, { rotateY: passBackRotate }],
+                                    transform: [{ perspective: 1200 }, { rotateY: passBackRotate }],
                                 },
                             ]}
                         >
                             <TouchableOpacity activeOpacity={0.96} onPress={handleTogglePassFlip} style={{ flex: 1 }}>
                                 <LinearGradient
-                                    colors={['#061A2C', '#0A2E47', '#064E3B']}
+                                    colors={['#041A2B', '#09344E', '#065F46']}
                                     start={{ x: 0, y: 0 }}
                                     end={{ x: 1, y: 1 }}
                                     style={s.transferPassBackGrad}
                                 >
                                     <View style={s.passTopRow}>
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                            <Ionicons name="speedometer" size={13} color="#34D399" />
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                            <Ionicons name="speedometer" size={14} color="#34D399" />
                                             <Text style={[s.passStatusText, { color: '#A7F3D0' }]}>
                                                 FEES &amp; TIER {effectiveTier} LIMITS
                                             </Text>
                                         </View>
                                         <View style={[s.passFlipChip, { borderColor: 'rgba(52, 211, 153, 0.5)' }]}>
                                             <Ionicons name="return-up-back" size={11} color="#A7F3D0" />
-                                            <Text style={[s.passFlipChipTxt, { color: '#A7F3D0' }]}>Return</Text>
+                                            <Text style={[s.passFlipChipTxt, { color: '#A7F3D0' }]}>Front</Text>
                                         </View>
                                     </View>
 
@@ -2521,19 +2637,18 @@ export default function TransferScreen() {
                                             <Text style={s.passFeeTileVal}>₦{feeAbove10k}</Text>
                                         </View>
                                         <View style={[s.passFeeTile, { borderColor: 'rgba(52, 211, 153, 0.45)' }]}>
-                                            <Text style={s.passFeeTileLbl}>Member P2P</Text>
+                                            <Text style={s.passFeeTileLbl}>P2P Member</Text>
                                             <Text style={[s.passFeeTileVal, { color: '#6EE7B7' }]}>₦0 FREE</Text>
                                         </View>
                                     </View>
 
-                                    {/* Live 24h Daily Limit Progress Bar */}
                                     <View style={s.limitMeterWrap}>
                                         <View style={s.limitMeterRow}>
                                             <Text style={s.limitMeterLbl}>
-                                                24h Used: ₦{usedLast24h.toLocaleString('en-NG', { maximumFractionDigits: 0 })}
+                                                Used 24h: ₦{usedLast24h.toLocaleString('en-NG', { maximumFractionDigits: 0 })}
                                             </Text>
                                             <Text style={s.limitMeterCap}>
-                                                Cap: ₦{(dailyLimit / 1000000).toFixed(0)}M/day
+                                                Daily Cap: ₦{(dailyLimit / 1000000).toFixed(0)}M
                                             </Text>
                                         </View>
                                         <View style={s.limitTrack}>
@@ -2553,46 +2668,92 @@ export default function TransferScreen() {
                         </Animated.View>
                     </Animated.View>
 
-                    {/* ── 3D BEVELED DUAL CHANNEL TABS ── */}
-                    <Animated.View
-                        ref={guide.registerTarget('modeTabs')}
-                        collapsable={false}
-                        onLayout={guide.registerLayoutY('modeTabs')}
-                        style={[s.tabsContainer, guide.getSpotlightAnimStyle('modeTabs')]}
-                    >
+                    {/* ── 4-ICON GLOWING 3D NEO-BANK QUICK ACTION DOCK ── */}
+                    <View style={s.quickDockCard}>
                         <TouchableOpacity
-                            onPress={() => {
-                                setActiveTab('bank');
-                                setTransferError(null);
-                                if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                            }}
-                            style={[s.tabButton, activeTab === 'bank' && s.tabButtonActive]}
-                            activeOpacity={0.82}
+                            onPress={() => router.push('/(app)/wallet' as any)}
+                            style={s.dockItem}
+                            activeOpacity={0.78}
                         >
-                            <Ionicons name="business" size={15} color={activeTab === 'bank' ? T.gold : T.textMuted} />
-                            <Text style={[s.tabButtonText, activeTab === 'bank' && s.tabButtonTextActive]}>
-                                To Bank
-                            </Text>
-                            <View style={[s.tabPill, activeTab === 'bank' && s.tabPillActive]}>
-                                <Text style={[s.tabPillTxt, activeTab === 'bank' && s.tabPillTxtActive]}>NIBSS</Text>
-                            </View>
+                            <Glass3DIcon name="add-circle" colors={['#F59E0B', '#D97706']} size={44} iconSize={21} iconColor="#FFFFFF" glowColor="#F59E0B" />
+                            <Text style={s.dockLabel}>Fund</Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity
-                            onPress={() => {
-                                setActiveTab('p2p');
-                                setTransferError(null);
-                                if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                            }}
-                            style={[s.tabButton, activeTab === 'p2p' && s.tabButtonActive]}
-                            activeOpacity={0.82}
+                            onPress={() => router.push('/(app)/qr-pay' as any)}
+                            style={s.dockItem}
+                            activeOpacity={0.78}
                         >
-                            <Ionicons name="people" size={15} color={activeTab === 'p2p' ? T.gold : T.textMuted} />
-                            <Text style={[s.tabButtonText, activeTab === 'p2p' && s.tabButtonTextActive]}>
-                                To Member
-                            </Text>
-                            <View style={[s.tabPillFree, activeTab === 'p2p' && s.tabPillActive]}>
-                                <Text style={[s.tabPillFreeTxt, activeTab === 'p2p' && s.tabPillTxtActive]}>₦0 Fee</Text>
+                            <Glass3DIcon name="qr-code" colors={['#0EA5E9', '#0284C7']} size={44} iconSize={20} iconColor="#FFFFFF" glowColor="#0EA5E9" />
+                            <Text style={s.dockLabel}>Scan QR</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            onPress={() => router.push('/(app)/beneficiaries' as any)}
+                            style={s.dockItem}
+                            activeOpacity={0.78}
+                        >
+                            <Glass3DIcon name="people" colors={['#10B981', '#059669']} size={44} iconSize={20} iconColor="#FFFFFF" glowColor="#10B981" />
+                            <Text style={s.dockLabel}>Vault ({cloudBankBeneficiaries.length})</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            onPress={handleTogglePassFlip}
+                            style={s.dockItem}
+                            activeOpacity={0.78}
+                        >
+                            <Glass3DIcon name="speedometer" colors={['#6366F1', '#4338CA']} size={44} iconSize={20} iconColor="#FFFFFF" glowColor="#6366F1" />
+                            <Text style={s.dockLabel}>{passFlipped ? 'Wallet' : 'Limits'}</Text>
+                        </TouchableOpacity>
+                    </View>
+
+                    {/* ── ANIMATED SLIDING PILL CHANNEL SWITCHER (APPLE PAY / REVOLUT STYLE) ── */}
+                    <Animated.View
+                        ref={guide.registerTarget('modeTabs')}
+                        collapsable={false}
+                        onLayout={(e) => {
+                            setSegmentWidth(e.nativeEvent.layout.width);
+                            guide.registerLayoutY('modeTabs')(e);
+                        }}
+                        style={[s.segmentRail, guide.getSpotlightAnimStyle('modeTabs')]}
+                    >
+                        {segmentWidth > 0 && (
+                            <Animated.View
+                                pointerEvents="none"
+                                style={[
+                                    s.segmentActiveThumb,
+                                    {
+                                        width: (segmentWidth - 8) / 2,
+                                        transform: [{ translateX: slidingThumbTranslate }],
+                                    },
+                                ]}
+                            >
+                                <LinearGradient
+                                    colors={[T.obsidian, T.navy, T.royal]}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 0 }}
+                                    style={s.segmentThumbGrad}
+                                />
+                            </Animated.View>
+                        )}
+
+                        <TouchableOpacity onPress={() => switchTab('bank')} style={s.segmentBtn} activeOpacity={0.85}>
+                            <View style={[s.segmentIconDot, activeTab === 'bank' && s.segmentIconDotActive]}>
+                                <Ionicons name="business" size={14} color={activeTab === 'bank' ? T.obsidian : T.inkSub} />
+                            </View>
+                            <Text style={[s.segmentTxt, activeTab === 'bank' && s.segmentTxtActive]}>To Bank</Text>
+                            <View style={[s.segmentBadge, activeTab === 'bank' && s.segmentBadgeGold]}>
+                                <Text style={[s.segmentBadgeTxt, activeTab === 'bank' && { color: T.obsidian }]}>NIBSS</Text>
+                            </View>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity onPress={() => switchTab('p2p')} style={s.segmentBtn} activeOpacity={0.85}>
+                            <View style={[s.segmentIconDot, activeTab === 'p2p' && s.segmentIconDotEmerald]}>
+                                <Ionicons name="flash" size={14} color={activeTab === 'p2p' ? '#FFFFFF' : T.inkSub} />
+                            </View>
+                            <Text style={[s.segmentTxt, activeTab === 'p2p' && s.segmentTxtActive]}>To Member</Text>
+                            <View style={[s.segmentBadgeFree, activeTab === 'p2p' && s.segmentBadgeEmerald]}>
+                                <Text style={[s.segmentBadgeFreeTxt, activeTab === 'p2p' && { color: '#FFFFFF' }]}>₦0</Text>
                             </View>
                         </TouchableOpacity>
                     </Animated.View>
@@ -2607,14 +2768,12 @@ export default function TransferScreen() {
                         style={guide.getSpotlightAnimStyle('form')}
                     >
                         {activeTab === 'bank' ? (
-                            <View style={s.card}>
-                                <View style={s.cardHeaderRow}>
-                                    <View style={s.cardIconCircle}>
-                                        <Ionicons name="business" size={16} color={T.goldDark} />
-                                    </View>
+                            <View style={s.studioCard}>
+                                <View style={s.studioHeader}>
+                                    <Glass3DIcon name="business" colors={['#0B1736', '#2563EB']} size={40} iconSize={19} iconColor={T.goldBright} glowColor="#1D4ED8" />
                                     <View style={{ flex: 1 }}>
-                                        <Text style={s.cardTitle}>Send to Nigerian Bank</Text>
-                                        <Text style={s.cardSub}>Instant NIBSS settlement to all Commercial Banks &amp; MFBs</Text>
+                                        <Text style={s.studioTitle}>Send to Nigerian Bank</Text>
+                                        <Text style={s.studioSub}>Instant NIBSS transfer • Commercial Banks &amp; MFBs</Text>
                                     </View>
                                 </View>
 
@@ -2622,73 +2781,78 @@ export default function TransferScreen() {
                                     renderTransferComplianceGate()
                                 ) : (
                                     <>
-                                        {/* Inline Error Banner */}
                                         {transferError ? (
                                             <View style={s.inlineErrorBanner}>
-                                                <Ionicons name="alert-circle" size={16} color={T.danger} />
+                                                <Ionicons name="alert-circle" size={17} color={T.dangerDark} />
                                                 <Text style={s.inlineErrorTxt}>{transferError}</Text>
                                                 <TouchableOpacity onPress={() => setTransferError(null)}>
-                                                    <Ionicons name="close" size={15} color="#991B1B" />
+                                                    <Ionicons name="close" size={16} color="#991B1B" />
                                                 </TouchableOpacity>
                                             </View>
                                         ) : null}
 
-                                        {/* Cloud Saved & Recent Beneficiaries Strip */}
+                                        {/* Cloud Saved & Recent Beneficiaries Avatar Strip */}
                                         {mergedBankBeneficiaries.length > 0 && (
-                                            <View style={s.recentBox}>
+                                            <View style={s.recentStripWrap}>
                                                 <View style={s.recentHeaderRow}>
                                                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                                        <Ionicons name="star" size={11} color={T.goldDark} />
-                                                        <Text style={s.recentTitle}>SAVED &amp; RECENT BENEFICIARIES</Text>
+                                                        <Ionicons name="sparkles" size={12} color={T.goldDark} />
+                                                        <Text style={s.recentHeaderTxt}>Quick Send</Text>
                                                     </View>
                                                     <TouchableOpacity onPress={() => router.push('/(app)/beneficiaries' as any)}>
-                                                        <Text style={s.recentManageTxt}>Manage Vault →</Text>
+                                                        <Text style={s.recentManageTxt}>All Saved →</Text>
                                                     </TouchableOpacity>
                                                 </View>
-                                                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recentRow}>
-                                                    {mergedBankBeneficiaries.map((b, idx) => (
-                                                        <TouchableOpacity
-                                                            key={`${b.accountNumber}_${idx}`}
-                                                            onPress={() => handleSelectRecentBeneficiary(b)}
-                                                            style={[
-                                                                s.recentChip,
-                                                                accountNumber === b.accountNumber && s.recentChipActive,
-                                                            ]}
-                                                            activeOpacity={0.75}
-                                                        >
-                                                            <BankLogoBadge
-                                                                bank={{ id: b.bankCode || String(idx), code: b.bankCode, name: b.bankName }}
-                                                                size={24}
-                                                            />
-                                                            <View style={{ marginLeft: 7 }}>
-                                                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                                                                    <Text style={s.recentName} numberOfLines={1}>
-                                                                        {b.accountName.split(' ')[0]}
-                                                                    </Text>
-                                                                    {b.isCloudSaved && <Ionicons name="star" size={9} color={T.goldDark} />}
+                                                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recentAvatarRow}>
+                                                    {mergedBankBeneficiaries.map((b, idx) => {
+                                                        const active = accountNumber === b.accountNumber;
+                                                        return (
+                                                            <TouchableOpacity
+                                                                key={`${b.accountNumber}_${idx}`}
+                                                                onPress={() => handleSelectRecentBeneficiary(b)}
+                                                                style={[s.recentPersonTile, active && s.recentPersonTileActive]}
+                                                                activeOpacity={0.78}
+                                                            >
+                                                                <View style={{ position: 'relative' }}>
+                                                                    <BankLogoBadge
+                                                                        bank={{ id: b.bankCode || String(idx), code: b.bankCode, name: b.bankName }}
+                                                                        size={36}
+                                                                    />
+                                                                    {b.isCloudSaved && (
+                                                                        <View style={s.recentStarDot}>
+                                                                            <Ionicons name="star" size={8} color={T.obsidian} />
+                                                                        </View>
+                                                                    )}
                                                                 </View>
-                                                                <Text style={s.recentBank} numberOfLines={1}>
-                                                                    {b.bankName.split(' ')[0]} • {b.accountNumber.slice(-4)}
+                                                                <Text style={s.recentPersonName} numberOfLines={1}>
+                                                                    {b.accountName.split(' ')[0]}
                                                                 </Text>
-                                                            </View>
-                                                        </TouchableOpacity>
-                                                    ))}
+                                                                <Text style={s.recentPersonSub} numberOfLines={1}>
+                                                                    {b.accountNumber.slice(-4)}
+                                                                </Text>
+                                                            </TouchableOpacity>
+                                                        );
+                                                    })}
                                                 </ScrollView>
                                             </View>
                                         )}
 
-                                        {/* Step 1: Account Number with Smart Bank Auto-Detect Paste */}
-                                        <View style={s.fieldHeaderRow}>
-                                            <Text style={s.fieldLabel}>1. Bank Account Number (10 Digits)</Text>
-                                            <Text style={[s.counterTxt, accountNumber.length === 10 && s.counterTxtOk]}>
-                                                {accountNumber.length}/10
-                                            </Text>
+                                        {/* 1. Modern NUBAN Input with Smart Paste Auto-Bank Detect */}
+                                        <View style={s.fieldTopRow}>
+                                            <Text style={s.fieldLabel}>Account Number (10 Digits)</Text>
+                                            <View style={[s.digitCountPill, accountNumber.length === 10 && s.digitCountPillOk]}>
+                                                <Text style={[s.digitCountTxt, accountNumber.length === 10 && { color: T.emeraldDark }]}>
+                                                    {accountNumber.length}/10
+                                                </Text>
+                                            </View>
                                         </View>
-                                        <View style={[s.inputBox, accountNumber.length === 10 && s.inputBoxFocused]}>
-                                            <Ionicons name="card-outline" size={16} color={T.textMuted} style={{ marginRight: 8 }} />
+                                        <View style={[s.modernInputBox, accountNumber.length === 10 && s.modernInputBoxFocused]}>
+                                            <View style={s.inputLeadingIcon}>
+                                                <Ionicons name="keypad-outline" size={17} color={accountNumber.length === 10 ? T.navy : T.inkMuted} />
+                                            </View>
                                             <TextInput
                                                 style={[s.textInput, s.monoInput]}
-                                                placeholder="Enter or paste 10-digit NUBAN"
+                                                placeholder="0123456789"
                                                 placeholderTextColor="#94A3B8"
                                                 value={accountNumber}
                                                 onChangeText={(t) => setAccountNumber(t.replace(/\D/g, '').slice(0, 10))}
@@ -2698,116 +2862,122 @@ export default function TransferScreen() {
                                             {isResolvingAccount ? (
                                                 <ActivityIndicator size="small" color={T.goldDark} />
                                             ) : accountName ? (
-                                                <Ionicons name="checkmark-circle" size={18} color={T.emerald} />
+                                                <Ionicons name="checkmark-circle" size={21} color={T.emerald} />
                                             ) : (
-                                                <TouchableOpacity onPress={handleSmartPasteBank} style={s.smartPastePill} activeOpacity={0.78}>
-                                                    <Ionicons name="clipboard-outline" size={11} color={T.navy} />
+                                                <TouchableOpacity onPress={handleSmartPasteBank} style={s.smartPasteBtn} activeOpacity={0.8}>
+                                                    <Ionicons name="clipboard" size={12} color={T.obsidian} />
                                                     <Text style={s.smartPasteTxt}>Smart Paste</Text>
                                                 </TouchableOpacity>
                                             )}
                                         </View>
 
-                                        {/* Step 2: Destination Bank Selector + Popular Chips */}
-                                        <Text style={[s.fieldLabel, { marginTop: 12 }]}>2. Destination Bank</Text>
+                                        {/* 2. Modern Destination Bank Selector + 4×2 Visual Icon Grid */}
+                                        <View style={[s.fieldTopRow, { marginTop: 14 }]}>
+                                            <Text style={s.fieldLabel}>Destination Bank</Text>
+                                            <TouchableOpacity onPress={() => setBankModalVisible(true)}>
+                                                <Text style={s.seeAllBanksLink}>All {banksList.length} Banks →</Text>
+                                            </TouchableOpacity>
+                                        </View>
+
                                         <TouchableOpacity
                                             onPress={() => setBankModalVisible(true)}
-                                            style={[s.bankTrigger, selectedBank && s.bankTriggerFilled]}
+                                            style={[s.bankSelectTrigger, selectedBank && s.bankSelectTriggerActive]}
                                             activeOpacity={0.82}
                                         >
                                             {selectedBank ? (
-                                                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 9 }}>
-                                                    <BankLogoBadge bank={selectedBank} size={26} />
-                                                    <Text style={s.selectedBankName} numberOfLines={1}>{selectedBank.name}</Text>
+                                                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 }}>
+                                                    <BankLogoBadge bank={selectedBank} size={30} />
+                                                    <View style={{ flex: 1 }}>
+                                                        <Text style={s.selectedBankTitle} numberOfLines={1}>{selectedBank.name}</Text>
+                                                        <Text style={s.selectedBankHint}>Tap to change bank</Text>
+                                                    </View>
                                                 </View>
                                             ) : (
-                                                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 9 }}>
-                                                    <View style={s.emptyBankCircle}>
-                                                        <Ionicons name="business-outline" size={14} color={T.goldDark} />
+                                                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 }}>
+                                                    <View style={s.emptyBankSquircle}>
+                                                        <Ionicons name="business" size={16} color={T.goldDark} />
                                                     </View>
-                                                    <Text style={s.bankPlaceholder}>Tap to select destination bank...</Text>
+                                                    <Text style={s.bankPlaceholder}>Choose recipient bank...</Text>
                                                 </View>
                                             )}
-                                            <Ionicons name="chevron-down" size={16} color={T.goldDark} />
+                                            <View style={s.chevronPill}>
+                                                <Ionicons name="chevron-down" size={15} color={T.navy} />
+                                            </View>
                                         </TouchableOpacity>
 
-                                        {/* Popular Banks Quick-Select Strip */}
-                                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.popularBanksRow}>
-                                            {popularBanks.map((pb) => {
+                                        {/* 4×2 Popular Nigerian Banks Visual Logo Grid */}
+                                        <View style={s.popularBankGrid}>
+                                            {popularBankGrid.map((pb) => {
                                                 const active = selectedBank?.code === pb.code;
                                                 return (
                                                     <TouchableOpacity
-                                                        key={pb.id}
+                                                        key={pb.code}
                                                         onPress={() => {
                                                             setSelectedBank(pb);
                                                             if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                                                         }}
-                                                        style={[s.popularBankChip, active && s.popularBankChipActive]}
-                                                        activeOpacity={0.75}
+                                                        style={[s.bankGridTile, active && s.bankGridTileActive]}
+                                                        activeOpacity={0.78}
                                                     >
-                                                        <BankLogoBadge bank={pb} size={17} />
-                                                        <Text style={[s.popularBankTxt, active && s.popularBankTxtActive]} numberOfLines={1}>
-                                                            {pb.name.split(' ')[0]}
+                                                        <BankLogoBadge bank={pb} size={28} />
+                                                        <Text style={[s.bankGridName, active && s.bankGridNameActive]} numberOfLines={1}>
+                                                            {pb.shortName || pb.name.split(' ')[0]}
                                                         </Text>
+                                                        {active && (
+                                                            <View style={s.bankGridCheck}>
+                                                                <Ionicons name="checkmark" size={9} color={T.obsidian} />
+                                                            </View>
+                                                        )}
                                                     </TouchableOpacity>
                                                 );
                                             })}
-                                        </ScrollView>
+                                        </View>
 
-                                        {/* Resolving / Error / Verified Bank Card */}
+                                        {/* Resolving / Error / Executive Verified Recipient Card */}
                                         {isResolvingAccount && (
                                             <View style={s.resolvingBox}>
                                                 <ActivityIndicator size="small" color={T.goldDark} />
                                                 <View style={{ flex: 1, marginLeft: 10 }}>
-                                                    <Text style={s.resolvingTitle}>Verifying Account via NIBSS...</Text>
-                                                    <Text style={s.resolvingSub}>Confirming official recipient name with {selectedBank?.name}</Text>
+                                                    <Text style={s.resolvingTitle}>Verifying via NIBSS...</Text>
+                                                    <Text style={s.resolvingSub}>Confirming official recipient on {selectedBank?.name}</Text>
                                                 </View>
                                             </View>
                                         )}
 
                                         {resolveError && (
                                             <View style={s.resolveErrBox}>
-                                                <Ionicons name="alert-circle" size={18} color={T.danger} />
-                                                <View style={{ flex: 1, marginLeft: 8 }}>
-                                                    <Text style={s.resolveErrTitle}>Account Verification Failed</Text>
+                                                <Ionicons name="alert-circle" size={19} color={T.dangerDark} />
+                                                <View style={{ flex: 1, marginLeft: 9 }}>
+                                                    <Text style={s.resolveErrTitle}>Verification Failed</Text>
                                                     <Text style={s.resolveErrSub}>{resolveError}</Text>
                                                 </View>
-                                                <TouchableOpacity onPress={handleVerifyBeneficiary} style={s.retryBtn} activeOpacity={0.75}>
-                                                    <Ionicons name="refresh" size={12} color={T.danger} />
+                                                <TouchableOpacity onPress={handleVerifyBeneficiary} style={s.retryBtn} activeOpacity={0.78}>
+                                                    <Ionicons name="refresh" size={12} color={T.dangerDark} />
                                                     <Text style={s.retryBtnTxt}>Retry</Text>
                                                 </TouchableOpacity>
                                             </View>
                                         )}
 
                                         {accountName ? (
-                                            <View style={s.verifiedCard}>
-                                                <LinearGradient
-                                                    colors={[T.goldDark, T.gold, '#38BDF8', T.emerald]}
-                                                    start={{ x: 0, y: 0 }}
-                                                    end={{ x: 1, y: 0 }}
-                                                    style={s.verifiedHairline}
-                                                />
-                                                <View style={s.verifiedTopStrip}>
-                                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                                        <View style={s.liveGreenDot} />
-                                                        <Text style={s.verifiedTagTxt}>NIBSS VERIFIED RECIPIENT</Text>
+                                            <LinearGradient colors={['#F0FDF4', '#FFFFFF']} style={s.verifiedCard}>
+                                                <View style={s.verifiedTopRow}>
+                                                    <View style={s.verifiedBadgePill}>
+                                                        <View style={[s.liveDotSmall, { backgroundColor: T.emerald }]} />
+                                                        <Text style={s.verifiedBadgeTxt}>NIBSS VERIFIED</Text>
                                                     </View>
-                                                    <View style={s.verifiedActionBtns}>
+                                                    <View style={s.verifiedIconTools}>
                                                         <TouchableOpacity
                                                             onPress={handleToggleFavoriteBeneficiary}
-                                                            style={[s.miniIconBtn, isSavedFavorite && s.miniIconBtnStarred]}
+                                                            style={[s.toolBtn, isSavedFavorite && s.toolBtnStarred]}
                                                             disabled={savingFavorite}
                                                         >
-                                                            <Ionicons
-                                                                name={isSavedFavorite ? 'star' : 'star-outline'}
-                                                                size={13}
-                                                                color={isSavedFavorite ? T.goldDark : T.textMuted}
-                                                            />
+                                                            <Ionicons name={isSavedFavorite ? 'star' : 'star-outline'} size={14} color={isSavedFavorite ? T.goldDark : T.inkSub} />
                                                         </TouchableOpacity>
                                                         <TouchableOpacity
                                                             onPress={() => handleShareBeneficiaryDetails(accountNumber, selectedBank?.name || 'Bank', accountName)}
-                                                            style={s.miniIconBtn}
+                                                            style={s.toolBtn}
                                                         >
-                                                            <Ionicons name="share-social-outline" size={13} color={T.textMuted} />
+                                                            <Ionicons name="share-social-outline" size={14} color={T.inkSub} />
                                                         </TouchableOpacity>
                                                         <TouchableOpacity
                                                             onPress={() => {
@@ -2815,18 +2985,18 @@ export default function TransferScreen() {
                                                                 setAccountName('');
                                                                 setResolveError(null);
                                                             }}
-                                                            style={[s.miniIconBtn, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}
+                                                            style={[s.toolBtn, { backgroundColor: T.dangerSoft, borderColor: '#FECACA' }]}
                                                         >
-                                                            <Ionicons name="close" size={13} color={T.danger} />
+                                                            <Ionicons name="close" size={14} color={T.dangerDark} />
                                                         </TouchableOpacity>
                                                     </View>
                                                 </View>
 
-                                                <View style={s.verifiedBodyRow}>
-                                                    <View style={s.verifiedAvatarBox}>
-                                                        <BankLogoBadge bank={selectedBank!} size={38} />
-                                                        <View style={s.verifiedBadgeDot}>
-                                                            <Ionicons name="checkmark-sharp" size={9} color="#FFFFFF" />
+                                                <View style={s.verifiedMainRow}>
+                                                    <View style={{ position: 'relative' }}>
+                                                        <BankLogoBadge bank={selectedBank!} size={42} />
+                                                        <View style={s.verifiedTickCircle}>
+                                                            <Ionicons name="checkmark" size={10} color="#FFFFFF" />
                                                         </View>
                                                     </View>
                                                     <View style={{ flex: 1 }}>
@@ -2838,60 +3008,37 @@ export default function TransferScreen() {
                                                             activeOpacity={0.75}
                                                         >
                                                             <Text style={[s.accChipTxt, copiedAcc && { color: T.emeraldDark }]}>{accountNumber}</Text>
-                                                            <Ionicons
-                                                                name={copiedAcc ? 'checkmark-circle' : 'copy-outline'}
-                                                                size={11}
-                                                                color={copiedAcc ? T.emeraldDark : T.goldDark}
-                                                            />
+                                                            <Ionicons name={copiedAcc ? 'checkmark-circle' : 'copy-outline'} size={11} color={copiedAcc ? T.emeraldDark : T.goldDark} />
                                                         </TouchableOpacity>
                                                     </View>
                                                 </View>
-
-                                                <View style={s.specsBar}>
-                                                    <View style={s.specItem}>
-                                                        <Ionicons name="flash" size={10} color={T.sky} />
-                                                        <Text style={s.specTxt}>Instant (&lt;15s)</Text>
-                                                    </View>
-                                                    <View style={s.specDot} />
-                                                    <View style={s.specItem}>
-                                                        <Ionicons name="pricetag" size={10} color={T.goldDark} />
-                                                        <Text style={s.specTxt}>Fee ₦{transferFee || feeBelow10k}</Text>
-                                                    </View>
-                                                    <View style={s.specDot} />
-                                                    <View style={s.specItem}>
-                                                        <Ionicons name="shield-checkmark" size={10} color={T.emerald} />
-                                                        <Text style={s.specTxt}>Auto-Refund Guard</Text>
-                                                    </View>
-                                                </View>
-                                            </View>
+                                            </LinearGradient>
                                         ) : null}
 
-                                        {/* Step 3: Hero Amount Studio + Narration + Breakdown */}
+                                        {/* Hero Amount Studio + Narration */}
                                         {renderAmountAndNarrationStudio()}
 
-                                        {/* Submit CTA */}
+                                        {/* Gradient 3D Send CTA */}
                                         {renderSubmitButton('bank')}
                                     </>
                                 )}
                             </View>
                         ) : (
                             /* ── MODE 2: P2P MEMBER TRANSFER (₦0 FREE) ── */
-                            <View style={s.card}>
-                                <View style={s.cardHeaderRow}>
-                                    <View style={[s.cardIconCircle, { backgroundColor: T.indigoSoft, borderColor: '#C7D2FE' }]}>
-                                        <Ionicons name="people" size={16} color={T.indigo} />
-                                    </View>
+                            <View style={s.studioCard}>
+                                <View style={s.studioHeader}>
+                                    <Glass3DIcon name="flash" colors={['#10B981', '#059669']} size={40} iconSize={20} iconColor="#FFFFFF" glowColor="#10B981" />
                                     <View style={{ flex: 1 }}>
-                                        <Text style={s.cardTitle}>Send to Mafhal Member</Text>
-                                        <Text style={s.cardSub}>100% FREE instant wallet-to-wallet transfer</Text>
+                                        <Text style={s.studioTitle}>Send to Mafhal Member</Text>
+                                        <Text style={s.studioSub}>100% FREE instant wallet-to-wallet transfer</Text>
                                     </View>
                                     <TouchableOpacity
                                         onPress={() => router.push('/(app)/qr-pay' as any)}
-                                        style={s.qrQuickChip}
+                                        style={s.scanQrBadgeBtn}
                                         activeOpacity={0.8}
                                     >
-                                        <Ionicons name="qr-code-outline" size={13} color={T.navy} />
-                                        <Text style={s.qrQuickChipTxt}>Scan QR</Text>
+                                        <Ionicons name="qr-code" size={14} color={T.obsidian} />
+                                        <Text style={s.scanQrBadgeTxt}>QR</Text>
                                     </TouchableOpacity>
                                 </View>
 
@@ -2901,22 +3048,22 @@ export default function TransferScreen() {
                                     <>
                                         {transferError ? (
                                             <View style={s.inlineErrorBanner}>
-                                                <Ionicons name="alert-circle" size={16} color={T.danger} />
+                                                <Ionicons name="alert-circle" size={17} color={T.dangerDark} />
                                                 <Text style={s.inlineErrorTxt}>{transferError}</Text>
                                                 <TouchableOpacity onPress={() => setTransferError(null)}>
-                                                    <Ionicons name="close" size={15} color="#991B1B" />
+                                                    <Ionicons name="close" size={16} color="#991B1B" />
                                                 </TouchableOpacity>
                                             </View>
                                         ) : null}
 
-                                        {/* Recent P2P Members Strip */}
+                                        {/* Recent P2P Members Avatar Row */}
                                         {recentP2PContacts.length > 0 && (
-                                            <View style={s.recentBox}>
+                                            <View style={s.recentStripWrap}>
                                                 <View style={s.recentHeaderRow}>
-                                                    <Text style={s.recentTitle}>RECENT MAFHAL MEMBERS</Text>
+                                                    <Text style={s.recentHeaderTxt}>Recent Members</Text>
                                                     <Text style={[s.recentManageTxt, { color: T.emeraldDark }]}>₦0 Fee</Text>
                                                 </View>
-                                                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recentRow}>
+                                                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recentAvatarRow}>
                                                     {recentP2PContacts.map((c, idx) => (
                                                         <TouchableOpacity
                                                             key={`${c.id}_${idx}`}
@@ -2924,28 +3071,28 @@ export default function TransferScreen() {
                                                                 setRecipientQuery(c.identifier);
                                                                 if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                                                             }}
-                                                            style={s.recentChip}
-                                                            activeOpacity={0.75}
+                                                            style={s.recentPersonTile}
+                                                            activeOpacity={0.78}
                                                         >
-                                                            <View style={s.p2pMiniAvatar}>
+                                                            <LinearGradient colors={[T.navy, T.indigo]} style={s.p2pMiniAvatar}>
                                                                 <Text style={s.p2pMiniAvatarTxt}>
                                                                     {(c.full_name || 'M').charAt(0).toUpperCase()}
                                                                 </Text>
-                                                            </View>
-                                                            <View style={{ marginLeft: 7 }}>
-                                                                <Text style={s.recentName} numberOfLines={1}>{c.full_name.split(' ')[0]}</Text>
-                                                                <Text style={s.recentBank} numberOfLines={1}>{c.identifier}</Text>
-                                                            </View>
+                                                            </LinearGradient>
+                                                            <Text style={s.recentPersonName} numberOfLines={1}>{c.full_name.split(' ')[0]}</Text>
+                                                            <Text style={s.recentPersonSub} numberOfLines={1}>{c.identifier.slice(-4)}</Text>
                                                         </TouchableOpacity>
                                                     ))}
                                                 </ScrollView>
                                             </View>
                                         )}
 
-                                        {/* Step 1: Member Identifier Input with Smart Paste & Contacts */}
-                                        <Text style={s.fieldLabel}>1. Member Phone, Email, or @Username</Text>
-                                        <View style={[s.inputBox, matchedUser && s.inputBoxFocused]}>
-                                            <Ionicons name="search-outline" size={16} color={T.textMuted} style={{ marginRight: 8 }} />
+                                        {/* Member Identifier Input */}
+                                        <Text style={s.fieldLabel}>Member Phone, Email, or @Username</Text>
+                                        <View style={[s.modernInputBox, matchedUser && s.modernInputBoxFocused]}>
+                                            <View style={s.inputLeadingIcon}>
+                                                <Ionicons name="search" size={17} color={T.indigo} />
+                                            </View>
                                             <TextInput
                                                 style={s.textInput}
                                                 placeholder="080..., email, or @username"
@@ -2958,14 +3105,14 @@ export default function TransferScreen() {
                                             {isSearchingUser ? (
                                                 <ActivityIndicator size="small" color={T.indigo} />
                                             ) : (
-                                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                                                     {Platform.OS !== 'web' && (
-                                                        <TouchableOpacity onPress={handlePickPhoneContact} style={s.contactPickBtn} activeOpacity={0.75}>
-                                                            <Ionicons name="person-add-outline" size={13} color={T.indigo} />
+                                                        <TouchableOpacity onPress={handlePickPhoneContact} style={s.contactPickBtn} activeOpacity={0.78}>
+                                                            <Ionicons name="person-add" size={14} color={T.indigo} />
                                                         </TouchableOpacity>
                                                     )}
-                                                    <TouchableOpacity onPress={handleSmartPasteP2P} style={s.smartPastePill} activeOpacity={0.78}>
-                                                        <Ionicons name="clipboard-outline" size={11} color={T.navy} />
+                                                    <TouchableOpacity onPress={handleSmartPasteP2P} style={s.smartPasteBtn} activeOpacity={0.8}>
+                                                        <Ionicons name="clipboard" size={12} color={T.obsidian} />
                                                         <Text style={s.smartPasteTxt}>Paste</Text>
                                                     </TouchableOpacity>
                                                 </View>
@@ -2974,24 +3121,18 @@ export default function TransferScreen() {
 
                                         {userSearchError && (
                                             <View style={s.resolveErrBox}>
-                                                <Ionicons name="alert-circle" size={16} color={T.danger} />
+                                                <Ionicons name="alert-circle" size={17} color={T.dangerDark} />
                                                 <Text style={[s.resolveErrSub, { marginLeft: 8, flex: 1 }]}>{userSearchError}</Text>
                                             </View>
                                         )}
 
                                         {/* High-Contrast Verified Member Card */}
                                         {matchedUser && (
-                                            <View style={s.verifiedCard}>
-                                                <LinearGradient
-                                                    colors={[T.indigo, '#38BDF8', T.emerald]}
-                                                    start={{ x: 0, y: 0 }}
-                                                    end={{ x: 1, y: 0 }}
-                                                    style={s.verifiedHairline}
-                                                />
-                                                <View style={s.verifiedTopStrip}>
-                                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                                        <View style={s.liveGreenDot} />
-                                                        <Text style={[s.verifiedTagTxt, { color: T.indigo }]}>ABU MAFHAL MEMBER VERIFIED</Text>
+                                            <LinearGradient colors={['#EEF2FF', '#FFFFFF']} style={[s.verifiedCard, { borderColor: '#C7D2FE' }]}>
+                                                <View style={s.verifiedTopRow}>
+                                                    <View style={[s.verifiedBadgePill, { backgroundColor: T.indigoSoft }]}>
+                                                        <View style={[s.liveDotSmall, { backgroundColor: T.emerald }]} />
+                                                        <Text style={[s.verifiedBadgeTxt, { color: T.indigo }]}>VERIFIED MEMBER • ₦0 FEE</Text>
                                                     </View>
                                                     <TouchableOpacity
                                                         onPress={() => {
@@ -2999,21 +3140,21 @@ export default function TransferScreen() {
                                                             setRecipientQuery('');
                                                             setUserSearchError(null);
                                                         }}
-                                                        style={[s.miniIconBtn, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}
+                                                        style={[s.toolBtn, { backgroundColor: T.dangerSoft, borderColor: '#FECACA' }]}
                                                     >
-                                                        <Ionicons name="close" size={13} color={T.danger} />
+                                                        <Ionicons name="close" size={14} color={T.dangerDark} />
                                                     </TouchableOpacity>
                                                 </View>
 
-                                                <View style={s.verifiedBodyRow}>
-                                                    <View style={s.verifiedAvatarBox}>
+                                                <View style={s.verifiedMainRow}>
+                                                    <View style={{ position: 'relative' }}>
                                                         <LinearGradient colors={[T.navy, T.indigo]} style={s.p2pAvatarBig}>
                                                             <Text style={s.p2pAvatarBigTxt}>
                                                                 {(matchedUser.full_name || 'M').charAt(0).toUpperCase()}
                                                             </Text>
                                                         </LinearGradient>
-                                                        <View style={[s.verifiedBadgeDot, { backgroundColor: T.sky }]}>
-                                                            <Ionicons name="checkmark-sharp" size={9} color="#FFFFFF" />
+                                                        <View style={[s.verifiedTickCircle, { backgroundColor: T.sky }]}>
+                                                            <Ionicons name="checkmark" size={10} color="#FFFFFF" />
                                                         </View>
                                                     </View>
                                                     <View style={{ flex: 1 }}>
@@ -3029,38 +3170,17 @@ export default function TransferScreen() {
                                                             <Text style={[s.accChipTxt, copiedAcc && { color: T.emeraldDark }]}>
                                                                 {matchedUser.phone || matchedUser.email}
                                                             </Text>
-                                                            <Ionicons
-                                                                name={copiedAcc ? 'checkmark-circle' : 'copy-outline'}
-                                                                size={11}
-                                                                color={copiedAcc ? T.emeraldDark : T.indigo}
-                                                            />
+                                                            <Ionicons name={copiedAcc ? 'checkmark-circle' : 'copy-outline'} size={11} color={copiedAcc ? T.emeraldDark : T.indigo} />
                                                         </TouchableOpacity>
                                                     </View>
                                                 </View>
-
-                                                <View style={s.specsBar}>
-                                                    <View style={s.specItem}>
-                                                        <Ionicons name="flash" size={10} color={T.sky} />
-                                                        <Text style={s.specTxt}>Real-Time 0s</Text>
-                                                    </View>
-                                                    <View style={s.specDot} />
-                                                    <View style={s.specItem}>
-                                                        <Ionicons name="sparkles" size={10} color={T.emerald} />
-                                                        <Text style={[s.specTxt, { color: T.emeraldDark, fontWeight: '900' }]}>₦0.00 FREE</Text>
-                                                    </View>
-                                                    <View style={s.specDot} />
-                                                    <View style={s.specItem}>
-                                                        <Ionicons name="lock-closed" size={10} color={T.indigo} />
-                                                        <Text style={s.specTxt}>Direct Wallet</Text>
-                                                    </View>
-                                                </View>
-                                            </View>
+                                            </LinearGradient>
                                         )}
 
-                                        {/* Step 2: Hero Amount Studio + Narration + Breakdown */}
+                                        {/* Hero Amount Studio + Narration */}
                                         {renderAmountAndNarrationStudio()}
 
-                                        {/* P2P Submit CTA */}
+                                        {/* P2P Gradient Send CTA */}
                                         {renderSubmitButton('p2p')}
                                     </>
                                 )}
@@ -3068,47 +3188,47 @@ export default function TransferScreen() {
                         )}
                     </Animated.View>
 
-                    {/* ── RECENT TRANSFER HISTORY WITH FILTER & 1-TAP SEND AGAIN ── */}
-                    <View style={[s.card, { marginTop: 14 }]}>
-                        <View style={s.cardHeaderRow}>
-                            <View style={[s.cardIconCircle, { backgroundColor: T.emeraldSoft, borderColor: '#A7F3D0' }]}>
-                                <Ionicons name="receipt" size={15} color={T.emeraldDark} />
-                            </View>
+                    {/* ── RECENT TRANSFERS ACTIVITY CARD ── */}
+                    <View style={[s.studioCard, { marginTop: 14 }]}>
+                        <View style={s.studioHeader}>
+                            <Glass3DIcon name="time" colors={['#0F172A', '#334155']} size={38} iconSize={18} iconColor={T.goldBright} glowColor="#0F172A" />
                             <View style={{ flex: 1 }}>
-                                <Text style={s.cardTitle}>Recent Transfers</Text>
-                                <Text style={s.cardSub}>Tap any item for official receipt or repeat in 1 tap</Text>
+                                <Text style={s.studioTitle}>Recent Activity</Text>
+                                <Text style={s.studioSub}>Tap for official receipt or resend in 1 tap</Text>
                             </View>
-                            <TouchableOpacity onPress={() => router.push('/(app)/history' as any)} activeOpacity={0.75}>
-                                <Text style={s.viewAllLink}>View All →</Text>
+                            <TouchableOpacity onPress={() => router.push('/(app)/history' as any)} style={s.viewAllChip} activeOpacity={0.78}>
+                                <Text style={s.viewAllChipTxt}>All →</Text>
                             </TouchableOpacity>
                         </View>
 
-                        {/* History Filter Pills */}
+                        {/* Sleek Filter Pills */}
                         <View style={s.historyFilterRow}>
                             {([
-                                { id: 'all', label: 'All' },
-                                { id: 'bank', label: 'Bank' },
-                                { id: 'p2p', label: 'Member' },
-                            ] as const).map((f) => (
-                                <TouchableOpacity
-                                    key={f.id}
-                                    onPress={() => setHistoryFilter(f.id)}
-                                    style={[s.historyFilterPill, historyFilter === f.id && s.historyFilterPillActive]}
-                                    activeOpacity={0.75}
-                                >
-                                    <Text style={[s.historyFilterTxt, historyFilter === f.id && s.historyFilterTxtActive]}>
-                                        {f.label}
-                                    </Text>
-                                </TouchableOpacity>
-                            ))}
+                                { id: 'all', label: 'All', icon: 'layers-outline' },
+                                { id: 'bank', label: 'Bank', icon: 'business-outline' },
+                                { id: 'p2p', label: 'Member', icon: 'people-outline' },
+                            ] as const).map((f) => {
+                                const active = historyFilter === f.id;
+                                return (
+                                    <TouchableOpacity
+                                        key={f.id}
+                                        onPress={() => setHistoryFilter(f.id)}
+                                        style={[s.historyFilterPill, active && s.historyFilterPillActive]}
+                                        activeOpacity={0.78}
+                                    >
+                                        <Ionicons name={f.icon} size={12} color={active ? T.gold : T.inkSub} />
+                                        <Text style={[s.historyFilterTxt, active && s.historyFilterTxtActive]}>{f.label}</Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
                             {loadingHistory && <ActivityIndicator size="small" color={T.goldDark} style={{ marginLeft: 'auto' }} />}
                         </View>
 
                         {filteredHistory.length === 0 ? (
                             <View style={s.emptyHistoryBox}>
-                                <Ionicons name="receipt-outline" size={28} color="#94A3B8" />
+                                <Glass3DIcon name="receipt-outline" colors={['#CBD5E1', '#94A3B8']} size={46} iconSize={22} />
                                 <Text style={s.emptyHistoryTitle}>No Transfers Yet</Text>
-                                <Text style={s.emptyHistorySub}>Your completed Bank &amp; Member transfer receipts will appear here.</Text>
+                                <Text style={s.emptyHistorySub}>Your Bank &amp; Member receipts will appear here automatically.</Text>
                             </View>
                         ) : (
                             filteredHistory.slice(0, 8).map((tx, idx) => {
@@ -3120,68 +3240,57 @@ export default function TransferScreen() {
                                     minute: '2-digit',
                                 });
                                 return (
-                                    <View key={tx.id || idx} style={s.historyItemCard}>
-                                        <TouchableOpacity
-                                            onPress={() => handleOpenHistoryReceipt(tx)}
-                                            style={s.historyItemMain}
-                                            activeOpacity={0.75}
-                                        >
-                                            <View style={[s.historyIconBox, { backgroundColor: info.isP2P ? T.indigoSoft : T.goldSoft }]}>
-                                                <Ionicons
-                                                    name={info.isP2P ? 'swap-horizontal' : 'business'}
-                                                    size={16}
-                                                    color={info.isP2P ? T.indigo : T.goldDark}
-                                                />
-                                            </View>
-                                            <View style={{ flex: 1, marginLeft: 10 }}>
-                                                <Text style={s.historyName} numberOfLines={1}>{info.accountName}</Text>
-                                                <Text style={s.historyMeta} numberOfLines={1}>
-                                                    {info.bankName}{info.accountNumber ? ` • ${info.accountNumber}` : ''}
-                                                </Text>
-                                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
-                                                    <Text style={s.historyDate}>{dateStr}</Text>
-                                                    <View style={[s.statusPill, { backgroundColor: info.isSuccessful ? '#DCFCE7' : '#FEF2F2' }]}>
-                                                        <Text style={[s.statusPillTxt, { color: info.isSuccessful ? '#15803D' : T.danger }]}>
-                                                            {info.isSuccessful ? 'SUCCESS' : info.statusLabel}
-                                                        </Text>
-                                                    </View>
+                                    <TouchableOpacity
+                                        key={tx.id || idx}
+                                        onPress={() => handleOpenHistoryReceipt(tx)}
+                                        style={s.historyRowCard}
+                                        activeOpacity={0.78}
+                                    >
+                                        <Glass3DIcon
+                                            name={info.isP2P ? 'swap-horizontal' : 'arrow-up'}
+                                            colors={info.isP2P ? ['#6366F1', '#4338CA'] : ['#0B1736', '#1D4ED8']}
+                                            size={38}
+                                            iconSize={17}
+                                            iconColor={info.isP2P ? '#FFFFFF' : T.goldBright}
+                                        />
+                                        <View style={{ flex: 1, marginLeft: 11 }}>
+                                            <Text style={s.historyName} numberOfLines={1}>{info.accountName}</Text>
+                                            <Text style={s.historyMeta} numberOfLines={1}>
+                                                {info.bankName}{info.accountNumber ? ` • ${info.accountNumber}` : ''}
+                                            </Text>
+                                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
+                                                <Text style={s.historyDate}>{dateStr}</Text>
+                                                <View style={[s.statusPill, { backgroundColor: info.isSuccessful ? '#DCFCE7' : T.dangerSoft }]}>
+                                                    <Text style={[s.statusPillTxt, { color: info.isSuccessful ? '#15803D' : T.dangerDark }]}>
+                                                        {info.isSuccessful ? 'SUCCESS' : info.statusLabel}
+                                                    </Text>
                                                 </View>
                                             </View>
-                                            <View style={{ alignItems: 'flex-end' }}>
-                                                <Text style={s.historyAmt}>
-                                                    -₦{info.transferAmt.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
-                                                </Text>
-                                                <View style={s.historyMiniActions}>
-                                                    <TouchableOpacity
-                                                        onPress={() => handleOpenHistoryReceipt(tx)}
-                                                        style={s.historyReceiptChip}
-                                                        activeOpacity={0.75}
-                                                    >
-                                                        <Ionicons name="receipt-outline" size={10.5} color={T.navy} />
-                                                        <Text style={s.historyReceiptChipTxt}>Receipt</Text>
-                                                    </TouchableOpacity>
-                                                    {isTransferUnlocked && (
-                                                        <TouchableOpacity
-                                                            onPress={() =>
-                                                                handleRepeatTransfer({
-                                                                    isP2P: info.isP2P,
-                                                                    accountNumber: info.accountNumber,
-                                                                    bankName: info.bankName,
-                                                                    accountName: info.accountName,
-                                                                    amount: info.transferAmt,
-                                                                })
-                                                            }
-                                                            style={s.historyRepeatChip}
-                                                            activeOpacity={0.75}
-                                                        >
-                                                            <Ionicons name="refresh" size={10.5} color={T.goldDeep} />
-                                                            <Text style={s.historyRepeatChipTxt}>Again</Text>
-                                                        </TouchableOpacity>
-                                                    )}
-                                                </View>
-                                            </View>
-                                        </TouchableOpacity>
-                                    </View>
+                                        </View>
+                                        <View style={{ alignItems: 'flex-end' }}>
+                                            <Text style={s.historyAmt}>
+                                                -₦{info.transferAmt.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+                                            </Text>
+                                            {isTransferUnlocked && (
+                                                <TouchableOpacity
+                                                    onPress={() =>
+                                                        handleRepeatTransfer({
+                                                            isP2P: info.isP2P,
+                                                            accountNumber: info.accountNumber,
+                                                            bankName: info.bankName,
+                                                            accountName: info.accountName,
+                                                            amount: info.transferAmt,
+                                                        })
+                                                    }
+                                                    style={s.repeatPill}
+                                                    activeOpacity={0.78}
+                                                >
+                                                    <Ionicons name="refresh" size={10.5} color={T.obsidian} />
+                                                    <Text style={s.repeatPillTxt}>Send Again</Text>
+                                                </TouchableOpacity>
+                                            )}
+                                        </View>
+                                    </TouchableOpacity>
                                 );
                             })
                         )}
@@ -3193,29 +3302,27 @@ export default function TransferScreen() {
             {toastMsg ? (
                 <View pointerEvents="none" style={[s.toastWrap, { bottom: Math.max(insets.bottom + 84, 96) }]}>
                     <View style={s.toastPill}>
-                        <Ionicons name="checkmark-circle" size={15} color={T.gold} />
+                        <Ionicons name="checkmark-circle" size={16} color={T.gold} />
                         <Text style={s.toastTxt}>{toastMsg}</Text>
                     </View>
                 </View>
             ) : null}
 
-            {/* ── CATEGORIZED SEARCHABLE BANK PICKER MODAL ── */}
-            <Modal
-                visible={bankModalVisible}
-                animationType="slide"
-                transparent
-                onRequestClose={() => setBankModalVisible(false)}
-            >
+            {/* ── SEARCHABLE BANK PICKER MODAL ── */}
+            <Modal visible={bankModalVisible} animationType="slide" transparent onRequestClose={() => setBankModalVisible(false)}>
                 <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.modalBackdrop}>
                     <View style={s.bankModalCard}>
                         <View style={s.modalDragBar} />
                         <View style={s.modalHeaderRow}>
-                            <View>
-                                <Text style={s.modalTitle}>Select Destination Bank</Text>
-                                <Text style={s.modalSubtitle}>{banksList.length} NIBSS Connected Institutions</Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                                <Glass3DIcon name="business" colors={[T.navy, T.sapphire]} size={36} iconSize={17} iconColor={T.goldBright} />
+                                <View>
+                                    <Text style={s.modalTitle}>Select Destination Bank</Text>
+                                    <Text style={s.modalSubtitle}>{banksList.length} NIBSS Connected Institutions</Text>
+                                </View>
                             </View>
                             <TouchableOpacity onPress={() => setBankModalVisible(false)} style={s.modalCloseBtn} activeOpacity={0.75}>
-                                <Ionicons name="close" size={18} color={T.textSecondary} />
+                                <Ionicons name="close" size={18} color={T.inkSub} />
                             </TouchableOpacity>
                         </View>
 
@@ -3256,19 +3363,19 @@ export default function TransferScreen() {
                                         style={[s.bankRowItem, isSelected && s.bankRowItemActive]}
                                         activeOpacity={0.75}
                                     >
-                                        <BankLogoBadge bank={item} size={28} />
+                                        <BankLogoBadge bank={item} size={32} />
                                         <Text style={[s.bankItemName, isSelected && s.bankItemNameActive]} numberOfLines={1}>
                                             {item.name}
                                         </Text>
-                                        {isSelected && <Ionicons name="checkmark-circle" size={18} color={T.goldDark} />}
+                                        {isSelected && <Ionicons name="checkmark-circle" size={19} color={T.goldDark} />}
                                     </TouchableOpacity>
                                 );
                             }}
                             ListEmptyComponent={() => (
                                 <View style={s.emptyHistoryBox}>
-                                    <Ionicons name="search-outline" size={26} color="#94A3B8" />
+                                    <Ionicons name="search-outline" size={28} color="#94A3B8" />
                                     <Text style={s.emptyHistoryTitle}>No Bank Found</Text>
-                                    <Text style={s.emptyHistorySub}>Check spelling or try searching by bank short name.</Text>
+                                    <Text style={s.emptyHistorySub}>Check spelling or search by bank short name.</Text>
                                 </View>
                             )}
                         />
@@ -3277,18 +3384,11 @@ export default function TransferScreen() {
             </Modal>
 
             {/* ── EXECUTIVE TRANSFER CONFIRMATION MODAL ── */}
-            <Modal
-                visible={confirmModalVisible}
-                animationType="fade"
-                transparent
-                onRequestClose={() => setConfirmModalVisible(false)}
-            >
+            <Modal visible={confirmModalVisible} animationType="fade" transparent onRequestClose={() => setConfirmModalVisible(false)}>
                 <View style={s.modalBackdropCenter}>
                     <View style={s.confirmCard}>
-                        <LinearGradient colors={[T.navyDark, T.navy]} style={s.confirmHero}>
-                            <View style={s.confirmShieldBadge}>
-                                <Ionicons name="shield-checkmark" size={22} color={T.gold} />
-                            </View>
+                        <LinearGradient colors={[T.obsidian, T.navy, T.royal]} style={s.confirmHero}>
+                            <Glass3DIcon name="shield-checkmark" colors={['#F59E0B', '#D97706']} size={48} iconSize={23} iconColor={T.obsidian} />
                             <Text style={s.confirmHeroLbl}>CONFIRM TRANSFER</Text>
                             <Text style={s.confirmHeroAmt}>
                                 ₦{numAmount.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
@@ -3333,7 +3433,7 @@ export default function TransferScreen() {
                             </View>
                             <View style={s.summaryDivider} />
                             <View style={s.confirmRow}>
-                                <Text style={[s.confirmLabel, { fontWeight: '900', color: T.textPrimary }]}>Total Debit</Text>
+                                <Text style={[s.confirmLabel, { fontWeight: '900', color: T.ink }]}>Total Debit</Text>
                                 <Text style={s.confirmTotalVal}>
                                     ₦{totalDebit.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
                                 </Text>
@@ -3348,18 +3448,20 @@ export default function TransferScreen() {
 
                         <View style={s.confirmActionRow}>
                             <TouchableOpacity onPress={() => setConfirmModalVisible(false)} style={s.cancelBtn} activeOpacity={0.75}>
-                                <Text style={s.cancelBtnText}>CANCEL</Text>
+                                <Text style={s.cancelBtnText}>Cancel</Text>
                             </TouchableOpacity>
                             <TouchableOpacity
                                 onPress={() => {
                                     setConfirmModalVisible(false);
                                     setTimeout(() => setSecurityModalVisible(true), 220);
                                 }}
-                                style={s.proceedBtn}
-                                activeOpacity={0.85}
+                                style={{ flex: 1.5 }}
+                                activeOpacity={0.86}
                             >
-                                <Ionicons name="keypad" size={15} color={T.gold} />
-                                <Text style={s.proceedBtnText}>ENTER PIN</Text>
+                                <LinearGradient colors={[T.obsidian, T.navy, T.royal]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.proceedBtn}>
+                                    <Ionicons name="keypad" size={15} color={T.gold} />
+                                    <Text style={s.proceedBtnText}>Authorize PIN</Text>
+                                </LinearGradient>
                             </TouchableOpacity>
                         </View>
                     </View>
@@ -3382,7 +3484,7 @@ export default function TransferScreen() {
             {/* ── PROCESSING OVERLAY MODAL ── */}
             <Modal visible={isSubmitting} transparent animationType="fade">
                 <View style={s.modalBackdropCenter}>
-                    <LinearGradient colors={[T.navyDark, T.navy]} style={s.processingCard}>
+                    <LinearGradient colors={[T.obsidian, T.navy]} style={s.processingCard}>
                         <ActivityIndicator size="large" color={T.gold} />
                         <Text style={s.processingTitle}>Processing Settlement</Text>
                         <Text style={s.processingSub}>
@@ -3393,28 +3495,15 @@ export default function TransferScreen() {
             </Modal>
 
             {/* ── IN-APP ERROR / NOTICE MODAL ── */}
-            <Modal
-                visible={!!errorModalMessage}
-                transparent
-                animationType="fade"
-                onRequestClose={() => setErrorModalMessage(null)}
-            >
+            <Modal visible={!!errorModalMessage} transparent animationType="fade" onRequestClose={() => setErrorModalMessage(null)}>
                 <View style={s.modalBackdropCenter}>
                     <View style={s.errorModalCard}>
-                        <View
-                            style={[
-                                s.errorModalIconCircle,
-                                isUserInsufficientBalance
-                                    ? { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }
-                                    : { backgroundColor: T.goldSoft, borderColor: T.goldBorder },
-                            ]}
-                        >
-                            <Ionicons
-                                name={isUserInsufficientBalance ? 'wallet-outline' : 'shield-outline'}
-                                size={28}
-                                color={isUserInsufficientBalance ? T.danger : T.goldDark}
-                            />
-                        </View>
+                        <Glass3DIcon
+                            name={isUserInsufficientBalance ? 'wallet' : 'shield-checkmark'}
+                            colors={isUserInsufficientBalance ? ['#EF4444', '#B91C1C'] : ['#F59E0B', '#D97706']}
+                            size={56}
+                            iconSize={26}
+                        />
                         <Text style={s.errorModalTitle}>{errorModalTitle}</Text>
                         <Text style={s.errorModalMessage}>{errorModalMessage}</Text>
 
@@ -3441,10 +3530,10 @@ export default function TransferScreen() {
                                     </TouchableOpacity>
                                     <TouchableOpacity
                                         onPress={() => setErrorModalMessage(null)}
-                                        style={[s.errorModalBtn, { backgroundColor: '#F1F5F9', borderColor: T.borderLight, borderWidth: 1 }]}
+                                        style={[s.errorModalBtn, { backgroundColor: '#F1F5F9', borderColor: T.border, borderWidth: 1 }]}
                                         activeOpacity={0.85}
                                     >
-                                        <Text style={[s.errorModalBtnText, { color: T.textSecondary }]}>CLOSE</Text>
+                                        <Text style={[s.errorModalBtnText, { color: T.inkSub }]}>CLOSE</Text>
                                     </TouchableOpacity>
                                 </>
                             ) : (
@@ -3490,7 +3579,7 @@ export default function TransferScreen() {
                                 }}
                                 style={s.modalCloseBtn}
                             >
-                                <Ionicons name="close" size={18} color={T.textPrimary} />
+                                <Ionicons name="close" size={18} color={T.ink} />
                             </TouchableOpacity>
                         </View>
 
@@ -3510,12 +3599,12 @@ export default function TransferScreen() {
                                             </View>
                                         </View>
                                         <View style={s.receiptVerifiedSeal}>
-                                            <View style={s.liveGreenDot} />
+                                            <View style={[s.liveDotSmall, { backgroundColor: T.emerald }]} />
                                             <Text style={s.receiptVerifiedSealTxt}>VERIFIED</Text>
                                         </View>
                                     </View>
 
-                                    <LinearGradient colors={[T.navyDark, T.navy, T.navyMid]} style={s.receiptHeroCard}>
+                                    <LinearGradient colors={[T.obsidian, T.navy, T.royal]} style={s.receiptHeroCard}>
                                         <View style={s.receiptHeroTop}>
                                             <View style={s.debitPill}>
                                                 <Text style={s.debitPillTxt}>DEBIT</Text>
@@ -3567,14 +3656,15 @@ export default function TransferScreen() {
                                     </View>
                                 </ViewShot>
 
-                                {/* Cross-Platform Share & Repeat Action Buttons */}
-                                <View style={{ gap: 9, marginTop: 12 }}>
-                                    <TouchableOpacity onPress={handleOpenExportModal} style={s.receiptPrimaryBtn} activeOpacity={0.85}>
-                                        <Ionicons name="download-outline" size={16} color={T.navyDark} />
-                                        <Text style={s.receiptPrimaryBtnTxt}>Download Official Receipt (PDF / PNG)</Text>
+                                <View style={{ gap: 9, marginTop: 14 }}>
+                                    <TouchableOpacity onPress={handleOpenExportModal} activeOpacity={0.86}>
+                                        <LinearGradient colors={['#FBBF24', '#F59E0B', '#D97706']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.receiptPrimaryBtn}>
+                                            <Ionicons name="download-outline" size={17} color={T.obsidian} />
+                                            <Text style={s.receiptPrimaryBtnTxt}>Download Official Receipt (PDF / PNG)</Text>
+                                        </LinearGradient>
                                     </TouchableOpacity>
 
-                                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                                    <View style={{ flexDirection: 'row', gap: 9 }}>
                                         <TouchableOpacity
                                             onPress={() => handleShareReceiptFormat('pdf')}
                                             style={[s.receiptSplitBtn, { backgroundColor: '#15803D' }]}
@@ -3668,37 +3758,30 @@ export default function TransferScreen() {
 const s = StyleSheet.create({
     container: { flex: 1, backgroundColor: T.bg },
     scrollArea: { flex: 1 },
-    scrollContent: { paddingHorizontal: 14, paddingTop: 12 },
-    webContainer: { alignSelf: 'center', width: '100%', maxWidth: 680 },
+    scrollContent: { paddingHorizontal: 15, paddingTop: 14 },
+    webContainer: { alignSelf: 'center', width: '100%', maxWidth: 660 },
+
+    liveDotSmall: { width: 7, height: 7, borderRadius: 3.5 },
 
     // Header Sub-bar
     headerSubRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    headerSubLeft: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-    headerSubText: { color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' },
-    headerMaxPill: {
-        backgroundColor: 'rgba(245, 166, 35, 0.22)',
-        paddingHorizontal: 9,
-        paddingVertical: 4,
-        borderRadius: 9,
-        borderWidth: 1,
-        borderColor: 'rgba(245, 166, 35, 0.5)',
-    },
-    headerMaxPillTxt: { color: '#FDE68A', fontSize: 9.5, fontWeight: '900' },
+    headerSubLeft: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+    headerSubText: { color: '#CBD5E1', fontSize: 11, fontWeight: '700' },
     headerSyncPill: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 4,
-        backgroundColor: 'rgba(255, 255, 255, 0.11)',
-        paddingHorizontal: 9,
-        paddingVertical: 4,
-        borderRadius: 9,
+        backgroundColor: 'rgba(255, 255, 255, 0.12)',
+        paddingHorizontal: 10,
+        paddingVertical: 4.5,
+        borderRadius: 12,
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.2)',
     },
-    headerSyncPillTxt: { color: '#F8FAFC', fontSize: 10, fontWeight: '800' },
+    headerSyncPillTxt: { color: '#F8FAFC', fontSize: 10.5, fontWeight: '800' },
 
-    // 3D Flippable Metallic Pass
-    transferPassOuter: { height: 174, marginBottom: 12, position: 'relative' },
+    // 3D Holographic Metallic Neo-Bank Card
+    transferPassOuter: { height: 178, marginBottom: 14, position: 'relative' },
     transferPassFace: {
         position: 'absolute',
         top: 0,
@@ -3710,71 +3793,87 @@ const s = StyleSheet.create({
     transferPassFaceBack: { zIndex: 2 },
     transferPassFrontGrad: {
         flex: 1,
-        borderRadius: 22,
-        padding: 15,
+        borderRadius: 26,
+        padding: 18,
         borderWidth: 1.5,
-        borderBottomWidth: 4,
-        borderColor: 'rgba(245, 166, 35, 0.55)',
+        borderColor: 'rgba(245, 166, 35, 0.45)',
         justifyContent: 'space-between',
         overflow: 'hidden',
-        shadowColor: T.navyDark,
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.22,
-        shadowRadius: 12,
-        elevation: 7,
+        shadowColor: T.obsidian,
+        shadowOffset: { width: 0, height: 12 },
+        shadowOpacity: 0.28,
+        shadowRadius: 18,
+        elevation: 9,
     },
     transferPassBackGrad: {
         flex: 1,
-        borderRadius: 22,
-        padding: 15,
+        borderRadius: 26,
+        padding: 18,
         borderWidth: 1.5,
-        borderBottomWidth: 4,
-        borderColor: 'rgba(52, 211, 153, 0.52)',
+        borderColor: 'rgba(52, 211, 153, 0.48)',
         justifyContent: 'space-between',
         overflow: 'hidden',
-        shadowColor: '#061A2C',
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.22,
-        shadowRadius: 12,
-        elevation: 7,
+        shadowColor: '#041A2B',
+        shadowOffset: { width: 0, height: 12 },
+        shadowOpacity: 0.28,
+        shadowRadius: 18,
+        elevation: 9,
+    },
+    cardShimmerBeam: {
+        position: 'absolute',
+        top: -30,
+        bottom: -30,
+        width: 72,
+        backgroundColor: 'rgba(255, 255, 255, 0.09)',
     },
     passOrbTopRight: {
         position: 'absolute',
-        right: -28,
-        top: -28,
-        width: 118,
-        height: 118,
-        borderRadius: 59,
-        borderWidth: 12,
+        right: -34,
+        top: -34,
+        width: 132,
+        height: 132,
+        borderRadius: 66,
+        borderWidth: 14,
         borderColor: 'rgba(245, 166, 35, 0.14)',
     },
     passOrbBottomLeft: {
         position: 'absolute',
-        left: -26,
-        bottom: -32,
-        width: 94,
-        height: 94,
-        borderRadius: 47,
-        backgroundColor: 'rgba(16, 185, 129, 0.11)',
+        left: -28,
+        bottom: -38,
+        width: 100,
+        height: 100,
+        borderRadius: 50,
+        backgroundColor: 'rgba(56, 189, 248, 0.12)',
     },
+    emvChip: {
+        width: 32,
+        height: 23,
+        borderRadius: 6,
+        justifyContent: 'center',
+        alignItems: 'center',
+        overflow: 'hidden',
+        borderWidth: 0.8,
+        borderColor: 'rgba(255,255,255,0.5)',
+    },
+    emvLineH: { width: '100%', height: 1, backgroundColor: 'rgba(113, 63, 18, 0.45)' },
+    emvLineV: { position: 'absolute', width: 1, height: '100%', backgroundColor: 'rgba(113, 63, 18, 0.45)' },
     passTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     passStatusPill: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 5,
-        backgroundColor: 'rgba(255, 255, 255, 0.11)',
-        paddingHorizontal: 8,
-        paddingVertical: 3.5,
-        borderRadius: 9,
+        backgroundColor: 'rgba(255, 255, 255, 0.12)',
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        borderRadius: 10,
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.18)',
     },
-    passStatusDot: { width: 6, height: 6, borderRadius: 3 },
-    passStatusText: { color: '#E2E8F0', fontSize: 8.5, fontWeight: '900', letterSpacing: 0.6 },
+    passStatusText: { color: '#E2E8F0', fontSize: 9, fontWeight: '900', letterSpacing: 0.7 },
     passEyeBtn: {
-        width: 28,
-        height: 28,
-        borderRadius: 10,
+        width: 30,
+        height: 30,
+        borderRadius: 11,
         backgroundColor: 'rgba(255, 255, 255, 0.12)',
         alignItems: 'center',
         justifyContent: 'center',
@@ -3785,278 +3884,295 @@ const s = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 4,
-        backgroundColor: 'rgba(245, 166, 35, 0.18)',
-        paddingHorizontal: 8,
-        paddingVertical: 5,
-        borderRadius: 10,
-        borderWidth: 1,
-        borderColor: 'rgba(245, 166, 35, 0.42)',
-    },
-    passFlipChipTxt: { color: '#FDE68A', fontSize: 9.5, fontWeight: '900' },
-    passLabel: { color: '#CBD5E1', fontSize: 9, fontWeight: '800', letterSpacing: 0.8 },
-    passBalanceMain: { color: '#FFFFFF', fontSize: 26, fontWeight: '900', letterSpacing: -0.5, marginTop: 2 },
-    passQuickActionRow: { flexDirection: 'row', gap: 8 },
-    passQuickPill: {
-        flex: 1,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 5,
-        backgroundColor: 'rgba(255, 255, 255, 0.11)',
-        paddingVertical: 6.5,
+        backgroundColor: 'rgba(245, 166, 35, 0.2)',
+        paddingHorizontal: 9,
+        paddingVertical: 5.5,
         borderRadius: 11,
         borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.17)',
+        borderColor: 'rgba(245, 166, 35, 0.45)',
     },
-    passQuickPillTxt: { color: '#F8FAFC', fontSize: 10.5, fontWeight: '800' },
-    passFeesGrid: { flexDirection: 'row', gap: 8 },
+    passFlipChipTxt: { color: '#FDE68A', fontSize: 10, fontWeight: '900' },
+    passLabel: { color: '#94A3B8', fontSize: 9.5, fontWeight: '800', letterSpacing: 1 },
+    passBalanceMain: { color: '#FFFFFF', fontSize: 28, fontWeight: '900', letterSpacing: -0.6, marginTop: 2 },
+    passFooterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+    passHolderTxt: { color: '#E2E8F0', fontSize: 10.5, fontWeight: '800', letterSpacing: 1 },
+    passLimitBadge: {
+        backgroundColor: 'rgba(16, 185, 129, 0.18)',
+        borderWidth: 1,
+        borderColor: 'rgba(52, 211, 153, 0.4)',
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 9,
+    },
+    passLimitBadgeTxt: { color: '#A7F3D0', fontSize: 9.5, fontWeight: '800' },
+    passFeesGrid: { flexDirection: 'row', gap: 9 },
     passFeeTile: {
         flex: 1,
-        backgroundColor: 'rgba(255, 255, 255, 0.09)',
-        borderRadius: 11,
-        paddingVertical: 7,
+        backgroundColor: 'rgba(255, 255, 255, 0.1)',
+        borderRadius: 13,
+        paddingVertical: 8,
         paddingHorizontal: 8,
         borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.16)',
+        borderColor: 'rgba(255, 255, 255, 0.18)',
         alignItems: 'center',
     },
-    passFeeTileLbl: { color: '#94A3B8', fontSize: 8.5, fontWeight: '800' },
-    passFeeTileVal: { color: '#FDE68A', fontSize: 13, fontWeight: '900', marginTop: 2 },
-    limitMeterWrap: { gap: 4 },
+    passFeeTileLbl: { color: '#94A3B8', fontSize: 9, fontWeight: '800' },
+    passFeeTileVal: { color: '#FDE68A', fontSize: 14, fontWeight: '900', marginTop: 2 },
+    limitMeterWrap: { gap: 5 },
     limitMeterRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    limitMeterLbl: { color: '#E2E8F0', fontSize: 9.5, fontWeight: '800' },
-    limitMeterCap: { color: '#A7F3D0', fontSize: 9.5, fontWeight: '800' },
-    limitTrack: {
-        height: 6,
-        borderRadius: 4,
-        backgroundColor: 'rgba(255, 255, 255, 0.15)',
-        overflow: 'hidden',
-    },
+    limitMeterLbl: { color: '#E2E8F0', fontSize: 10, fontWeight: '800' },
+    limitMeterCap: { color: '#A7F3D0', fontSize: 10, fontWeight: '800' },
+    limitTrack: { height: 7, borderRadius: 4, backgroundColor: 'rgba(255, 255, 255, 0.16)', overflow: 'hidden' },
     limitFill: { height: '100%', borderRadius: 4 },
 
-    // Dual Channel 3D Tabs
-    tabsContainer: { flexDirection: 'row', gap: 9, marginBottom: 12 },
-    tabButton: {
+    // 4-Icon Glowing Quick Action Dock
+    quickDockCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        backgroundColor: T.surface,
+        borderRadius: 22,
+        paddingVertical: 14,
+        paddingHorizontal: 10,
+        marginBottom: 14,
+        borderWidth: 1,
+        borderColor: T.border,
+        shadowColor: T.navy,
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.06,
+        shadowRadius: 14,
+        elevation: 3,
+    },
+    dockItem: { flex: 1, alignItems: 'center', gap: 7 },
+    dockLabel: { color: T.ink, fontSize: 11, fontWeight: '800' },
+
+    // Animated Sliding Segmented Pill Switcher
+    segmentRail: {
+        flexDirection: 'row',
+        backgroundColor: '#E8EEF7',
+        borderRadius: 20,
+        padding: 4,
+        marginBottom: 14,
+        position: 'relative',
+        borderWidth: 1,
+        borderColor: '#DCE5F2',
+    },
+    segmentActiveThumb: {
+        position: 'absolute',
+        top: 4,
+        bottom: 4,
+        left: 4,
+        borderRadius: 16,
+        overflow: 'hidden',
+        shadowColor: T.navy,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.22,
+        shadowRadius: 8,
+        elevation: 4,
+    },
+    segmentThumbGrad: { flex: 1, borderRadius: 16 },
+    segmentBtn: {
         flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         paddingVertical: 11,
-        paddingHorizontal: 10,
-        backgroundColor: T.card,
-        borderRadius: 16,
-        borderWidth: 1,
-        borderBottomWidth: 3.5,
-        borderColor: T.cardBorder,
         gap: 6,
+        zIndex: 2,
     },
-    tabButtonActive: {
-        backgroundColor: T.navy,
-        borderColor: T.navy,
-        borderBottomColor: T.gold,
-        borderBottomWidth: 4,
+    segmentIconDot: {
+        width: 24,
+        height: 24,
+        borderRadius: 8,
+        backgroundColor: 'rgba(255,255,255,0.85)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    segmentIconDotActive: { backgroundColor: T.gold },
+    segmentIconDotEmerald: { backgroundColor: T.emerald },
+    segmentTxt: { color: T.inkSub, fontSize: 12.5, fontWeight: '800' },
+    segmentTxtActive: { color: '#FFFFFF', fontWeight: '900' },
+    segmentBadge: { backgroundColor: 'rgba(15, 23, 42, 0.08)', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1.5 },
+    segmentBadgeGold: { backgroundColor: T.gold },
+    segmentBadgeTxt: { color: T.inkSub, fontSize: 8.5, fontWeight: '900' },
+    segmentBadgeFree: { backgroundColor: '#DCFCE7', borderRadius: 6, paddingHorizontal: 5.5, paddingVertical: 1.5 },
+    segmentBadgeEmerald: { backgroundColor: T.emerald },
+    segmentBadgeFreeTxt: { color: '#15803D', fontSize: 9, fontWeight: '900' },
+
+    // Main Modern Studio Card
+    studioCard: {
+        backgroundColor: T.surface,
+        borderRadius: 26,
+        padding: 18,
+        borderWidth: 1,
+        borderColor: T.border,
         shadowColor: T.navy,
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.2,
-        shadowRadius: 8,
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.06,
+        shadowRadius: 16,
         elevation: 4,
     },
-    tabButtonText: { color: T.textMuted, fontSize: 12, fontWeight: '800' },
-    tabButtonTextActive: { color: '#FFFFFF', fontWeight: '900' },
-    tabPill: {
-        backgroundColor: T.goldSoft,
-        borderRadius: 6,
-        paddingHorizontal: 5,
-        paddingVertical: 1.5,
-    },
-    tabPillActive: { backgroundColor: T.gold },
-    tabPillTxt: { color: T.goldDeep, fontSize: 8.5, fontWeight: '900' },
-    tabPillTxtActive: { color: T.navyDark },
-    tabPillFree: { backgroundColor: '#DCFCE7', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1.5 },
-    tabPillFreeTxt: { color: '#15803D', fontSize: 8.5, fontWeight: '900' },
-
-    // Main 3D Studio Card
-    card: {
-        backgroundColor: T.card,
-        borderRadius: 22,
-        padding: 16,
-        borderWidth: 1,
-        borderBottomWidth: 4,
-        borderColor: T.cardBorder,
-        shadowColor: T.navy,
-        shadowOffset: { width: 0, height: 5 },
-        shadowOpacity: 0.06,
-        shadowRadius: 10,
-        elevation: 3,
-    },
-    cardHeaderRow: {
+    studioHeader: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 10,
-        marginBottom: 12,
-        paddingBottom: 10,
+        gap: 12,
+        marginBottom: 16,
+        paddingBottom: 14,
         borderBottomWidth: 1,
         borderColor: '#F1F5F9',
     },
-    cardIconCircle: {
-        width: 34,
-        height: 34,
-        borderRadius: 12,
-        backgroundColor: T.goldSoft,
-        borderWidth: 1,
-        borderColor: T.goldBorder,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    cardTitle: { color: T.textPrimary, fontSize: 14, fontWeight: '900' },
-    cardSub: { color: T.textMuted, fontSize: 10.5, fontWeight: '600', marginTop: 1 },
-    qrQuickChip: {
+    studioTitle: { color: T.ink, fontSize: 15.5, fontWeight: '900', letterSpacing: -0.2 },
+    studioSub: { color: T.inkMuted, fontSize: 11.5, fontWeight: '600', marginTop: 2 },
+    scanQrBadgeBtn: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 4,
-        backgroundColor: T.goldSoft,
-        borderWidth: 1,
-        borderColor: T.goldBorder,
-        paddingHorizontal: 9,
-        paddingVertical: 5,
-        borderRadius: 10,
+        backgroundColor: T.gold,
+        paddingHorizontal: 11,
+        paddingVertical: 7,
+        borderRadius: 12,
     },
-    qrQuickChipTxt: { color: T.navy, fontSize: 10.5, fontWeight: '900' },
+    scanQrBadgeTxt: { color: T.obsidian, fontSize: 11, fontWeight: '900' },
+    viewAllChip: {
+        backgroundColor: T.surfaceSoft,
+        borderWidth: 1,
+        borderColor: T.border,
+        paddingHorizontal: 11,
+        paddingVertical: 6,
+        borderRadius: 11,
+    },
+    viewAllChipTxt: { color: T.navy, fontSize: 11.5, fontWeight: '900' },
 
     // Compliance Gate Cards
-    gateCard: {
-        borderRadius: 16,
-        padding: 14,
-        borderWidth: 1,
-        borderBottomWidth: 3.5,
-        marginTop: 4,
-    },
-    gateHeaderRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-    gateIconCircle: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+    gateCard: { borderRadius: 20, padding: 16, borderWidth: 1, borderBottomWidth: 3.5 },
+    gateHeaderRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
     gateTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-    gateTitle: { fontSize: 13.5, fontWeight: '900' },
-    gatePill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5 },
+    gateTitle: { fontSize: 14.5, fontWeight: '900' },
+    gatePill: { paddingHorizontal: 7, paddingVertical: 2.5, borderRadius: 6 },
     gatePillText: { color: '#FFFFFF', fontSize: 8.5, fontWeight: '900', letterSpacing: 0.5 },
-    gateSub: { fontSize: 11.5, lineHeight: 16.5, marginTop: 4, fontWeight: '500' },
-    gateGoldBtn: {
-        marginTop: 12,
-        backgroundColor: T.gold,
-        height: 42,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: T.goldDark,
+    gateSub: { fontSize: 12, lineHeight: 17.5, marginTop: 4, fontWeight: '500' },
+    gateActionGrad: {
+        height: 46,
+        borderRadius: 14,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 6,
+        gap: 8,
     },
-    gateGoldBtnText: { color: T.navyDark, fontSize: 11.5, fontWeight: '900', letterSpacing: 0.3 },
+    gateGoldBtnText: { color: T.obsidian, fontSize: 12, fontWeight: '900', letterSpacing: 0.4 },
     cooldownClockBox: {
-        marginTop: 12,
+        marginTop: 14,
         backgroundColor: '#FFFFFF',
-        borderRadius: 14,
-        padding: 14,
+        borderRadius: 16,
+        padding: 15,
         alignItems: 'center',
         borderWidth: 1.5,
         borderColor: T.goldBorder,
     },
-    cooldownClockLbl: { color: '#B45309', fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
+    cooldownClockLbl: { color: '#B45309', fontSize: 10, fontWeight: '900', letterSpacing: 0.9 },
     cooldownClockVal: {
         color: T.goldDark,
-        fontSize: 26,
+        fontSize: 28,
         fontWeight: '900',
         marginTop: 4,
         fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
     },
-    cooldownClockDate: { color: T.textMuted, fontSize: 10.5, fontWeight: '600', marginTop: 4 },
+    cooldownClockDate: { color: T.inkMuted, fontSize: 11, fontWeight: '600', marginTop: 4 },
 
     // Inline Errors
     inlineErrorBanner: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
+        gap: 9,
         backgroundColor: T.dangerSoft,
         borderWidth: 1,
         borderColor: '#FCA5A5',
-        borderRadius: 12,
-        padding: 10,
-        marginBottom: 10,
+        borderRadius: 14,
+        padding: 11,
+        marginBottom: 14,
     },
-    inlineErrorTxt: { flex: 1, color: '#991B1B', fontSize: 11, fontWeight: '700' },
+    inlineErrorTxt: { flex: 1, color: '#991B1B', fontSize: 11.5, fontWeight: '700' },
 
-    // Beneficiaries Strip
-    recentBox: {
-        backgroundColor: T.surfaceMuted,
-        borderWidth: 1,
-        borderColor: T.borderLight,
-        borderRadius: 14,
-        padding: 10,
-        marginBottom: 12,
-    },
-    recentHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
-    recentTitle: { color: T.textSecondary, fontSize: 9.5, fontWeight: '900', letterSpacing: 0.4 },
-    recentManageTxt: { color: T.goldDark, fontSize: 10.5, fontWeight: '800' },
-    recentRow: { flexDirection: 'row', gap: 8 },
-    recentChip: {
-        flexDirection: 'row',
+    // Quick Send Avatar Strip
+    recentStripWrap: { marginBottom: 16 },
+    recentHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+    recentHeaderTxt: { color: T.ink, fontSize: 12, fontWeight: '900' },
+    recentManageTxt: { color: T.goldDark, fontSize: 11.5, fontWeight: '800' },
+    recentAvatarRow: { flexDirection: 'row', gap: 10 },
+    recentPersonTile: {
+        width: 74,
         alignItems: 'center',
-        backgroundColor: '#FFFFFF',
+        backgroundColor: T.surfaceSoft,
         borderWidth: 1,
-        borderBottomWidth: 2.5,
-        borderColor: T.cardBorder,
-        borderRadius: 14,
-        paddingHorizontal: 9,
-        paddingVertical: 6,
+        borderColor: T.border,
+        borderRadius: 16,
+        paddingVertical: 10,
+        paddingHorizontal: 6,
+        gap: 4,
     },
-    recentChipActive: { borderColor: T.gold, backgroundColor: '#FFFBEB' },
-    recentName: { fontSize: 11, fontWeight: '900', color: T.textPrimary, maxWidth: 88 },
-    recentBank: { fontSize: 9, fontWeight: '600', color: T.textMuted, maxWidth: 88 },
-    p2pMiniAvatar: {
-        width: 24,
-        height: 24,
-        borderRadius: 12,
-        backgroundColor: T.navy,
+    recentPersonTileActive: { backgroundColor: T.goldSoft, borderColor: T.gold, borderWidth: 1.5 },
+    recentStarDot: {
+        position: 'absolute',
+        right: -3,
+        top: -3,
+        width: 16,
+        height: 16,
+        borderRadius: 8,
+        backgroundColor: T.gold,
+        borderWidth: 2,
+        borderColor: '#FFFFFF',
         alignItems: 'center',
         justifyContent: 'center',
     },
-    p2pMiniAvatarTxt: { color: T.gold, fontSize: 11, fontWeight: '900' },
+    recentPersonName: { color: T.ink, fontSize: 11, fontWeight: '800', marginTop: 2 },
+    recentPersonSub: { color: T.inkMuted, fontSize: 9.5, fontWeight: '700' },
+    p2pMiniAvatar: { width: 36, height: 36, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+    p2pMiniAvatarTxt: { color: T.goldBright, fontSize: 15, fontWeight: '900' },
 
-    // Form Fields
-    fieldHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 },
-    fieldLabel: { color: '#1E293B', fontSize: 11.5, fontWeight: '800', marginBottom: 5 },
-    fieldLimitHint: { color: T.textMuted, fontSize: 10.5, fontWeight: '700' },
-    counterTxt: { fontSize: 10, color: T.textMuted, fontWeight: '800' },
-    counterTxtOk: { color: T.emeraldDark },
-    inputBox: {
+    // Modern Inputs & Smart Paste
+    fieldTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 },
+    fieldLabel: { color: T.ink, fontSize: 12.5, fontWeight: '800', marginBottom: 6 },
+    digitCountPill: { backgroundColor: '#F1F5F9', paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 8 },
+    digitCountPillOk: { backgroundColor: T.emeraldSoft },
+    digitCountTxt: { color: T.inkMuted, fontSize: 10.5, fontWeight: '900' },
+    modernInputBox: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: T.surfaceMuted,
-        borderWidth: 1.2,
-        borderColor: T.cardBorder,
-        borderRadius: 13,
-        height: 48,
+        backgroundColor: T.surfaceSoft,
+        borderWidth: 1.5,
+        borderColor: T.border,
+        borderRadius: 16,
+        height: 54,
         paddingHorizontal: 12,
+        gap: 9,
     },
-    inputBoxFocused: { borderColor: T.gold, backgroundColor: '#FFFFFF' },
-    textInput: { flex: 1, color: T.textPrimary, fontSize: 13, fontWeight: '700' },
-    monoInput: { fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', letterSpacing: 1, fontSize: 14 },
-    smartPastePill: {
+    modernInputBoxFocused: { backgroundColor: '#FFFFFF', borderColor: T.gold },
+    inputLeadingIcon: {
+        width: 32,
+        height: 32,
+        borderRadius: 10,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: T.border,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    textInput: { flex: 1, color: T.ink, fontSize: 14, fontWeight: '700' },
+    monoInput: { fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', letterSpacing: 1.4, fontSize: 15.5, fontWeight: '800' },
+    smartPasteBtn: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 4,
-        backgroundColor: T.goldSoft,
-        borderWidth: 1,
-        borderBottomWidth: 2,
-        borderColor: T.gold,
-        paddingHorizontal: 9,
-        paddingVertical: 5,
-        borderRadius: 9,
+        backgroundColor: T.gold,
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+        borderRadius: 10,
     },
-    smartPasteTxt: { color: T.navy, fontSize: 10.5, fontWeight: '900' },
+    smartPasteTxt: { color: T.obsidian, fontSize: 11, fontWeight: '900' },
     contactPickBtn: {
-        width: 30,
-        height: 28,
-        borderRadius: 9,
+        width: 34,
+        height: 32,
+        borderRadius: 10,
         backgroundColor: T.indigoSoft,
         borderWidth: 1,
         borderColor: '#C7D2FE',
@@ -4064,213 +4180,269 @@ const s = StyleSheet.create({
         justifyContent: 'center',
     },
 
-    // Bank Selector & Popular Chips
-    bankTrigger: {
+    // Destination Bank Trigger + 4×2 Iconic Visual Bank Grid
+    seeAllBanksLink: { color: T.sapphire, fontSize: 11.5, fontWeight: '800' },
+    bankSelectTrigger: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        backgroundColor: T.surfaceMuted,
-        borderWidth: 1.2,
-        borderColor: T.cardBorder,
-        borderRadius: 13,
-        height: 48,
+        backgroundColor: T.surfaceSoft,
+        borderWidth: 1.5,
+        borderColor: T.border,
+        borderRadius: 16,
+        height: 56,
         paddingHorizontal: 12,
     },
-    bankTriggerFilled: { backgroundColor: '#FFFFFF', borderColor: T.gold },
-    emptyBankCircle: {
-        width: 26,
-        height: 26,
-        borderRadius: 13,
+    bankSelectTriggerActive: { backgroundColor: '#FFFFFF', borderColor: T.gold },
+    emptyBankSquircle: {
+        width: 34,
+        height: 34,
+        borderRadius: 11,
         backgroundColor: T.goldSoft,
+        borderWidth: 1,
+        borderColor: T.goldBorder,
         alignItems: 'center',
         justifyContent: 'center',
     },
-    bankPlaceholder: { color: T.textMuted, fontSize: 12.5, fontWeight: '600' },
-    selectedBankName: { color: T.textPrimary, fontSize: 13, fontWeight: '800', flex: 1 },
-    popularBanksRow: { flexDirection: 'row', gap: 6, marginTop: 8, paddingBottom: 2 },
-    popularBankChip: {
-        flexDirection: 'row',
+    bankPlaceholder: { color: T.inkMuted, fontSize: 13.5, fontWeight: '600' },
+    selectedBankTitle: { color: T.ink, fontSize: 13.5, fontWeight: '900' },
+    selectedBankHint: { color: T.inkMuted, fontSize: 10, fontWeight: '600', marginTop: 1 },
+    chevronPill: {
+        width: 28,
+        height: 28,
+        borderRadius: 10,
+        backgroundColor: '#F1F5F9',
         alignItems: 'center',
-        gap: 5,
-        backgroundColor: T.surfaceMuted,
-        borderWidth: 1,
-        borderColor: T.borderLight,
-        borderRadius: 20,
-        paddingHorizontal: 9,
-        paddingVertical: 5,
+        justifyContent: 'center',
     },
-    popularBankChipActive: { backgroundColor: T.navy, borderColor: T.gold },
-    popularBankTxt: { color: '#334155', fontSize: 10.5, fontWeight: '800', maxWidth: 78 },
-    popularBankTxtActive: { color: '#FFFFFF' },
+    popularBankGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+    bankGridTile: {
+        width: '23%',
+        flexGrow: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: T.surfaceSoft,
+        borderWidth: 1.2,
+        borderColor: T.border,
+        borderRadius: 16,
+        paddingVertical: 10,
+        paddingHorizontal: 4,
+        gap: 6,
+        position: 'relative',
+    },
+    bankGridTileActive: {
+        backgroundColor: '#FFFFFF',
+        borderColor: T.gold,
+        borderWidth: 1.8,
+        shadowColor: T.gold,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.2,
+        shadowRadius: 8,
+        elevation: 3,
+    },
+    bankGridName: { color: T.inkSub, fontSize: 10, fontWeight: '800' },
+    bankGridNameActive: { color: T.navy, fontWeight: '900' },
+    bankGridCheck: {
+        position: 'absolute',
+        top: 5,
+        right: 5,
+        width: 15,
+        height: 15,
+        borderRadius: 7.5,
+        backgroundColor: T.gold,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
 
-    // Resolving / Error / Verified Card
+    // Resolving / Verified Cards
     resolvingBox: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#FFFBEB',
+        backgroundColor: T.goldSoft,
         borderWidth: 1.2,
         borderColor: T.goldBorder,
-        borderRadius: 13,
-        padding: 11,
-        marginTop: 10,
+        borderRadius: 16,
+        padding: 13,
+        marginTop: 12,
     },
-    resolvingTitle: { color: T.goldDeep, fontSize: 12, fontWeight: '900' },
-    resolvingSub: { color: '#B45309', fontSize: 10.5, fontWeight: '600', marginTop: 1 },
+    resolvingTitle: { color: T.goldDeep, fontSize: 12.5, fontWeight: '900' },
+    resolvingSub: { color: '#B45309', fontSize: 11, fontWeight: '600', marginTop: 1 },
     resolveErrBox: {
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: T.dangerSoft,
         borderWidth: 1.2,
         borderColor: '#FECACA',
-        borderRadius: 13,
-        padding: 11,
-        marginTop: 10,
+        borderRadius: 16,
+        padding: 12,
+        marginTop: 12,
     },
-    resolveErrTitle: { color: T.danger, fontSize: 12, fontWeight: '900' },
-    resolveErrSub: { color: '#991B1B', fontSize: 10.5, fontWeight: '600', marginTop: 1 },
+    resolveErrTitle: { color: T.dangerDark, fontSize: 12.5, fontWeight: '900' },
+    resolveErrSub: { color: '#991B1B', fontSize: 11, fontWeight: '600', marginTop: 1 },
     retryBtn: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 3,
+        gap: 4,
         backgroundColor: '#FEE2E2',
         borderWidth: 1,
         borderColor: '#FCA5A5',
-        paddingHorizontal: 9,
-        paddingVertical: 6,
-        borderRadius: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+        borderRadius: 10,
         marginLeft: 8,
     },
-    retryBtnTxt: { color: T.danger, fontSize: 10.5, fontWeight: '900' },
+    retryBtnTxt: { color: T.dangerDark, fontSize: 11, fontWeight: '900' },
 
     verifiedCard: {
-        marginTop: 12,
-        backgroundColor: '#FFFFFF',
-        borderRadius: 16,
-        borderWidth: 1.2,
-        borderBottomWidth: 3.5,
-        borderColor: '#CBD5E1',
-        overflow: 'hidden',
-        shadowColor: T.navy,
-        shadowOffset: { width: 0, height: 3 },
-        shadowOpacity: 0.06,
-        shadowRadius: 8,
+        marginTop: 14,
+        borderRadius: 20,
+        padding: 14,
+        borderWidth: 1.4,
+        borderColor: '#A7F3D0',
+        shadowColor: T.emerald,
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.08,
+        shadowRadius: 12,
         elevation: 2,
     },
-    verifiedHairline: { height: 3.5, width: '100%' },
-    verifiedTopStrip: {
+    verifiedTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+    verifiedBadgePill: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 12,
-        paddingTop: 9,
-        paddingBottom: 6,
+        gap: 6,
+        backgroundColor: '#DCFCE7',
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        borderRadius: 10,
     },
-    liveGreenDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: T.emerald },
-    verifiedTagTxt: { color: T.emeraldDark, fontSize: 9.5, fontWeight: '900', letterSpacing: 0.5 },
-    verifiedActionBtns: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    miniIconBtn: {
-        width: 26,
-        height: 26,
-        borderRadius: 8,
-        backgroundColor: T.surfaceMuted,
+    verifiedBadgeTxt: { color: '#065F46', fontSize: 9.5, fontWeight: '900', letterSpacing: 0.6 },
+    verifiedIconTools: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    toolBtn: {
+        width: 30,
+        height: 30,
+        borderRadius: 10,
+        backgroundColor: '#FFFFFF',
         borderWidth: 1,
-        borderColor: T.borderLight,
+        borderColor: T.border,
         alignItems: 'center',
         justifyContent: 'center',
     },
-    miniIconBtnStarred: { backgroundColor: T.goldSoft, borderColor: T.gold },
-    verifiedBodyRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        paddingHorizontal: 12,
-        paddingBottom: 10,
-    },
-    verifiedAvatarBox: { position: 'relative' },
-    verifiedBadgeDot: {
+    toolBtnStarred: { backgroundColor: T.goldSoft, borderColor: T.gold },
+    verifiedMainRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    verifiedTickCircle: {
         position: 'absolute',
-        right: -2,
-        bottom: -2,
-        width: 16,
-        height: 16,
-        borderRadius: 8,
+        right: -3,
+        bottom: -3,
+        width: 18,
+        height: 18,
+        borderRadius: 9,
         backgroundColor: T.emerald,
         borderWidth: 2,
         borderColor: '#FFFFFF',
         alignItems: 'center',
         justifyContent: 'center',
     },
-    p2pAvatarBig: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    p2pAvatarBigTxt: { color: T.gold, fontSize: 17, fontWeight: '900' },
-    verifiedName: { color: T.textPrimary, fontSize: 14, fontWeight: '900' },
-    verifiedBank: { color: T.textSecondary, fontSize: 11, fontWeight: '600', marginTop: 1 },
+    p2pAvatarBig: { width: 44, height: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+    p2pAvatarBigTxt: { color: T.goldBright, fontSize: 18, fontWeight: '900' },
+    verifiedName: { color: T.ink, fontSize: 15, fontWeight: '900' },
+    verifiedBank: { color: T.inkSub, fontSize: 11.5, fontWeight: '600', marginTop: 1 },
     accChip: {
         alignSelf: 'flex-start',
         flexDirection: 'row',
         alignItems: 'center',
         gap: 5,
-        backgroundColor: T.surfaceMuted,
+        backgroundColor: '#FFFFFF',
         borderWidth: 1,
-        borderColor: T.borderLight,
-        borderRadius: 8,
-        paddingHorizontal: 8,
-        paddingVertical: 3,
-        marginTop: 5,
+        borderColor: T.border,
+        borderRadius: 9,
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        marginTop: 6,
     },
     accChipCopied: { backgroundColor: T.emeraldSoft, borderColor: '#A7F3D0' },
     accChipTxt: {
-        color: T.textPrimary,
-        fontSize: 11,
+        color: T.ink,
+        fontSize: 11.5,
         fontWeight: '800',
         fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
     },
-    specsBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-around',
-        backgroundColor: T.surfaceMuted,
-        borderTopWidth: 1,
-        borderColor: '#F1F5F9',
-        paddingVertical: 7,
-        paddingHorizontal: 8,
-    },
-    specItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-    specTxt: { color: T.textSecondary, fontSize: 10, fontWeight: '800' },
-    specDot: { width: 3, height: 3, borderRadius: 1.5, backgroundColor: '#CBD5E1' },
 
-    // Hero Amount Studio
-    amountStudioWrap: { marginTop: 14 },
-    heroAmountBox: {
+    // Revolut / Neo-Bank Centered Hero Amount Studio
+    amountStudioWrap: { marginTop: 18 },
+    sectionTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+    sectionTitleTxt: { color: T.ink, fontSize: 13.5, fontWeight: '900' },
+    availMiniPill: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: T.surfaceMuted,
-        borderWidth: 1.5,
-        borderColor: T.cardBorder,
-        borderRadius: 16,
-        height: 58,
-        paddingHorizontal: 12,
-        gap: 10,
-    },
-    heroAmountBoxActive: { backgroundColor: '#FFFFFF', borderColor: T.gold },
-    heroAmountBoxError: { backgroundColor: '#FFF5F5', borderColor: T.danger },
-    heroCurrencyBadge: {
-        width: 34,
-        height: 34,
+        gap: 5,
+        backgroundColor: T.emeraldSoft,
+        paddingHorizontal: 9,
+        paddingVertical: 4,
         borderRadius: 10,
-        backgroundColor: T.navy,
+    },
+    availMiniTxt: { color: '#065F46', fontSize: 10.5, fontWeight: '800' },
+    heroAmountCanvas: {
+        borderRadius: 22,
+        paddingVertical: 18,
+        paddingHorizontal: 14,
+        alignItems: 'center',
+        borderWidth: 1.5,
+        borderColor: T.border,
+    },
+    heroAmountCanvasActive: { borderColor: T.gold },
+    heroAmountCanvasErr: { borderColor: T.danger },
+    heroAmountTopLabel: { color: T.inkMuted, fontSize: 9.5, fontWeight: '900', letterSpacing: 1.1 },
+    heroAmountCenterRow: {
+        flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
+        width: '100%',
+        marginVertical: 6,
     },
-    heroCurrencyTxt: { color: T.gold, fontSize: 18, fontWeight: '900' },
-    heroAmountInput: { flex: 1, color: T.textPrimary, fontSize: 22, fontWeight: '900' },
-    inlineWarnRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 },
-    inlineWarnTxt: { color: T.danger, fontSize: 11.5, fontWeight: '700', flex: 1 },
+    heroNairaSymbol: { color: '#94A3B8', fontSize: 28, fontWeight: '900', marginRight: 4 },
+    heroBigInput: {
+        minWidth: 130,
+        maxWidth: '78%',
+        color: T.ink,
+        fontSize: 34,
+        fontWeight: '900',
+        letterSpacing: -0.8,
+        paddingVertical: 2,
+    },
+    heroClearBtn: {
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        backgroundColor: '#E2E8F0',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginLeft: 6,
+    },
+    heroLiveStatusPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        backgroundColor: T.emeraldSoft,
+        borderWidth: 1,
+        borderColor: '#A7F3D0',
+        paddingHorizontal: 11,
+        paddingVertical: 5,
+        borderRadius: 12,
+    },
+    heroLiveStatusTxt: { color: '#065F46', fontSize: 11, fontWeight: '800' },
+    heroSubCaption: { color: T.inkMuted, fontSize: 11, fontWeight: '600' },
+
+    inlineWarnPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: T.dangerSoft,
+        borderRadius: 11,
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+        marginTop: 8,
+    },
+    inlineWarnTxt: { color: T.dangerDark, fontSize: 11.5, fontWeight: '800', flex: 1 },
     insufficientCard: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -4278,207 +4450,226 @@ const s = StyleSheet.create({
         backgroundColor: T.dangerSoft,
         borderWidth: 1,
         borderColor: '#FECACA',
-        borderRadius: 13,
-        padding: 10,
-        marginTop: 8,
+        borderRadius: 16,
+        padding: 11,
+        marginTop: 10,
     },
-    insufficientIconWrap: {
-        width: 32,
-        height: 32,
-        borderRadius: 10,
-        backgroundColor: '#FEE2E2',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    insufficientTitle: { color: '#991B1B', fontSize: 11.5, fontWeight: '900' },
+    insufficientTitle: { color: '#991B1B', fontSize: 12, fontWeight: '900' },
     insufficientText: { color: '#B91C1C', fontSize: 10.5, fontWeight: '600', marginTop: 1 },
     topupSmallBtn: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 4,
-        backgroundColor: T.navy,
-        paddingHorizontal: 10,
-        paddingVertical: 7,
-        borderRadius: 10,
+        gap: 3,
+        backgroundColor: T.gold,
+        paddingHorizontal: 11,
+        paddingVertical: 8,
+        borderRadius: 11,
     },
-    topupSmallBtnText: { color: '#FFFFFF', fontSize: 11, fontWeight: '900' },
-    quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 10 },
+    topupSmallBtnText: { color: T.obsidian, fontSize: 11.5, fontWeight: '900' },
+
+    quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
     quickPill: {
         width: '23%',
         flexGrow: 1,
         alignItems: 'center',
         justifyContent: 'center',
-        paddingVertical: 9,
-        backgroundColor: T.surfaceMuted,
-        borderWidth: 1,
-        borderBottomWidth: 2.5,
-        borderColor: T.cardBorder,
-        borderRadius: 11,
+        paddingVertical: 11,
+        backgroundColor: T.surfaceSoft,
+        borderWidth: 1.2,
+        borderColor: T.border,
+        borderRadius: 14,
     },
-    quickPillActive: { backgroundColor: T.navy, borderColor: T.navy, borderBottomColor: T.gold },
-    quickPillTxt: { color: T.textPrimary, fontSize: 11.5, fontWeight: '800' },
-    quickPillTxtActive: { color: T.gold, fontWeight: '900' },
-    quickPillMax: { backgroundColor: T.goldSoft, borderColor: T.gold, borderBottomColor: T.goldDark },
-    quickPillMaxTxt: { color: T.navy, fontSize: 11.5, fontWeight: '900' },
-    presetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+    quickPillActive: {
+        backgroundColor: T.navy,
+        borderColor: T.gold,
+        shadowColor: T.navy,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.18,
+        shadowRadius: 8,
+        elevation: 3,
+    },
+    quickPillTxt: { color: T.ink, fontSize: 12, fontWeight: '800' },
+    quickPillTxtActive: { color: T.goldBright, fontWeight: '900' },
+    quickPillMax: { backgroundColor: T.goldSoft, borderColor: T.gold },
+    quickPillMaxTxt: { color: T.goldDeep, fontSize: 12, fontWeight: '900' },
+
+    presetScrollRow: { flexDirection: 'row', gap: 7, marginTop: 10, paddingBottom: 2 },
     presetChip: {
-        paddingHorizontal: 10,
-        paddingVertical: 5,
-        borderRadius: 16,
-        backgroundColor: T.surfaceMuted,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        paddingHorizontal: 12,
+        paddingVertical: 7,
+        borderRadius: 18,
+        backgroundColor: T.surfaceSoft,
         borderWidth: 1,
-        borderColor: T.borderLight,
+        borderColor: T.border,
     },
     presetChipActive: { backgroundColor: T.navy, borderColor: T.gold },
-    presetChipTxt: { color: T.textSecondary, fontSize: 10.5, fontWeight: '700' },
-    presetChipTxtActive: { color: T.gold, fontWeight: '900' },
+    presetChipTxt: { color: T.inkSub, fontSize: 11.5, fontWeight: '700' },
+    presetChipTxtActive: { color: '#FFFFFF', fontWeight: '900' },
 
-    // Financial Breakdown Card
     summaryCard: {
-        marginTop: 12,
-        backgroundColor: T.surfaceMuted,
-        borderRadius: 15,
-        padding: 13,
+        marginTop: 14,
+        backgroundColor: T.surfaceSoft,
+        borderRadius: 18,
+        padding: 14,
         borderWidth: 1,
-        borderColor: T.borderLight,
-        gap: 6,
+        borderColor: T.border,
+        gap: 7,
     },
     summaryRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    summaryLbl: { color: T.textSecondary, fontSize: 11.5, fontWeight: '600' },
-    summaryVal: { color: T.textPrimary, fontSize: 12, fontWeight: '800' },
-    summaryDivider: { height: 1, backgroundColor: T.borderLight, marginVertical: 3 },
-    summaryTotalLbl: { color: T.textPrimary, fontSize: 12.5, fontWeight: '900' },
-    summaryTotalVal: { color: T.navy, fontSize: 14.5, fontWeight: '900' },
-    summaryBalanceAfterRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
-    summaryBalanceAfterTxt: { fontSize: 10.5, fontWeight: '800' },
+    summaryLbl: { color: T.inkSub, fontSize: 12, fontWeight: '600' },
+    summaryVal: { color: T.ink, fontSize: 12.5, fontWeight: '800' },
+    summaryDivider: { height: 1, backgroundColor: T.border, marginVertical: 3 },
+    summaryTotalLbl: { color: T.ink, fontSize: 13, fontWeight: '900' },
+    summaryTotalVal: { color: T.navy, fontSize: 16, fontWeight: '900' },
 
-    // Submit Button
-    submitBtn: {
-        marginTop: 14,
-        height: 52,
-        borderRadius: 15,
-        borderBottomWidth: 4,
+    // Luxury 3D Gradient Submit Button
+    submitWrap: { marginTop: 16, borderRadius: 18, overflow: 'hidden' },
+    submitGrad: {
+        height: 56,
+        borderRadius: 18,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 10,
+    },
+    submitGradActive: {
+        height: 58,
+        borderRadius: 18,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: 12,
+        borderWidth: 1.5,
+        borderColor: 'rgba(245, 166, 35, 0.5)',
+        overflow: 'hidden',
+        shadowColor: T.navy,
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.28,
+        shadowRadius: 14,
+        elevation: 6,
+    },
+    btnShimmerBeam: {
+        position: 'absolute',
+        top: -20,
+        bottom: -20,
+        width: 60,
+        backgroundColor: 'rgba(255,255,255,0.12)',
+    },
+    submitIconOrb: {
+        width: 36,
+        height: 36,
+        borderRadius: 12,
+        backgroundColor: T.gold,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    submitArrowOrb: {
+        width: 34,
+        height: 34,
+        borderRadius: 12,
+        backgroundColor: 'rgba(255,255,255,0.15)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    submitDisabledBox: {
+        marginTop: 16,
+        height: 54,
+        borderRadius: 18,
+        backgroundColor: '#E2E8F0',
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 8,
     },
-    submitBtnActive: {
-        backgroundColor: T.navy,
-        borderBottomColor: T.gold,
-        shadowColor: T.navy,
-        shadowOffset: { width: 0, height: 5 },
-        shadowOpacity: 0.25,
-        shadowRadius: 10,
-        elevation: 5,
-    },
-    submitBtnDisabled: { backgroundColor: '#E2E8F0', borderBottomColor: '#CBD5E1' },
-    submitBtnText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '900', letterSpacing: 0.4 },
-    submitBtnTextDisabled: { color: T.textMuted },
+    submitBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '900', letterSpacing: 0.2 },
+    submitBtnTextDisabled: { color: T.inkMuted, fontSize: 13, fontWeight: '800' },
 
-    // Recent History
-    viewAllLink: { color: T.goldDark, fontSize: 11.5, fontWeight: '900' },
-    historyFilterRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
+    // Recent Activity
+    historyFilterRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 12 },
     historyFilterPill: {
-        paddingHorizontal: 12,
-        paddingVertical: 5,
-        borderRadius: 14,
-        backgroundColor: T.surfaceMuted,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        paddingHorizontal: 13,
+        paddingVertical: 7,
+        borderRadius: 16,
+        backgroundColor: T.surfaceSoft,
         borderWidth: 1,
-        borderColor: T.borderLight,
+        borderColor: T.border,
     },
     historyFilterPillActive: { backgroundColor: T.navy, borderColor: T.gold },
-    historyFilterTxt: { color: T.textSecondary, fontSize: 11, fontWeight: '800' },
-    historyFilterTxtActive: { color: T.gold },
-    emptyHistoryBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 24, gap: 5 },
-    emptyHistoryTitle: { color: T.textPrimary, fontSize: 13, fontWeight: '800' },
-    emptyHistorySub: { color: T.textMuted, fontSize: 11, textAlign: 'center', maxWidth: 260 },
-    historyItemCard: {
-        backgroundColor: T.surfaceMuted,
-        borderRadius: 14,
+    historyFilterTxt: { color: T.inkSub, fontSize: 11.5, fontWeight: '800' },
+    historyFilterTxtActive: { color: '#FFFFFF' },
+    emptyHistoryBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 28, gap: 8 },
+    emptyHistoryTitle: { color: T.ink, fontSize: 14, fontWeight: '900' },
+    emptyHistorySub: { color: T.inkMuted, fontSize: 11.5, textAlign: 'center', maxWidth: 260 },
+    historyRowCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: T.surfaceSoft,
+        borderRadius: 18,
         borderWidth: 1,
-        borderColor: T.borderLight,
-        marginBottom: 8,
+        borderColor: T.border,
+        padding: 12,
+        marginBottom: 9,
     },
-    historyItemMain: { flexDirection: 'row', alignItems: 'center', padding: 11 },
-    historyIconBox: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-    historyName: { color: T.textPrimary, fontSize: 12.5, fontWeight: '800' },
-    historyMeta: { color: T.textSecondary, fontSize: 10.5, fontWeight: '600', marginTop: 1 },
-    historyDate: { color: T.textMuted, fontSize: 9.5, fontWeight: '600' },
-    statusPill: { paddingHorizontal: 5, paddingVertical: 1.5, borderRadius: 5 },
+    historyName: { color: T.ink, fontSize: 13, fontWeight: '900' },
+    historyMeta: { color: T.inkSub, fontSize: 11, fontWeight: '600', marginTop: 1 },
+    historyDate: { color: T.inkMuted, fontSize: 10, fontWeight: '600' },
+    statusPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
     statusPillTxt: { fontSize: 8.5, fontWeight: '900' },
-    historyAmt: { color: T.textPrimary, fontSize: 12.5, fontWeight: '900' },
-    historyMiniActions: { flexDirection: 'row', gap: 5, marginTop: 5 },
-    historyReceiptChip: {
+    historyAmt: { color: T.ink, fontSize: 13.5, fontWeight: '900' },
+    repeatPill: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 3,
-        backgroundColor: '#FFFFFF',
-        borderWidth: 1,
-        borderColor: T.cardBorder,
-        paddingHorizontal: 6,
-        paddingVertical: 3,
-        borderRadius: 7,
+        backgroundColor: T.gold,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 8,
+        marginTop: 6,
     },
-    historyReceiptChipTxt: { color: T.navy, fontSize: 9.5, fontWeight: '800' },
-    historyRepeatChip: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 3,
-        backgroundColor: T.goldSoft,
-        borderWidth: 1,
-        borderColor: T.goldBorder,
-        paddingHorizontal: 6,
-        paddingVertical: 3,
-        borderRadius: 7,
-    },
-    historyRepeatChipTxt: { color: T.goldDeep, fontSize: 9.5, fontWeight: '900' },
+    repeatPillTxt: { color: T.obsidian, fontSize: 9.5, fontWeight: '900' },
 
     // Floating Toast
     toastWrap: { position: 'absolute', left: 16, right: 16, alignItems: 'center', zIndex: 99 },
     toastPill: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 7,
-        backgroundColor: T.navyDark,
-        borderWidth: 1,
+        gap: 8,
+        backgroundColor: T.obsidian,
+        borderWidth: 1.2,
         borderColor: T.gold,
-        paddingHorizontal: 14,
-        paddingVertical: 9,
+        paddingHorizontal: 16,
+        paddingVertical: 10,
         borderRadius: 24,
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.25,
-        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.28,
+        shadowRadius: 14,
         elevation: 8,
     },
-    toastTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+    toastTxt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' },
 
     // Device 2FA Lock Fortress Screen
-    lockScreenWrap: {
-        flex: 1,
-        backgroundColor: T.navyDark,
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 20,
-    },
+    lockScreenWrap: { flex: 1, backgroundColor: T.obsidian, alignItems: 'center', justifyContent: 'center', padding: 20 },
     lockHeroCard: {
         width: '100%',
         maxWidth: 380,
-        borderRadius: 26,
-        padding: 24,
+        borderRadius: 28,
+        padding: 26,
         alignItems: 'center',
         borderWidth: 1.5,
-        borderBottomWidth: 4,
         borderColor: 'rgba(245, 166, 35, 0.45)',
     },
     lockShieldWrap: {
-        width: 70,
-        height: 70,
-        borderRadius: 22,
+        width: 72,
+        height: 72,
+        borderRadius: 24,
         backgroundColor: 'rgba(245, 166, 35, 0.14)',
-        borderWidth: 1.5,
-        borderColor: 'rgba(245, 166, 35, 0.45)',
         alignItems: 'center',
         justifyContent: 'center',
         marginBottom: 14,
@@ -4487,176 +4678,95 @@ const s = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 5,
-        backgroundColor: 'rgba(245, 166, 35, 0.15)',
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: 10,
+        backgroundColor: 'rgba(245, 166, 35, 0.16)',
+        paddingHorizontal: 11,
+        paddingVertical: 4.5,
+        borderRadius: 12,
+        marginTop: 14,
         marginBottom: 10,
     },
-    lockBadgeTxt: { color: T.gold, fontSize: 9.5, fontWeight: '900', letterSpacing: 0.8 },
-    lockTitle: { color: '#FFFFFF', fontSize: 19, fontWeight: '900', textAlign: 'center' },
-    lockSub: { color: '#CBD5E1', fontSize: 12.5, textAlign: 'center', lineHeight: 19, marginTop: 8, marginBottom: 22 },
+    lockBadgeTxt: { color: T.gold, fontSize: 9.5, fontWeight: '900', letterSpacing: 0.9 },
+    lockTitle: { color: '#FFFFFF', fontSize: 20, fontWeight: '900', textAlign: 'center' },
+    lockSub: { color: '#CBD5E1', fontSize: 13, textAlign: 'center', lineHeight: 20, marginTop: 8, marginBottom: 22 },
     lockPrimaryBtn: {
         width: '100%',
-        height: 48,
-        borderRadius: 14,
-        backgroundColor: T.gold,
+        height: 52,
+        borderRadius: 16,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 8,
     },
-    lockPrimaryBtnTxt: { color: T.navyDark, fontSize: 13, fontWeight: '900', letterSpacing: 0.4 },
+    lockPrimaryBtnTxt: { color: T.obsidian, fontSize: 13.5, fontWeight: '900', letterSpacing: 0.4 },
     lockSecondaryBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 14 },
-    lockSecondaryBtnTxt: { color: '#CBD5E1', fontSize: 12.5, fontWeight: '700' },
+    lockSecondaryBtnTxt: { color: '#CBD5E1', fontSize: 13, fontWeight: '700' },
 
     // Modals
-    modalBackdrop: { flex: 1, backgroundColor: 'rgba(5, 12, 31, 0.62)', justifyContent: 'flex-end' },
+    modalBackdrop: { flex: 1, backgroundColor: 'rgba(5, 11, 24, 0.65)', justifyContent: 'flex-end' },
     modalBackdropCenter: {
         flex: 1,
-        backgroundColor: 'rgba(5, 12, 31, 0.68)',
+        backgroundColor: 'rgba(5, 11, 24, 0.72)',
         alignItems: 'center',
         justifyContent: 'center',
         padding: 18,
     },
-    modalDragBar: {
-        width: 40,
-        height: 4,
-        borderRadius: 2,
-        backgroundColor: '#CBD5E1',
-        alignSelf: 'center',
-        marginBottom: 12,
-    },
-    modalHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
-    modalTitle: { color: T.textPrimary, fontSize: 16, fontWeight: '900' },
-    modalSubtitle: { color: T.textMuted, fontSize: 11, fontWeight: '600', marginTop: 2 },
-    modalCloseBtn: {
-        width: 32,
-        height: 32,
-        borderRadius: 16,
-        backgroundColor: '#F1F5F9',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
+    modalDragBar: { width: 44, height: 4.5, borderRadius: 3, backgroundColor: '#CBD5E1', alignSelf: 'center', marginBottom: 14 },
+    modalHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
+    modalTitle: { color: T.ink, fontSize: 16.5, fontWeight: '900' },
+    modalSubtitle: { color: T.inkMuted, fontSize: 11, fontWeight: '600', marginTop: 1 },
+    modalCloseBtn: { width: 34, height: 34, borderRadius: 12, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
 
     // Bank Picker Modal
-    bankModalCard: {
-        backgroundColor: '#FFFFFF',
-        borderTopLeftRadius: 26,
-        borderTopRightRadius: 26,
-        padding: 18,
-        maxHeight: '82%',
-    },
+    bankModalCard: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 18, maxHeight: '84%' },
     bankSearchBox: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: T.surfaceMuted,
+        backgroundColor: T.surfaceSoft,
         borderWidth: 1.2,
-        borderColor: T.cardBorder,
-        borderRadius: 13,
-        height: 44,
-        paddingHorizontal: 12,
+        borderColor: T.borderStrong,
+        borderRadius: 15,
+        height: 48,
+        paddingHorizontal: 13,
         marginBottom: 12,
     },
-    bankSearchInput: { flex: 1, color: T.textPrimary, fontSize: 13, fontWeight: '600' },
-    bankRowItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: 10,
-        paddingHorizontal: 10,
-        borderRadius: 12,
-        gap: 10,
-        marginBottom: 4,
-    },
-    bankRowItemActive: { backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: T.goldBorder },
-    bankItemName: { flex: 1, color: T.textPrimary, fontSize: 13, fontWeight: '700' },
+    bankSearchInput: { flex: 1, color: T.ink, fontSize: 13.5, fontWeight: '600' },
+    bankRowItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 10, borderRadius: 14, gap: 12, marginBottom: 4 },
+    bankRowItemActive: { backgroundColor: T.goldSoft, borderWidth: 1, borderColor: T.goldBorder },
+    bankItemName: { flex: 1, color: T.ink, fontSize: 13.5, fontWeight: '700' },
     bankItemNameActive: { fontWeight: '900', color: T.navy },
 
     // Confirmation Modal
-    confirmCard: {
-        width: '100%',
-        maxWidth: 400,
-        backgroundColor: '#FFFFFF',
-        borderRadius: 24,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: T.cardBorder,
-    },
-    confirmHero: { padding: 18, alignItems: 'center' },
-    confirmShieldBadge: {
-        width: 44,
-        height: 44,
-        borderRadius: 15,
-        backgroundColor: 'rgba(245, 166, 35, 0.16)',
-        borderWidth: 1,
-        borderColor: 'rgba(245, 166, 35, 0.45)',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: 8,
-    },
-    confirmHeroLbl: { color: '#FDE68A', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-    confirmHeroAmt: { color: '#FFFFFF', fontSize: 27, fontWeight: '900', marginTop: 2 },
-    confirmHeroSub: { color: '#CBD5E1', fontSize: 11, fontWeight: '600', marginTop: 2 },
-    confirmDetailsBox: { padding: 16, gap: 8 },
+    confirmCard: { width: '100%', maxWidth: 400, backgroundColor: '#FFFFFF', borderRadius: 26, overflow: 'hidden' },
+    confirmHero: { padding: 20, alignItems: 'center' },
+    confirmHeroLbl: { color: '#FDE68A', fontSize: 10, fontWeight: '900', letterSpacing: 1.2, marginTop: 10 },
+    confirmHeroAmt: { color: '#FFFFFF', fontSize: 29, fontWeight: '900', marginTop: 2 },
+    confirmHeroSub: { color: '#CBD5E1', fontSize: 11.5, fontWeight: '600', marginTop: 2 },
+    confirmDetailsBox: { padding: 18, gap: 9 },
     confirmRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
-    confirmLabel: { color: T.textMuted, fontSize: 12, fontWeight: '600' },
-    confirmValue: { color: T.textPrimary, fontSize: 12, fontWeight: '700', flex: 1, textAlign: 'right' },
-    confirmTotalVal: { color: T.navy, fontSize: 15, fontWeight: '900' },
-    confirmActionRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingBottom: 16 },
-    cancelBtn: {
-        flex: 1,
-        height: 46,
-        borderRadius: 13,
-        backgroundColor: '#F1F5F9',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    cancelBtnText: { color: T.textSecondary, fontSize: 12, fontWeight: '900' },
-    proceedBtn: {
-        flex: 1.4,
-        height: 46,
-        borderRadius: 13,
-        backgroundColor: T.navy,
-        borderBottomWidth: 3,
-        borderBottomColor: T.gold,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
-    },
-    proceedBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
+    confirmLabel: { color: T.inkMuted, fontSize: 12.5, fontWeight: '600' },
+    confirmValue: { color: T.ink, fontSize: 12.5, fontWeight: '700', flex: 1, textAlign: 'right' },
+    confirmTotalVal: { color: T.navy, fontSize: 16, fontWeight: '900' },
+    confirmActionRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 18, paddingBottom: 18 },
+    cancelBtn: { flex: 1, height: 48, borderRadius: 15, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+    cancelBtnText: { color: T.inkSub, fontSize: 13, fontWeight: '900' },
+    proceedBtn: { height: 48, borderRadius: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+    proceedBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
 
     // Processing & Error Modals
     processingCard: {
         width: '100%',
         maxWidth: 320,
-        borderRadius: 22,
-        padding: 24,
+        borderRadius: 24,
+        padding: 26,
         alignItems: 'center',
         borderWidth: 1.5,
         borderColor: 'rgba(245, 166, 35, 0.45)',
     },
-    processingTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '900', marginTop: 14 },
+    processingTitle: { color: '#FFFFFF', fontSize: 16.5, fontWeight: '900', marginTop: 14 },
     processingSub: { color: '#CBD5E1', fontSize: 12, textAlign: 'center', lineHeight: 18, marginTop: 6 },
-    errorModalCard: {
-        width: '100%',
-        maxWidth: 360,
-        backgroundColor: '#FFFFFF',
-        borderRadius: 24,
-        padding: 22,
-        alignItems: 'center',
-    },
-    errorModalIconCircle: {
-        width: 58,
-        height: 58,
-        borderRadius: 20,
-        borderWidth: 1.5,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: 12,
-    },
-    errorModalTitle: { color: T.textPrimary, fontSize: 16, fontWeight: '900', textAlign: 'center' },
-    errorModalMessage: { color: T.textSecondary, fontSize: 12.5, textAlign: 'center', lineHeight: 19, marginTop: 8, marginBottom: 14 },
+    errorModalCard: { width: '100%', maxWidth: 360, backgroundColor: '#FFFFFF', borderRadius: 26, padding: 24, alignItems: 'center' },
+    errorModalTitle: { color: T.ink, fontSize: 17, fontWeight: '900', textAlign: 'center', marginTop: 14 },
+    errorModalMessage: { color: T.inkSub, fontSize: 13, textAlign: 'center', lineHeight: 19.5, marginTop: 8, marginBottom: 14 },
     safeGuaranteePill: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -4664,46 +4774,23 @@ const s = StyleSheet.create({
         backgroundColor: T.emeraldSoft,
         borderWidth: 1,
         borderColor: '#A7F3D0',
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        borderRadius: 10,
+        paddingHorizontal: 11,
+        paddingVertical: 7,
+        borderRadius: 11,
         marginBottom: 14,
     },
-    safeGuaranteeText: { color: '#065F46', fontSize: 10.5, fontWeight: '800' },
-    errorModalBtn: {
-        height: 46,
-        borderRadius: 13,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    errorModalBtnText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' },
+    safeGuaranteeText: { color: '#065F46', fontSize: 11, fontWeight: '800' },
+    errorModalBtn: { height: 48, borderRadius: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+    errorModalBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
 
     // Receipt Modal
-    receiptSheet: {
-        backgroundColor: '#FFFFFF',
-        borderTopLeftRadius: 26,
-        borderTopRightRadius: 26,
-        padding: 18,
-        maxHeight: '90%',
-    },
-    receiptCaptureWrap: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 18,
-        padding: 14,
-        borderWidth: 1,
-        borderColor: T.borderLight,
-    },
-    receiptHeaderBrand: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        marginBottom: 12,
-    },
+    receiptSheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 18, maxHeight: '90%' },
+    receiptCaptureWrap: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 14, borderWidth: 1, borderColor: T.border },
+    receiptHeaderBrand: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
     receiptBrandLeft: { flexDirection: 'row', alignItems: 'center', gap: 9 },
     receiptLogoImg: { width: 34, height: 34, borderRadius: 10 },
-    receiptBrandTitle: { color: T.navy, fontSize: 13, fontWeight: '900' },
-    receiptBrandSub: { color: T.textMuted, fontSize: 8.5, fontWeight: '800', letterSpacing: 0.5 },
+    receiptBrandTitle: { color: T.navy, fontSize: 13.5, fontWeight: '900' },
+    receiptBrandSub: { color: T.inkMuted, fontSize: 8.5, fontWeight: '800', letterSpacing: 0.6 },
     receiptVerifiedSeal: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -4711,31 +4798,31 @@ const s = StyleSheet.create({
         backgroundColor: T.emeraldSoft,
         borderWidth: 1,
         borderColor: '#A7F3D0',
-        paddingHorizontal: 8,
+        paddingHorizontal: 9,
         paddingVertical: 4,
         borderRadius: 10,
     },
     receiptVerifiedSealTxt: { color: '#065F46', fontSize: 9, fontWeight: '900' },
-    receiptHeroCard: { borderRadius: 16, padding: 15, marginBottom: 12 },
+    receiptHeroCard: { borderRadius: 18, padding: 16, marginBottom: 12 },
     receiptHeroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-    debitPill: { backgroundColor: 'rgba(245, 166, 35, 0.2)', paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 6 },
+    debitPill: { backgroundColor: 'rgba(245, 166, 35, 0.22)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 7 },
     debitPillTxt: { color: '#FDE68A', fontSize: 9.5, fontWeight: '900' },
     successPill: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-    successPillTxt: { color: '#4ADE80', fontSize: 10, fontWeight: '900' },
-    receiptHeroAmt: { color: '#FFFFFF', fontSize: 26, fontWeight: '900' },
-    receiptHeroMeta: { color: '#CBD5E1', fontSize: 10.5, fontWeight: '600', marginTop: 3 },
-    receiptInfoCard: { backgroundColor: T.surfaceMuted, borderRadius: 14, padding: 12, borderWidth: 1, borderColor: T.borderLight },
+    successPillTxt: { color: '#4ADE80', fontSize: 10.5, fontWeight: '900' },
+    receiptHeroAmt: { color: '#FFFFFF', fontSize: 28, fontWeight: '900' },
+    receiptHeroMeta: { color: '#CBD5E1', fontSize: 11, fontWeight: '600', marginTop: 3 },
+    receiptInfoCard: { backgroundColor: T.surfaceSoft, borderRadius: 16, padding: 13, borderWidth: 1, borderColor: T.border },
     receiptRow: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
         gap: 12,
-        paddingVertical: 7,
+        paddingVertical: 7.5,
         borderBottomWidth: 1,
-        borderColor: '#E2E8F0',
+        borderColor: T.border,
     },
-    receiptLbl: { color: T.textMuted, fontSize: 11, fontWeight: '700' },
-    receiptVal: { color: T.textPrimary, fontSize: 11.5, fontWeight: '800', flex: 1, textAlign: 'right' },
+    receiptLbl: { color: T.inkMuted, fontSize: 11.5, fontWeight: '700' },
+    receiptVal: { color: T.ink, fontSize: 12, fontWeight: '800', flex: 1, textAlign: 'right' },
     refCopyPill: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -4743,46 +4830,30 @@ const s = StyleSheet.create({
         backgroundColor: '#FFFFFF',
         borderWidth: 1,
         borderColor: T.goldBorder,
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderRadius: 8,
+        paddingHorizontal: 9,
+        paddingVertical: 4.5,
+        borderRadius: 9,
         maxWidth: '68%',
     },
     refCopyTxt: { color: T.navy, fontSize: 10.5, fontWeight: '800', flexShrink: 1 },
     securityFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginTop: 10 },
-    securityFooterTxt: { color: T.textMuted, fontSize: 10, fontWeight: '700' },
-    receiptPrimaryBtn: {
-        height: 46,
-        borderRadius: 13,
-        backgroundColor: T.gold,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 7,
-    },
-    receiptPrimaryBtnTxt: { color: T.navyDark, fontSize: 12.5, fontWeight: '900' },
-    receiptSplitBtn: {
-        flex: 1,
-        height: 44,
-        borderRadius: 13,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
-    },
-    receiptSplitBtnTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
+    securityFooterTxt: { color: T.inkMuted, fontSize: 10.5, fontWeight: '700' },
+    receiptPrimaryBtn: { height: 48, borderRadius: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+    receiptPrimaryBtnTxt: { color: T.obsidian, fontSize: 13, fontWeight: '900' },
+    receiptSplitBtn: { flex: 1, height: 46, borderRadius: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+    receiptSplitBtnTxt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' },
     receiptOutlineBtn: {
-        height: 44,
-        borderRadius: 13,
-        backgroundColor: T.surfaceMuted,
+        height: 46,
+        borderRadius: 15,
+        backgroundColor: T.surfaceSoft,
         borderWidth: 1,
-        borderColor: T.cardBorder,
+        borderColor: T.borderStrong,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 6,
     },
-    receiptOutlineBtnTxt: { color: T.navy, fontSize: 12, fontWeight: '800' },
-    receiptCloseBtn: { height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-    receiptCloseBtnTxt: { color: T.textMuted, fontSize: 12.5, fontWeight: '800' },
+    receiptOutlineBtnTxt: { color: T.navy, fontSize: 12.5, fontWeight: '800' },
+    receiptCloseBtn: { height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+    receiptCloseBtnTxt: { color: T.inkMuted, fontSize: 13, fontWeight: '800' },
 });
