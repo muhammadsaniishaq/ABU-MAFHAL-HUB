@@ -25,6 +25,8 @@ interface NinFlagshipHeaderProps {
   badgeColor?: string;
   icon?: keyof typeof Ionicons.glyphMap;
   balance?: number | null;
+  hideBalance?: boolean;
+  onToggleBalance?: () => void;
   onBack?: () => void;
   onGuidePress?: () => void;
   walletRef?: (el: any) => void;
@@ -52,6 +54,8 @@ export default function NinFlagshipHeader({
   badgeColor = '#4ADE80',
   icon = 'finger-print',
   balance,
+  hideBalance = false,
+  onToggleBalance,
   onBack,
   onGuidePress,
   walletRef,
@@ -226,7 +230,7 @@ export default function NinFlagshipHeader({
 
           {balance !== undefined && balance !== null && (
             <TouchableOpacity
-              onPress={() => router.push('/(app)/wallet')}
+              onPress={onToggleBalance || (() => router.push('/(app)/wallet'))}
               activeOpacity={0.82}
               style={{
                 flexDirection: 'row',
@@ -242,9 +246,17 @@ export default function NinFlagshipHeader({
               }}
             >
               <Ionicons name="wallet" size={11.5} color="#F5A623" style={{ marginRight: 5 }} />
-              <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#FDE68A', letterSpacing: 0.2 }}>
-                ₦{formatNaira(balance)}
+              <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#FDE68A', letterSpacing: hideBalance ? 1.2 : 0.2 }}>
+                {hideBalance ? '₦ ••••••' : `₦${formatNaira(balance)}`}
               </Text>
+              {onToggleBalance && (
+                <Ionicons
+                  name={hideBalance ? 'eye-off-outline' : 'eye-outline'}
+                  size={11.5}
+                  color="#FDE68A"
+                  style={{ marginLeft: 6 }}
+                />
+              )}
             </TouchableOpacity>
           )}
         </Animated.View>

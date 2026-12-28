@@ -678,13 +678,49 @@ export default function TransferScreen() {
         if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }, [tabSlideAnim]);
 
-    // User & Wallet States
+    // User & Wallet States (Opens with Privacy Hide Mode ON by default!)
     const [currentUserId, setCurrentUserId] = useState<string>('');
     const [currentUserName, setCurrentUserName] = useState<string>('');
     const [currentUserEmail, setCurrentUserEmail] = useState<string>('');
     const [userBalance, setUserBalance] = useState<number>(0);
-    const [showBalance, setShowBalance] = useState(true);
+    const [showBalance, setShowBalance] = useState(false);
     const [loadingBalance, setLoadingBalance] = useState(false);
+
+    // Collapsible UI Sections for Clean Neo-Bank Focus
+    const [showBankGrid, setShowBankGrid] = useState(true);
+    const [showRecentActivity, setShowRecentActivity] = useState(false);
+
+    const toggleShowBalance = useCallback(() => {
+        setShowBalance((prev) => {
+            const next = !prev;
+            AsyncStorage.setItem('@transfer_privacy_hide', next ? 'false' : 'true').catch(() => {});
+            showToast(next ? 'Balance visible' : 'Privacy Hide Mode active 🛡️');
+            return next;
+        });
+        if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }, [showToast]);
+
+    const handleLockTransferHub = useCallback(async () => {
+        if (!currentUserId) return;
+        const key = `@device_transfer_verified_${currentUserId}`;
+        await AsyncStorage.removeItem(key).catch(() => {});
+        if (Platform.OS !== 'web') {
+            await SecureStore.deleteItemAsync(key).catch(() => {});
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+        }
+        setShowBalance(false);
+        setIsDeviceVerified(false);
+        setShowDevice2FAModal(true);
+    }, [currentUserId]);
+
+    useEffect(() => {
+        AsyncStorage.getItem('@transfer_privacy_hide')
+            .then((val) => {
+                if (val === 'false') setShowBalance(true);
+                else setShowBalance(false);
+            })
+            .catch(() => {});
+    }, []);
 
     // Nigerian Banks State
     const [banksList, setBanksList] = useState<BankItem[]>(DEFAULT_BANKS);
@@ -2152,12 +2188,13 @@ export default function TransferScreen() {
                     />
                     <Text style={s.sectionTitleTxt}>Amount &amp; Remark</Text>
                 </View>
-                <View style={s.availMiniPill}>
+                <TouchableOpacity onPress={toggleShowBalance} style={s.availMiniPill} activeOpacity={0.78}>
                     <View style={[s.liveDotSmall, { backgroundColor: T.emerald }]} />
                     <Text style={s.availMiniTxt}>
-                        Avail ₦{userBalance.toLocaleString('en-NG', { maximumFractionDigits: 0 })}
+                        {showBalance ? `Avail ₦${userBalance.toLocaleString('en-NG', { maximumFractionDigits: 0 })}` : 'Avail ••••••'}
                     </Text>
-                </View>
+                    <Ionicons name={showBalance ? 'eye-outline' : 'eye-off-outline'} size={11} color="#065F46" />
+                </TouchableOpacity>
             </View>
 
             {/* Centered Neo-Bank Amount Canvas */}
@@ -2203,7 +2240,7 @@ export default function TransferScreen() {
                     <View style={s.heroLiveStatusPill}>
                         <Ionicons name="checkmark-circle" size={13} color={T.emeraldDark} />
                         <Text style={s.heroLiveStatusTxt}>
-                            Fee {activeTab === 'p2p' ? '₦0 FREE' : `₦${transferFee}`} • Left: ₦{remainingAfterDebit.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+                            Fee {activeTab === 'p2p' ? '₦0 FREE' : `₦${transferFee}`} • Left: {showBalance ? `₦${remainingAfterDebit.toLocaleString('en-NG', { minimumFractionDigits: 2 })}` : '₦ ••••••'}
                         </Text>
                     </View>
                 ) : (
@@ -2353,7 +2390,7 @@ export default function TransferScreen() {
     // ─── Device 2FA Loading Splash ────────────────────────────────────────────
     if (isDeviceVerified === null) {
         return (
-            <View style={s.lockScreenWrap}>
+            <View style={[s.lockScreenWrap, { padding: 20 }]}>
                 <StatusBar style="light" />
                 <LinearGradient colors={[T.obsidian, T.navy, T.royal]} style={s.lockHeroCard}>
                     <View style={s.lockShieldWrap}>
@@ -2366,49 +2403,40 @@ export default function TransferScreen() {
         );
     }
 
-    // ─── Upgraded 3D Navy & Gold Device 2FA Fortress Screen ───────────────────
+    // ─── Upgraded Inline 3D Navy & Gold Device 2FA Fortress Screen (Opens Cleanly!) ───
     if (isDeviceVerified === false) {
         return (
-            <View style={s.lockScreenWrap}>
+            <LinearGradient colors={[T.obsidian, T.navy, '#13285D']} style={s.lockScreenWrap}>
                 <StatusBar style="light" />
-                <LinearGradient colors={[T.obsidian, T.navy, T.royal]} style={s.lockHeroCard}>
-                    <Glass3DIcon name="shield-checkmark" colors={['#F59E0B', '#D97706']} size={66} iconSize={32} iconColor={T.obsidian} />
-                    <View style={s.lockBadge}>
-                        <Ionicons name="lock-closed" size={10} color={T.gold} />
-                        <Text style={s.lockBadgeTxt}>NEW DEVICE PROTECTION</Text>
+                <View pointerEvents="none" style={s.lockAmbientOrbTop} />
+                <View pointerEvents="none" style={s.lockAmbientOrbBot} />
+
+                {currentUserId ? (
+                    <Device2FAModal
+                        visible={true}
+                        inline={true}
+                        userId={currentUserId}
+                        userEmail={currentUserEmail}
+                        onVerified={() => {
+                            setIsDeviceVerified(true);
+                            setShowDevice2FAModal(false);
+                        }}
+                        onCancel={() => {
+                            setShowDevice2FAModal(false);
+                            router.replace('/(app)/dashboard');
+                        }}
+                    />
+                ) : (
+                    <View style={s.lockHeroCard}>
+                        <ActivityIndicator size="large" color={T.gold} />
+                        <Text style={[s.lockTitle, { marginTop: 14 }]}>Loading Security Gate...</Text>
+                        <TouchableOpacity onPress={() => router.replace('/(app)/dashboard')} style={s.lockSecondaryBtn}>
+                            <Ionicons name="arrow-back" size={14} color="#CBD5E1" />
+                            <Text style={s.lockSecondaryBtnTxt}>Return to Dashboard</Text>
+                        </TouchableOpacity>
                     </View>
-                    <Text style={s.lockTitle}>Device Authorization Required</Text>
-                    <Text style={s.lockSub}>
-                        To protect your funds against unauthorized transfers, complete a quick one-time security check for this device.
-                    </Text>
-
-                    <TouchableOpacity onPress={() => setShowDevice2FAModal(true)} activeOpacity={0.86} style={{ width: '100%' }}>
-                        <LinearGradient colors={['#FBBF24', '#F59E0B', '#D97706']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.lockPrimaryBtn}>
-                            <Ionicons name="finger-print" size={19} color={T.obsidian} />
-                            <Text style={s.lockPrimaryBtnTxt}>AUTHORIZE THIS DEVICE</Text>
-                        </LinearGradient>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity onPress={() => router.replace('/(app)/dashboard')} style={s.lockSecondaryBtn} activeOpacity={0.75}>
-                        <Ionicons name="arrow-back" size={14} color="#CBD5E1" />
-                        <Text style={s.lockSecondaryBtnTxt}>Return to Dashboard</Text>
-                    </TouchableOpacity>
-                </LinearGradient>
-
-                <Device2FAModal
-                    visible={showDevice2FAModal && isDeviceVerified === false && !!currentUserId}
-                    userId={currentUserId}
-                    userEmail={currentUserEmail}
-                    onVerified={() => {
-                        setIsDeviceVerified(true);
-                        setShowDevice2FAModal(false);
-                    }}
-                    onCancel={() => {
-                        setShowDevice2FAModal(false);
-                        router.replace('/(app)/dashboard');
-                    }}
-                />
-            </View>
+                )}
+            </LinearGradient>
         );
     }
 
@@ -2444,6 +2472,8 @@ export default function TransferScreen() {
                 badgeColor="#4ADE80"
                 icon="paper-plane"
                 balance={userBalance}
+                hideBalance={!showBalance}
+                onToggleBalance={toggleShowBalance}
                 onBack={() => router.back()}
                 onGuidePress={guide.openGuide}
                 walletRef={guide.registerTarget('wallet')}
@@ -2464,10 +2494,16 @@ export default function TransferScreen() {
                             <Animated.View style={[s.liveDotSmall, { backgroundColor: '#4ADE80', transform: [{ scale: pulseAnim }] }]} />
                             <Text style={s.headerSubText}>Instant Bank &amp; P2P Settlement Network</Text>
                         </View>
-                        <TouchableOpacity onPress={fetchUserData} style={s.headerSyncPill} activeOpacity={0.8}>
-                            <Ionicons name="sync-outline" size={12.5} color="#FDE68A" />
-                            <Text style={s.headerSyncPillTxt}>Sync</Text>
-                        </TouchableOpacity>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <TouchableOpacity onPress={handleLockTransferHub} style={s.headerLockPill} activeOpacity={0.8}>
+                                <Ionicons name="lock-closed" size={11.5} color="#FCA5A5" />
+                                <Text style={s.headerLockPillTxt}>Lock</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity onPress={fetchUserData} style={s.headerSyncPill} activeOpacity={0.8}>
+                                <Ionicons name="sync-outline" size={12.5} color="#FDE68A" />
+                                <Text style={s.headerSyncPillTxt}>Sync</Text>
+                            </TouchableOpacity>
+                        </View>
                     </View>
                 }
             />
@@ -2557,8 +2593,9 @@ export default function TransferScreen() {
                                         </View>
 
                                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                            <TouchableOpacity onPress={() => setShowBalance(!showBalance)} style={s.passEyeBtn} activeOpacity={0.75}>
-                                                <Ionicons name={showBalance ? 'eye-outline' : 'eye-off-outline'} size={14} color="#FDE68A" />
+                                            <TouchableOpacity onPress={toggleShowBalance} style={s.passPrivacyBtn} activeOpacity={0.78}>
+                                                <Ionicons name={showBalance ? 'eye-outline' : 'eye-off-outline'} size={13.5} color="#FDE68A" />
+                                                <Text style={s.passPrivacyTxt}>{showBalance ? 'Hide' : 'Show'}</Text>
                                             </TouchableOpacity>
                                             <TouchableOpacity onPress={handleTogglePassFlip} style={s.passFlipChip} activeOpacity={0.8}>
                                                 <Ionicons name="repeat" size={12} color="#FDE68A" />
@@ -2705,6 +2742,26 @@ export default function TransferScreen() {
                             <Glass3DIcon name="speedometer" colors={['#6366F1', '#4338CA']} size={44} iconSize={20} iconColor="#FFFFFF" glowColor="#6366F1" />
                             <Text style={s.dockLabel}>{passFlipped ? 'Wallet' : 'Limits'}</Text>
                         </TouchableOpacity>
+                    </View>
+
+                    {/* ── SECURITY & PRIVACY STATUS RIBBON ── */}
+                    <View style={s.trustRibbon}>
+                        <View style={s.trustRibbonItem}>
+                            <Ionicons name="shield-checkmark" size={12} color={T.emeraldDark} />
+                            <Text style={s.trustRibbonTxt}>Device Verified</Text>
+                        </View>
+                        <View style={s.trustRibbonDot} />
+                        <TouchableOpacity onPress={toggleShowBalance} style={s.trustRibbonItem} activeOpacity={0.75}>
+                            <Ionicons name={showBalance ? 'eye-outline' : 'eye-off'} size={12} color={showBalance ? T.inkSub : T.goldDark} />
+                            <Text style={[s.trustRibbonTxt, !showBalance && { color: T.goldDeep }]}>
+                                {showBalance ? 'Balance Shown' : 'Privacy Hidden'}
+                            </Text>
+                        </TouchableOpacity>
+                        <View style={s.trustRibbonDot} />
+                        <View style={s.trustRibbonItem}>
+                            <Ionicons name="lock-closed" size={11.5} color={T.sapphire} />
+                            <Text style={s.trustRibbonTxt}>256-Bit NIBSS</Text>
+                        </View>
                     </View>
 
                     {/* ── ANIMATED SLIDING PILL CHANNEL SWITCHER (APPLE PAY / REVOLUT STYLE) ── */}
@@ -2871,12 +2928,17 @@ export default function TransferScreen() {
                                             )}
                                         </View>
 
-                                        {/* 2. Modern Destination Bank Selector + 4×2 Visual Icon Grid */}
+                                        {/* 2. Modern Destination Bank Selector + Collapsible 4×2 Visual Icon Grid */}
                                         <View style={[s.fieldTopRow, { marginTop: 14 }]}>
                                             <Text style={s.fieldLabel}>Destination Bank</Text>
-                                            <TouchableOpacity onPress={() => setBankModalVisible(true)}>
-                                                <Text style={s.seeAllBanksLink}>All {banksList.length} Banks →</Text>
-                                            </TouchableOpacity>
+                                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                                                <TouchableOpacity onPress={() => setShowBankGrid((v) => !v)}>
+                                                    <Text style={s.toggleMiniLink}>{showBankGrid ? 'Hide Grid' : 'Show Grid'}</Text>
+                                                </TouchableOpacity>
+                                                <TouchableOpacity onPress={() => setBankModalVisible(true)}>
+                                                    <Text style={s.seeAllBanksLink}>All {banksList.length} →</Text>
+                                                </TouchableOpacity>
+                                            </View>
                                         </View>
 
                                         <TouchableOpacity
@@ -2905,33 +2967,35 @@ export default function TransferScreen() {
                                             </View>
                                         </TouchableOpacity>
 
-                                        {/* 4×2 Popular Nigerian Banks Visual Logo Grid */}
-                                        <View style={s.popularBankGrid}>
-                                            {popularBankGrid.map((pb) => {
-                                                const active = selectedBank?.code === pb.code;
-                                                return (
-                                                    <TouchableOpacity
-                                                        key={pb.code}
-                                                        onPress={() => {
-                                                            setSelectedBank(pb);
-                                                            if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                                                        }}
-                                                        style={[s.bankGridTile, active && s.bankGridTileActive]}
-                                                        activeOpacity={0.78}
-                                                    >
-                                                        <BankLogoBadge bank={pb} size={28} />
-                                                        <Text style={[s.bankGridName, active && s.bankGridNameActive]} numberOfLines={1}>
-                                                            {pb.shortName || pb.name.split(' ')[0]}
-                                                        </Text>
-                                                        {active && (
-                                                            <View style={s.bankGridCheck}>
-                                                                <Ionicons name="checkmark" size={9} color={T.obsidian} />
-                                                            </View>
-                                                        )}
-                                                    </TouchableOpacity>
-                                                );
-                                            })}
-                                        </View>
+                                        {/* Collapsible 4×2 Popular Nigerian Banks Visual Logo Grid */}
+                                        {showBankGrid && !accountName && (
+                                            <View style={s.popularBankGrid}>
+                                                {popularBankGrid.map((pb) => {
+                                                    const active = selectedBank?.code === pb.code;
+                                                    return (
+                                                        <TouchableOpacity
+                                                            key={pb.code}
+                                                            onPress={() => {
+                                                                setSelectedBank(pb);
+                                                                if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                                                            }}
+                                                            style={[s.bankGridTile, active && s.bankGridTileActive]}
+                                                            activeOpacity={0.78}
+                                                        >
+                                                            <BankLogoBadge bank={pb} size={28} />
+                                                            <Text style={[s.bankGridName, active && s.bankGridNameActive]} numberOfLines={1}>
+                                                                {pb.shortName || pb.name.split(' ')[0]}
+                                                            </Text>
+                                                            {active && (
+                                                                <View style={s.bankGridCheck}>
+                                                                    <Ionicons name="checkmark" size={9} color={T.obsidian} />
+                                                                </View>
+                                                            )}
+                                                        </TouchableOpacity>
+                                                    );
+                                                })}
+                                            </View>
+                                        )}
 
                                         {/* Resolving / Error / Executive Verified Recipient Card */}
                                         {isResolvingAccount && (
@@ -3188,111 +3252,133 @@ export default function TransferScreen() {
                         )}
                     </Animated.View>
 
-                    {/* ── RECENT TRANSFERS ACTIVITY CARD ── */}
+                    {/* ── COLLAPSIBLE RECENT TRANSFERS ACTIVITY CARD (OPENS HIDDEN FOR CLEAN PRIVACY) ── */}
                     <View style={[s.studioCard, { marginTop: 14 }]}>
-                        <View style={s.studioHeader}>
+                        <TouchableOpacity
+                            onPress={() => {
+                                setShowRecentActivity((v) => !v);
+                                if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                            }}
+                            style={[s.studioHeader, !showRecentActivity && { marginBottom: 0, paddingBottom: 0, borderBottomWidth: 0 }]}
+                            activeOpacity={0.8}
+                        >
                             <Glass3DIcon name="time" colors={['#0F172A', '#334155']} size={38} iconSize={18} iconColor={T.goldBright} glowColor="#0F172A" />
                             <View style={{ flex: 1 }}>
-                                <Text style={s.studioTitle}>Recent Activity</Text>
-                                <Text style={s.studioSub}>Tap for official receipt or resend in 1 tap</Text>
+                                <Text style={s.studioTitle}>Recent Activity ({transferHistory.length})</Text>
+                                <Text style={s.studioSub}>
+                                    {showRecentActivity ? 'Tap any item for receipt or 1-tap resend' : 'Hidden for privacy • Tap to reveal'}
+                                </Text>
                             </View>
-                            <TouchableOpacity onPress={() => router.push('/(app)/history' as any)} style={s.viewAllChip} activeOpacity={0.78}>
-                                <Text style={s.viewAllChipTxt}>All →</Text>
-                            </TouchableOpacity>
-                        </View>
+                            <View style={s.collapsePill}>
+                                <Ionicons name={showRecentActivity ? 'eye-off-outline' : 'eye-outline'} size={13} color={T.navy} />
+                                <Text style={s.collapsePillTxt}>{showRecentActivity ? 'Hide' : 'Show'}</Text>
+                            </View>
+                        </TouchableOpacity>
 
-                        {/* Sleek Filter Pills */}
-                        <View style={s.historyFilterRow}>
-                            {([
-                                { id: 'all', label: 'All', icon: 'layers-outline' },
-                                { id: 'bank', label: 'Bank', icon: 'business-outline' },
-                                { id: 'p2p', label: 'Member', icon: 'people-outline' },
-                            ] as const).map((f) => {
-                                const active = historyFilter === f.id;
-                                return (
+                        {showRecentActivity && (
+                            <>
+                                {/* Sleek Filter Pills + View All */}
+                                <View style={s.historyFilterRow}>
+                                    {([
+                                        { id: 'all', label: 'All', icon: 'layers-outline' },
+                                        { id: 'bank', label: 'Bank', icon: 'business-outline' },
+                                        { id: 'p2p', label: 'Member', icon: 'people-outline' },
+                                    ] as const).map((f) => {
+                                        const active = historyFilter === f.id;
+                                        return (
+                                            <TouchableOpacity
+                                                key={f.id}
+                                                onPress={() => setHistoryFilter(f.id)}
+                                                style={[s.historyFilterPill, active && s.historyFilterPillActive]}
+                                                activeOpacity={0.78}
+                                            >
+                                                <Ionicons name={f.icon} size={12} color={active ? T.gold : T.inkSub} />
+                                                <Text style={[s.historyFilterTxt, active && s.historyFilterTxtActive]}>{f.label}</Text>
+                                            </TouchableOpacity>
+                                        );
+                                    })}
                                     <TouchableOpacity
-                                        key={f.id}
-                                        onPress={() => setHistoryFilter(f.id)}
-                                        style={[s.historyFilterPill, active && s.historyFilterPillActive]}
+                                        onPress={() => router.push('/(app)/history' as any)}
+                                        style={[s.viewAllChip, { marginLeft: 'auto' }]}
                                         activeOpacity={0.78}
                                     >
-                                        <Ionicons name={f.icon} size={12} color={active ? T.gold : T.inkSub} />
-                                        <Text style={[s.historyFilterTxt, active && s.historyFilterTxtActive]}>{f.label}</Text>
+                                        <Text style={s.viewAllChipTxt}>All →</Text>
                                     </TouchableOpacity>
-                                );
-                            })}
-                            {loadingHistory && <ActivityIndicator size="small" color={T.goldDark} style={{ marginLeft: 'auto' }} />}
-                        </View>
+                                </View>
 
-                        {filteredHistory.length === 0 ? (
-                            <View style={s.emptyHistoryBox}>
-                                <Glass3DIcon name="receipt-outline" colors={['#CBD5E1', '#94A3B8']} size={46} iconSize={22} />
-                                <Text style={s.emptyHistoryTitle}>No Transfers Yet</Text>
-                                <Text style={s.emptyHistorySub}>Your Bank &amp; Member receipts will appear here automatically.</Text>
-                            </View>
-                        ) : (
-                            filteredHistory.slice(0, 8).map((tx, idx) => {
-                                const info = extractHistoryTxInfo(tx);
-                                const dateStr = new Date(tx.created_at).toLocaleDateString('en-NG', {
-                                    month: 'short',
-                                    day: 'numeric',
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                });
-                                return (
-                                    <TouchableOpacity
-                                        key={tx.id || idx}
-                                        onPress={() => handleOpenHistoryReceipt(tx)}
-                                        style={s.historyRowCard}
-                                        activeOpacity={0.78}
-                                    >
-                                        <Glass3DIcon
-                                            name={info.isP2P ? 'swap-horizontal' : 'arrow-up'}
-                                            colors={info.isP2P ? ['#6366F1', '#4338CA'] : ['#0B1736', '#1D4ED8']}
-                                            size={38}
-                                            iconSize={17}
-                                            iconColor={info.isP2P ? '#FFFFFF' : T.goldBright}
-                                        />
-                                        <View style={{ flex: 1, marginLeft: 11 }}>
-                                            <Text style={s.historyName} numberOfLines={1}>{info.accountName}</Text>
-                                            <Text style={s.historyMeta} numberOfLines={1}>
-                                                {info.bankName}{info.accountNumber ? ` • ${info.accountNumber}` : ''}
-                                            </Text>
-                                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
-                                                <Text style={s.historyDate}>{dateStr}</Text>
-                                                <View style={[s.statusPill, { backgroundColor: info.isSuccessful ? '#DCFCE7' : T.dangerSoft }]}>
-                                                    <Text style={[s.statusPillTxt, { color: info.isSuccessful ? '#15803D' : T.dangerDark }]}>
-                                                        {info.isSuccessful ? 'SUCCESS' : info.statusLabel}
+                                {loadingHistory && <ActivityIndicator size="small" color={T.goldDark} style={{ marginBottom: 8 }} />}
+
+                                {filteredHistory.length === 0 ? (
+                                    <View style={s.emptyHistoryBox}>
+                                        <Glass3DIcon name="receipt-outline" colors={['#CBD5E1', '#94A3B8']} size={46} iconSize={22} />
+                                        <Text style={s.emptyHistoryTitle}>No Transfers Yet</Text>
+                                        <Text style={s.emptyHistorySub}>Your Bank &amp; Member receipts will appear here automatically.</Text>
+                                    </View>
+                                ) : (
+                                    filteredHistory.slice(0, 8).map((tx, idx) => {
+                                        const info = extractHistoryTxInfo(tx);
+                                        const dateStr = new Date(tx.created_at).toLocaleDateString('en-NG', {
+                                            month: 'short',
+                                            day: 'numeric',
+                                            hour: '2-digit',
+                                            minute: '2-digit',
+                                        });
+                                        return (
+                                            <TouchableOpacity
+                                                key={tx.id || idx}
+                                                onPress={() => handleOpenHistoryReceipt(tx)}
+                                                style={s.historyRowCard}
+                                                activeOpacity={0.78}
+                                            >
+                                                <Glass3DIcon
+                                                    name={info.isP2P ? 'swap-horizontal' : 'arrow-up'}
+                                                    colors={info.isP2P ? ['#6366F1', '#4338CA'] : ['#0B1736', '#1D4ED8']}
+                                                    size={38}
+                                                    iconSize={17}
+                                                    iconColor={info.isP2P ? '#FFFFFF' : T.goldBright}
+                                                />
+                                                <View style={{ flex: 1, marginLeft: 11 }}>
+                                                    <Text style={s.historyName} numberOfLines={1}>{info.accountName}</Text>
+                                                    <Text style={s.historyMeta} numberOfLines={1}>
+                                                        {info.bankName}{info.accountNumber ? ` • ${info.accountNumber}` : ''}
                                                     </Text>
+                                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
+                                                        <Text style={s.historyDate}>{dateStr}</Text>
+                                                        <View style={[s.statusPill, { backgroundColor: info.isSuccessful ? '#DCFCE7' : T.dangerSoft }]}>
+                                                            <Text style={[s.statusPillTxt, { color: info.isSuccessful ? '#15803D' : T.dangerDark }]}>
+                                                                {info.isSuccessful ? 'SUCCESS' : info.statusLabel}
+                                                            </Text>
+                                                        </View>
+                                                    </View>
                                                 </View>
-                                            </View>
-                                        </View>
-                                        <View style={{ alignItems: 'flex-end' }}>
-                                            <Text style={s.historyAmt}>
-                                                -₦{info.transferAmt.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
-                                            </Text>
-                                            {isTransferUnlocked && (
-                                                <TouchableOpacity
-                                                    onPress={() =>
-                                                        handleRepeatTransfer({
-                                                            isP2P: info.isP2P,
-                                                            accountNumber: info.accountNumber,
-                                                            bankName: info.bankName,
-                                                            accountName: info.accountName,
-                                                            amount: info.transferAmt,
-                                                        })
-                                                    }
-                                                    style={s.repeatPill}
-                                                    activeOpacity={0.78}
-                                                >
-                                                    <Ionicons name="refresh" size={10.5} color={T.obsidian} />
-                                                    <Text style={s.repeatPillTxt}>Send Again</Text>
-                                                </TouchableOpacity>
-                                            )}
-                                        </View>
-                                    </TouchableOpacity>
-                                );
-                            })
+                                                <View style={{ alignItems: 'flex-end' }}>
+                                                    <Text style={s.historyAmt}>
+                                                        {showBalance ? `-₦${info.transferAmt.toLocaleString('en-NG', { minimumFractionDigits: 2 })}` : '-₦ ••••'}
+                                                    </Text>
+                                                    {isTransferUnlocked && (
+                                                        <TouchableOpacity
+                                                            onPress={() =>
+                                                                handleRepeatTransfer({
+                                                                    isP2P: info.isP2P,
+                                                                    accountNumber: info.accountNumber,
+                                                                    bankName: info.bankName,
+                                                                    accountName: info.accountName,
+                                                                    amount: info.transferAmt,
+                                                                })
+                                                            }
+                                                            style={s.repeatPill}
+                                                            activeOpacity={0.78}
+                                                        >
+                                                            <Ionicons name="refresh" size={10.5} color={T.obsidian} />
+                                                            <Text style={s.repeatPillTxt}>Send Again</Text>
+                                                        </TouchableOpacity>
+                                                    )}
+                                                </View>
+                                            </TouchableOpacity>
+                                        );
+                                    })
+                                )}
+                            </>
                         )}
                     </View>
                 </Animated.View>
@@ -4655,7 +4741,7 @@ const s = StyleSheet.create({
     toastTxt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' },
 
     // Device 2FA Lock Fortress Screen
-    lockScreenWrap: { flex: 1, backgroundColor: T.obsidian, alignItems: 'center', justifyContent: 'center', padding: 20 },
+    lockScreenWrap: { flex: 1, backgroundColor: T.obsidian, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
     lockHeroCard: {
         width: '100%',
         maxWidth: 380,
@@ -4856,4 +4942,77 @@ const s = StyleSheet.create({
     receiptOutlineBtnTxt: { color: T.navy, fontSize: 12.5, fontWeight: '800' },
     receiptCloseBtn: { height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
     receiptCloseBtnTxt: { color: T.inkMuted, fontSize: 13, fontWeight: '800' },
+
+    // Privacy Hide Mode, Security Ribbon & Inline Lock Orbs
+    headerLockPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        backgroundColor: 'rgba(239, 68, 68, 0.18)',
+        paddingHorizontal: 9,
+        paddingVertical: 4.5,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: 'rgba(252, 165, 165, 0.35)',
+    },
+    headerLockPillTxt: { color: '#FECACA', fontSize: 10, fontWeight: '900' },
+    passPrivacyBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        backgroundColor: 'rgba(255, 255, 255, 0.13)',
+        paddingHorizontal: 9,
+        paddingVertical: 5.5,
+        borderRadius: 11,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.22)',
+    },
+    passPrivacyTxt: { color: '#FDE68A', fontSize: 10, fontWeight: '900' },
+    trustRibbon: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: T.border,
+        borderRadius: 14,
+        paddingVertical: 8,
+        paddingHorizontal: 10,
+        marginBottom: 14,
+    },
+    trustRibbonItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    trustRibbonTxt: { color: T.inkSub, fontSize: 10.5, fontWeight: '800' },
+    trustRibbonDot: { width: 3.5, height: 3.5, borderRadius: 2, backgroundColor: '#CBD5E1' },
+    toggleMiniLink: { color: T.inkMuted, fontSize: 11, fontWeight: '800' },
+    collapsePill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        backgroundColor: T.surfaceSoft,
+        borderWidth: 1,
+        borderColor: T.borderStrong,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 11,
+    },
+    collapsePillTxt: { color: T.navy, fontSize: 11, fontWeight: '900' },
+    lockAmbientOrbTop: {
+        position: 'absolute',
+        top: -80,
+        right: -60,
+        width: 240,
+        height: 240,
+        borderRadius: 120,
+        backgroundColor: 'rgba(245, 166, 35, 0.12)',
+    },
+    lockAmbientOrbBot: {
+        position: 'absolute',
+        bottom: -90,
+        left: -60,
+        width: 260,
+        height: 260,
+        borderRadius: 130,
+        backgroundColor: 'rgba(37, 99, 235, 0.16)',
+    },
 });
