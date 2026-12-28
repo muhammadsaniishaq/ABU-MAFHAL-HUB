@@ -102,8 +102,8 @@ const HISTORY_TOUR_STEPS: NinTourStep[] = [
     },
 ];
 
-const CACHE_VERSION_PREFIX = '@user_tx_history_v8_';
-const PAGE_CHUNK = 25;
+const CACHE_VERSION_PREFIX = '@user_tx_history_v9_';
+const PAGE_CHUNK = 30;
 
 const toSafeDate = (d: any): Date => {
     if (d instanceof Date && !isNaN(d.getTime())) return d;
@@ -193,6 +193,14 @@ const buildLightMetadata = (rawMeta: any) => {
         'quantity',
         'service_name',
         'registration_type',
+        'bank_name',
+        'account_name',
+        'fee',
+        'total_debit',
+        'flw_reference',
+        'paystack_code',
+        'session_id',
+        'provider',
     ];
     for (const k of safeKeys) {
         const val = rawMeta[k];
@@ -395,9 +403,9 @@ export default function HistoryScreen() {
     const [loading, setLoading] = useState(_memoryTxCache.length === 0);
     const [refreshing, setRefreshing] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
-    const [fetchLimit, setFetchLimit] = useState<number>(80);
+    const [fetchLimit, setFetchLimit] = useState<number>(500);
     const [visibleLimit, setVisibleLimit] = useState<number>(PAGE_CHUNK);
-    const [hasOlderOnServer, setHasOlderOnServer] = useState<boolean>(true);
+    const [hasOlderOnServer, setHasOlderOnServer] = useState<boolean>(false);
 
     const [filter, setFilter] = useState('All');
     const [searchQuery, setSearchQuery] = useState('');
@@ -475,7 +483,7 @@ export default function HistoryScreen() {
                     await loadCachedHistory(userId);
                 }
 
-                fetchLiveHistory(userId, true, 80);
+                fetchLiveHistory(userId, true, 500);
                 setupRealtimeListener(userId);
             } else {
                 setLoading(false);
@@ -503,13 +511,13 @@ export default function HistoryScreen() {
     const saveCachedHistory = (userId: string, data: MappedTx[]) => {
         try {
             _memoryTxCache = data;
-            // Cache ONLY newest 40 lightweight stripped records (<12KB total -> 0ms freeze!)
-            const leanSlice = data.slice(0, 40);
+            // Cache newest 120 lightweight stripped records (zero base64 blobs -> instant startup!)
+            const leanSlice = data.slice(0, 120);
             AsyncStorage.setItem(`${CACHE_VERSION_PREFIX}${userId}`, JSON.stringify(leanSlice)).catch(() => {});
         } catch (_) {}
     };
 
-    const fetchLiveHistory = async (userId: string, isSilent = false, txCap = 80) => {
+    const fetchLiveHistory = async (userId: string, isSilent = false, txCap = 500) => {
         if (!userId || isFetchingRef.current) return;
         isFetchingRef.current = true;
         lastFetchAtRef.current = Date.now();
@@ -519,34 +527,34 @@ export default function HistoryScreen() {
         }
 
         try {
-            const verifCap = Math.min(40, Math.max(20, Math.floor(txCap / 3)));
-            const smmCap = Math.min(35, Math.max(15, Math.floor(txCap / 3)));
-            const cacCap = 15;
+            const verifCap = Math.max(250, Math.floor(txCap / 2));
+            const smmCap = Math.max(150, Math.floor(txCap / 3));
+            const cacCap = 100;
 
-            // Lean column projections — 95% lighter network payload!
+            // Use .select('*') on every ledger table so schema variations (e.g. details vs metadata) NEVER silently drop rows!
             const [profRes, txRes, verifRes, smmRes, cacRes] = await Promise.allSettled([
                 supabase.from('profiles').select('balance').eq('id', userId).maybeSingle(),
                 supabase
                     .from('transactions')
-                    .select('id, type, amount, status, description, reference, created_at, payment_method, metadata')
+                    .select('*')
                     .eq('user_id', userId)
                     .order('created_at', { ascending: false })
                     .limit(txCap),
                 supabase
                     .from('verification_history')
-                    .select('id, user_id, service_category, service_type, search_number, holder_name, details, created_at')
+                    .select('*')
                     .eq('user_id', userId)
                     .order('created_at', { ascending: false })
                     .limit(verifCap),
                 supabase
                     .from('smm_orders')
-                    .select('id, user_id, order_id, service_name, service_id, quantity, price, status, link, created_at')
+                    .select('*')
                     .eq('user_id', userId)
                     .order('created_at', { ascending: false })
                     .limit(smmCap),
                 supabase
                     .from('cac_requests')
-                    .select('id, user_id, registration_type, proposed_names, cost_charged, status, certificate_url, status_document_url, created_at')
+                    .select('*')
                     .eq('user_id', userId)
                     .order('created_at', { ascending: false })
                     .limit(cacCap),
@@ -558,6 +566,13 @@ export default function HistoryScreen() {
                 setWalletBalance(bal);
             }
 
+            if (txRes.status === 'fulfilled' && txRes.value.error) {
+                console.warn('[History] transactions query notice:', txRes.value.error.message);
+            }
+            if (verifRes.status === 'fulfilled' && verifRes.value.error) {
+                console.warn('[History] verification_history query notice:', verifRes.value.error.message);
+            }
+
             const standardTxList: any[] = txRes.status === 'fulfilled' && txRes.value.data ? txRes.value.data : [];
             const verifTxList: any[] = verifRes.status === 'fulfilled' && verifRes.value.data ? verifRes.value.data : [];
             const smmOrdersList: any[] = smmRes.status === 'fulfilled' && smmRes.value.data ? smmRes.value.data : [];
@@ -567,16 +582,18 @@ export default function HistoryScreen() {
 
             const mappedVerif = verifTxList.map(v => {
                 const d = v.details || {};
-                const exactAmount = d.amount ?? d.price ?? d.fee ?? d.amount_paid ?? 0;
+                const exactAmount = d.amount ?? d.price ?? d.fee ?? d.amount_paid ?? v.amount_paid ?? v.price ?? v.amount ?? 0;
                 const desc =
                     d.description ||
                     (v.holder_name
                         ? `${(v.service_type || v.service_category || 'Verification').toUpperCase()}: ${v.holder_name}`
-                        : `${(v.service_type || 'Verification').toUpperCase()}: ${v.search_number || 'Search'}`);
-                const ref = d.reference || v.search_number || v.id;
+                        : `${(v.service_type || 'Verification').toUpperCase()}: ${v.search_number || v.identifier || 'Search'}`);
+                const ref = d.reference || v.reference || v.search_number || v.id;
                 const type = (d.type || v.service_type || v.service_category || 'verification').toLowerCase();
 
                 return {
+                    _sourceKey: `verif:${v.id}`,
+                    _explicitRef: d.reference || v.reference || '',
                     id: v.id || `verif-${ref || Date.now()}`,
                     type,
                     amount: exactAmount,
@@ -593,6 +610,8 @@ export default function HistoryScreen() {
             });
 
             const mappedSmm = smmOrdersList.map(s => ({
+                _sourceKey: `smm:${s.id || s.order_id}`,
+                _explicitRef: s.order_id ? `SMM-${s.order_id}` : '',
                 id: s.id || `smm-${s.order_id || Date.now()}`,
                 type: 'social_boost',
                 amount: Number(s.price || 0),
@@ -614,6 +633,8 @@ export default function HistoryScreen() {
                         ? pNames[0]?.name || pNames[0]
                         : pNames?.name1 || 'CAC Registration';
                 return {
+                    _sourceKey: `cac:${c.id}`,
+                    _explicitRef: `CAC-${String(c.id).slice(0, 8)}`,
                     id: c.id || `cac-${Date.now()}`,
                     type: 'verification',
                     amount: Number(c.cost_charged || 0),
@@ -628,13 +649,37 @@ export default function HistoryScreen() {
                 };
             });
 
-            const seenKeys = new Set<string>();
+            // Lossless multi-source merge: EVERY transaction row is kept by its unique row ID,
+            // and secondary tables only deduplicate when an explicit transaction reference matches!
+            const seenRowKeys = new Set<string>();
+            const txRefs = new Set<string>();
             const deduped: MappedTx[] = [];
-            for (const rawItem of [...standardTxList, ...mappedVerif, ...mappedSmm, ...mappedCac]) {
-                const key = String(rawItem.reference || rawItem.id || '');
-                if (!key || seenKeys.has(key)) continue;
-                seenKeys.add(key);
-                deduped.push(mapTransactionRecord(rawItem));
+
+            for (const rawTx of standardTxList) {
+                const rowKey = `tx:${rawTx.id || rawTx.reference}`;
+                if (seenRowKeys.has(rowKey)) continue;
+                seenRowKeys.add(rowKey);
+                if (rawTx.reference) txRefs.add(String(rawTx.reference));
+                deduped.push(mapTransactionRecord(rawTx));
+            }
+
+            for (const extra of [...mappedVerif, ...mappedSmm, ...mappedCac]) {
+                const rowKey = extra._sourceKey;
+                if (seenRowKeys.has(rowKey)) continue;
+                if (extra._explicitRef && txRefs.has(String(extra._explicitRef))) continue;
+                seenRowKeys.add(rowKey);
+                deduped.push(mapTransactionRecord(extra));
+            }
+
+            // Cumulative retention: preserve any previously loaded older entries not in current page
+            for (const prevItem of _memoryTxCache) {
+                const prevKey = prevItem.id;
+                const alreadyExists = deduped.some(
+                    (d) => d.id === prevKey || (d.reference && prevItem.reference && d.reference === prevItem.reference && d.timestampMs === prevItem.timestampMs)
+                );
+                if (!alreadyExists && deduped.length < txCap + 300) {
+                    deduped.push(prevItem);
+                }
             }
 
             deduped.sort((a, b) => b.timestampMs - a.timestampMs);
