@@ -424,8 +424,16 @@ export default function BeneficiariesScreen() {
       showToast(`Copied ${num} — opening Data Hub`);
       router.push('/(app)/data' as any);
     } else {
-      showToast(`Copied ${num} — opening Transfer`);
-      router.push('/(app)/transfer' as any);
+      showToast(`Opening Transfer for ${b.name}`);
+      router.push({
+        pathname: '/(app)/transfer',
+        params: {
+          tab: 'bank',
+          accountNumber: num,
+          bankName: String(b.bank_name || ''),
+          recipientName: String(b.name || ''),
+        },
+      } as any);
     }
   };
 
