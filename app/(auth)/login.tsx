@@ -28,7 +28,7 @@ export default function LoginScreen() {
     const { width, height } = useWindowDimensions();
     const isTabletOrDesktop = width >= 768;
     const router = useRouter();
-    const { redirectTo } = useLocalSearchParams<{ redirectTo?: string }>();
+    const { redirectTo, prefill, switchAccount } = useLocalSearchParams<{ redirectTo?: string; prefill?: string; switchAccount?: string }>();
     const { settings } = useAppSettings();
     const { isDark, toggleTheme, theme } = useAuthTheme();
 
@@ -56,7 +56,7 @@ export default function LoginScreen() {
     useFocusEffect(
         useCallback(() => {
             loadSavedCredentials();
-        }, [])
+        }, [prefill, switchAccount])
     );
 
     useEffect(() => {
@@ -126,6 +126,18 @@ export default function LoginScreen() {
 
     const loadSavedCredentials = async () => {
         try {
+            const prefillValue = typeof prefill === 'string' ? prefill.trim() : '';
+            if (prefillValue) {
+                setIdentifier(prefillValue);
+                setPassword('');
+                setLoginType(prefillValue.includes('@') ? 'email' : 'phone');
+                return;
+            }
+            if (switchAccount === '1') {
+                setIdentifier('');
+                setPassword('');
+                return;
+            }
             const savedId = await AsyncStorage.getItem('saved_user_identifier');
             if (savedId) {
                 setIdentifier(savedId);

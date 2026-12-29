@@ -1,6 +1,6 @@
 import { 
     View, Text, TouchableOpacity, ScrollView, Image, Alert, 
-    ActivityIndicator, Platform, RefreshControl, Animated 
+    ActivityIndicator, Platform, RefreshControl, Animated, Modal, Pressable 
 } from 'react-native';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import { Stack, useRouter } from 'expo-router';
@@ -17,6 +17,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ratingService } from '../../services/ratingService';
 
 const CACHE_KEY = '@profile_data_v11';
+const SAVED_ACCOUNTS_KEY = '@saved_switch_accounts_v1';
+
+type SavedSwitchAccount = {
+    id: string;
+    email: string;
+    phone?: string;
+    full_name: string;
+    username?: string;
+    avatar_url?: string;
+    kyc_tier?: number;
+    lastUsed: number;
+};
 
 // Executive 24K Gold & Royal Midnight Navy Luxury Palette
 const L = {
@@ -80,9 +92,14 @@ export default function UserProfileScreen() {
     const [refreshing, setRefreshing] = useState(false);
     const [uploading, setUploading] = useState(false);
     const [toastMsg, setToastMsg] = useState<string | null>(null);
+    const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+    const [savedAccounts, setSavedAccounts] = useState<SavedSwitchAccount[]>([]);
+    const [showSwitchModal, setShowSwitchModal] = useState(false);
+    const [switchingAccount, setSwitchingAccount] = useState(false);
     const heroShimmer = useRef(new Animated.Value(-1)).current;
 
     useEffect(() => {
+        if (Platform.OS === 'web') return;
         const loop = Animated.loop(
             Animated.sequence([
                 Animated.timing(heroShimmer, { toValue: 1.5, duration: 2800, useNativeDriver: true }),
@@ -97,6 +114,7 @@ export default function UserProfileScreen() {
 
     useEffect(() => {
         loadCachedData();
+        loadSavedAccounts();
         loadAllData();
     }, []);
 
@@ -105,11 +123,59 @@ export default function UserProfileScreen() {
         setTimeout(() => setToastMsg(null), 2500);
     };
 
+    const loadSavedAccounts = async () => {
+        try {
+            const raw = await AsyncStorage.getItem(SAVED_ACCOUNTS_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) {
+                    setSavedAccounts(parsed);
+                }
+            }
+        } catch (e) {
+            console.warn('Saved accounts read error:', e);
+        }
+    };
+
+    const rememberAccountForSwitcher = async (userId: string, prof: any) => {
+        if (!userId || !prof) return;
+        try {
+            const raw = await AsyncStorage.getItem(SAVED_ACCOUNTS_KEY);
+            const existing: SavedSwitchAccount[] = raw ? JSON.parse(raw) : [];
+            const entry: SavedSwitchAccount = {
+                id: userId,
+                email: prof.email || '',
+                phone: prof.phone || undefined,
+                full_name: prof.full_name || prof.username || 'Abu Mafhal User',
+                username: prof.username || undefined,
+                avatar_url: prof.avatar_url || undefined,
+                kyc_tier: typeof prof.kyc_tier === 'number' ? prof.kyc_tier : 0,
+                lastUsed: Date.now(),
+            };
+            const merged = [
+                entry,
+                ...(Array.isArray(existing) ? existing.filter((a) => a && a.id !== userId) : []),
+            ].slice(0, 6);
+            setSavedAccounts(merged);
+            await AsyncStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(merged));
+        } catch (e) {
+            console.warn('Saved accounts write error:', e);
+        }
+    };
+
     const loadCachedData = async () => {
         try {
-            const cachedStr = await AsyncStorage.getItem(CACHE_KEY);
+            const [{ data: { session } }, cachedStr] = await Promise.all([
+                supabase.auth.getSession(),
+                AsyncStorage.getItem(CACHE_KEY),
+            ]);
+            const sessionUid = session?.user?.id || null;
+            if (sessionUid) setCurrentUserId(sessionUid);
             if (cachedStr) {
                 const cached = JSON.parse(cachedStr);
+                if (cached.userId && sessionUid && cached.userId !== sessionUid) {
+                    return;
+                }
                 if (cached.profile) setProfile(cached.profile);
                 if (cached.txCount !== undefined) setTxCount(cached.txCount);
                 if (cached.unreadCount !== undefined) setUnreadCount(cached.unreadCount);
@@ -133,13 +199,21 @@ export default function UserProfileScreen() {
 
     const loadAllData = async () => {
         try {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user) return;
+            const { data: { session } } = await supabase.auth.getSession();
+            let userId = session?.user?.id || null;
+            if (!userId) {
+                const { data: { user } } = await supabase.auth.getUser();
+                userId = user?.id || null;
+            }
+            if (!userId) return;
+            setCurrentUserId(userId);
 
-            fetchProfileData(user.id);
-            fetchVirtualAccount(user.id);
-            fetchTransactionCount(user.id);
-            fetchUnreadNotifications(user.id);
+            await Promise.all([
+                fetchProfileData(userId),
+                fetchVirtualAccount(userId),
+                fetchTransactionCount(userId),
+                fetchUnreadNotifications(userId),
+            ]);
         } catch (e) {
             console.log("Background profile sync:", e);
         } finally {
@@ -161,7 +235,8 @@ export default function UserProfileScreen() {
                 .maybeSingle();
             if (data && !error) {
                 setProfile(data);
-                saveCache({ profile: data });
+                saveCache({ userId, profile: data });
+                rememberAccountForSwitcher(userId, data);
             }
         } catch (e) {
             console.warn("fetchProfileData error:", e);
@@ -312,11 +387,59 @@ export default function UserProfileScreen() {
     };
 
     const performLogout = async () => {
+        try {
+            await AsyncStorage.removeItem(CACHE_KEY);
+        } catch (_) {}
         await forceSignOut();
         if (Platform.OS === 'web') {
             window.location.href = '/landing.html';
         } else {
             router.replace('/splash' as any);
+        }
+    };
+
+    const openSwitchAccountModal = () => {
+        loadSavedAccounts();
+        setShowSwitchModal(true);
+    };
+
+    const handleSwitchToAccount = async (target?: SavedSwitchAccount) => {
+        if (switchingAccount) return;
+        setSwitchingAccount(true);
+        try {
+            if (currentUserId && profile?.email) {
+                await rememberAccountForSwitcher(currentUserId, profile);
+            }
+            await AsyncStorage.removeItem(CACHE_KEY).catch(() => {});
+            await forceSignOut();
+
+            const targetIdent = target ? (target.email || target.phone || target.username || '') : '';
+            if (targetIdent) {
+                await AsyncStorage.setItem('saved_user_identifier', targetIdent).catch(() => {});
+            }
+
+            setShowSwitchModal(false);
+            router.replace({
+                pathname: '/(auth)/login',
+                params: targetIdent
+                    ? { switchAccount: '1', prefill: targetIdent }
+                    : { switchAccount: '1' },
+            } as any);
+        } catch (e: any) {
+            Alert.alert('Switch Account Error', e?.message || 'Could not switch account right now.');
+        } finally {
+            setSwitchingAccount(false);
+        }
+    };
+
+    const handleRemoveSavedAccount = async (accountId: string) => {
+        try {
+            const next = savedAccounts.filter((acc) => acc.id !== accountId);
+            setSavedAccounts(next);
+            await AsyncStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+            showToast('Removed account from quick switch');
+        } catch (e) {
+            console.warn('Remove saved account error:', e);
         }
     };
 
@@ -594,17 +717,17 @@ export default function UserProfileScreen() {
                     </View>
                 </LinearGradient>
 
-                {/* 2. BODY CONTENT (Evenly Distributed & Proportioned, Lands Perfectly Above Bottom Bar) */}
+                {/* 2. BODY CONTENT (Clears Floating Bottom Tab Bar & Android System Navigation Bar) */}
                 <ScrollView 
                     style={{ flex: 1 }} 
                     bounces={false}
                     showsVerticalScrollIndicator={false} 
                     contentContainerStyle={{ 
                         flexGrow: 1, 
-                        justifyContent: 'space-between',
+                        gap: 10,
                         paddingHorizontal: 12,
                         paddingTop: 10,
-                        paddingBottom: Platform.OS === 'ios' ? 95 : 85 
+                        paddingBottom: Math.max(insets.bottom + 140, 155) 
                     }}
                     refreshControl={
                         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={L.gold} />
@@ -978,7 +1101,8 @@ export default function UserProfileScreen() {
                         </TouchableOpacity>
 
                         <TouchableOpacity
-                            onPress={handleLogout}
+                            onPress={openSwitchAccountModal}
+                            activeOpacity={0.85}
                             style={{
                                 flex: 1,
                                 backgroundColor: '#FFFFFF',
@@ -992,7 +1116,7 @@ export default function UserProfileScreen() {
                                 borderColor: '#CBD5E1',
                             }}
                         >
-                            <Ionicons name="sync" size={15} color="#0D1B3E" />
+                            <Ionicons name="swap-horizontal" size={15} color="#0D1B3E" />
                             <Text style={{ color: '#0D1B3E', fontWeight: '800', fontSize: 11.5 }}>
                                 Switch Account
                             </Text>
@@ -1000,6 +1124,217 @@ export default function UserProfileScreen() {
                     </View>
 
                 </ScrollView>
+
+                {/* SWITCH ACCOUNT MODAL SHEET */}
+                <Modal
+                    visible={showSwitchModal}
+                    transparent
+                    animationType="slide"
+                    onRequestClose={() => !switchingAccount && setShowSwitchModal(false)}
+                >
+                    <Pressable
+                        onPress={() => !switchingAccount && setShowSwitchModal(false)}
+                        style={{
+                            flex: 1,
+                            backgroundColor: 'rgba(6, 11, 30, 0.65)',
+                            justifyContent: 'flex-end',
+                            alignItems: 'center',
+                        }}
+                    >
+                        <Pressable
+                            onPress={(e) => e.stopPropagation()}
+                            style={{
+                                width: '100%',
+                                maxWidth: 520,
+                                backgroundColor: '#FFFFFF',
+                                borderTopLeftRadius: 26,
+                                borderTopRightRadius: 26,
+                                paddingTop: 12,
+                                paddingHorizontal: 18,
+                                paddingBottom: Math.max(insets.bottom + 24, 30),
+                                shadowColor: '#000',
+                                shadowOffset: { width: 0, height: -8 },
+                                shadowOpacity: 0.25,
+                                shadowRadius: 20,
+                                elevation: 18,
+                            }}
+                        >
+                            {/* Drag Pill */}
+                            <View style={{ alignSelf: 'center', width: 42, height: 4.5, borderRadius: 3, backgroundColor: '#CBD5E1', marginBottom: 14 }} />
+
+                            {/* Header */}
+                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                                    <LinearGradient
+                                        colors={['#0B1636', '#142456']}
+                                        style={{ width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#D4941A' }}
+                                    >
+                                        <Ionicons name="people" size={18} color="#F5A623" />
+                                    </LinearGradient>
+                                    <View>
+                                        <Text style={{ color: L.navyHeader, fontSize: 16, fontWeight: '900' }}>Switch Account</Text>
+                                        <Text style={{ color: L.textMuted, fontSize: 11, fontWeight: '600' }}>
+                                            Choose a saved profile or sign in to another
+                                        </Text>
+                                    </View>
+                                </View>
+
+                                <TouchableOpacity
+                                    onPress={() => !switchingAccount && setShowSwitchModal(false)}
+                                    style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' }}
+                                >
+                                    <Ionicons name="close" size={18} color={L.textSecondary} />
+                                </TouchableOpacity>
+                            </View>
+
+                            {/* Current Active Account Card */}
+                            <View
+                                style={{
+                                    backgroundColor: '#F8FAFC',
+                                    borderRadius: 16,
+                                    padding: 12,
+                                    borderWidth: 1.5,
+                                    borderColor: '#10B981',
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    marginBottom: 10,
+                                }}
+                            >
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                                    {profile?.avatar_url ? (
+                                        <Image source={{ uri: profile.avatar_url }} style={{ width: 42, height: 42, borderRadius: 21, borderWidth: 1.5, borderColor: '#10B981' }} />
+                                    ) : (
+                                        <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: '#0B1636', alignItems: 'center', justifyContent: 'center' }}>
+                                            <Text style={{ color: '#F5A623', fontWeight: '900', fontSize: 15 }}>
+                                                {(profile?.full_name || 'U').charAt(0).toUpperCase()}
+                                            </Text>
+                                        </View>
+                                    )}
+                                    <View style={{ flex: 1 }}>
+                                        <Text style={{ color: L.navyHeader, fontSize: 13.5, fontWeight: '800' }} numberOfLines={1}>
+                                            {profile?.full_name || 'Active Account'}
+                                        </Text>
+                                        <Text style={{ color: L.textMuted, fontSize: 11, fontWeight: '600' }} numberOfLines={1}>
+                                            {profile?.email || profile?.phone || ''}
+                                        </Text>
+                                    </View>
+                                </View>
+                                <View style={{ backgroundColor: '#ECFDF5', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, borderWidth: 1, borderColor: '#A7F3D0', flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                                    <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#10B981' }} />
+                                    <Text style={{ color: '#059669', fontSize: 10, fontWeight: '900' }}>ACTIVE</Text>
+                                </View>
+                            </View>
+
+                            {/* Other Saved Accounts on Device */}
+                            {savedAccounts.filter((a) => a.id !== currentUserId).length > 0 && (
+                                <View style={{ marginBottom: 12 }}>
+                                    <Text style={{ color: L.textMuted, fontSize: 10, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6, marginLeft: 2 }}>
+                                        Saved Accounts on This Device
+                                    </Text>
+                                    <ScrollView style={{ maxHeight: 200 }} showsVerticalScrollIndicator={false}>
+                                        {savedAccounts
+                                            .filter((a) => a.id !== currentUserId)
+                                            .map((acc) => (
+                                                <View
+                                                    key={acc.id}
+                                                    style={{
+                                                        flexDirection: 'row',
+                                                        alignItems: 'center',
+                                                        backgroundColor: '#FFFFFF',
+                                                        borderRadius: 14,
+                                                        padding: 10,
+                                                        borderWidth: 1,
+                                                        borderColor: '#E2E8F0',
+                                                        marginBottom: 8,
+                                                        gap: 10,
+                                                    }}
+                                                >
+                                                    <TouchableOpacity
+                                                        disabled={switchingAccount}
+                                                        onPress={() => handleSwitchToAccount(acc)}
+                                                        style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+                                                        activeOpacity={0.75}
+                                                    >
+                                                        {acc.avatar_url ? (
+                                                            <Image source={{ uri: acc.avatar_url }} style={{ width: 38, height: 38, borderRadius: 19 }} />
+                                                        ) : (
+                                                            <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#BFDBFE' }}>
+                                                                <Text style={{ color: '#1D4ED8', fontWeight: '900', fontSize: 14 }}>
+                                                                    {(acc.full_name || acc.email || 'A').charAt(0).toUpperCase()}
+                                                                </Text>
+                                                            </View>
+                                                        )}
+                                                        <View style={{ flex: 1 }}>
+                                                            <Text style={{ color: L.navyHeader, fontSize: 13, fontWeight: '800' }} numberOfLines={1}>
+                                                                {acc.full_name}
+                                                            </Text>
+                                                            <Text style={{ color: L.textMuted, fontSize: 11, fontWeight: '600' }} numberOfLines={1}>
+                                                                {acc.email || acc.phone || acc.username}
+                                                            </Text>
+                                                        </View>
+                                                        <View style={{ backgroundColor: '#F1F5F9', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 }}>
+                                                            <Text style={{ color: L.navyHeader, fontSize: 10.5, fontWeight: '800' }}>Switch</Text>
+                                                        </View>
+                                                    </TouchableOpacity>
+
+                                                    <TouchableOpacity
+                                                        disabled={switchingAccount}
+                                                        onPress={() => handleRemoveSavedAccount(acc.id)}
+                                                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                                        style={{ padding: 4 }}
+                                                    >
+                                                        <Ionicons name="trash-outline" size={16} color="#94A3B8" />
+                                                    </TouchableOpacity>
+                                                </View>
+                                            ))}
+                                    </ScrollView>
+                                </View>
+                            )}
+
+                            {/* Add / Sign In to Another Account CTA */}
+                            <TouchableOpacity
+                                disabled={switchingAccount}
+                                onPress={() => handleSwitchToAccount(undefined)}
+                                activeOpacity={0.85}
+                                style={{ borderRadius: 16, overflow: 'hidden', marginTop: 2 }}
+                            >
+                                <LinearGradient
+                                    colors={['#0B1636', '#142456']}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 0 }}
+                                    style={{
+                                        paddingVertical: 14,
+                                        paddingHorizontal: 16,
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: 8,
+                                        borderWidth: 1.2,
+                                        borderColor: '#D4941A',
+                                        borderRadius: 16,
+                                    }}
+                                >
+                                    {switchingAccount ? (
+                                        <ActivityIndicator size="small" color="#F5A623" />
+                                    ) : (
+                                        <Ionicons name="person-add" size={17} color="#F5A623" />
+                                    )}
+                                    <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' }}>
+                                        {switchingAccount ? 'Switching Account...' : 'Sign In / Add Another Account'}
+                                    </Text>
+                                </LinearGradient>
+                            </TouchableOpacity>
+
+                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginTop: 10 }}>
+                                <Ionicons name="shield-checkmark" size={12} color="#10B981" />
+                                <Text style={{ color: L.textMuted, fontSize: 10.5, fontWeight: '600' }}>
+                                    Protected switch — password or biometrics required on login
+                                </Text>
+                            </View>
+                        </Pressable>
+                    </Pressable>
+                </Modal>
             </View>
         </View>
     );

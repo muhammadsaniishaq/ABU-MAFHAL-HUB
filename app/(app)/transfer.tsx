@@ -242,8 +242,8 @@ const NARRATION_PRESETS = [
     { label: 'Gift', icon: 'gift-outline' as const },
 ];
 
-// ─── Ultra-Modern 3D Glossy Gradient Squircle Icon Badge ─────────────────────
-function Glass3DIcon({
+// ─── Ultra-Modern 3D Glossy Gradient Squircle Icon Badge (Memoized for 60fps) ─
+const Glass3DIcon = React.memo(function Glass3DIcon({
     name,
     colors,
     size = 40,
@@ -304,7 +304,7 @@ function Glass3DIcon({
             </LinearGradient>
         </View>
     );
-}
+});
 
 // Safe cross-platform clipboard helpers
 async function safeCopyText(text: string): Promise<boolean> {
@@ -336,8 +336,8 @@ async function safeReadClipboard(): Promise<string> {
     }
 }
 
-// Crisp Bank Logo Tile with Colored Fallback Ring
-function BankLogoBadge({ bank, size = 30 }: { bank: BankItem; size?: number }) {
+// Crisp Bank Logo Tile with Colored Fallback Ring (Memoized for 60fps)
+const BankLogoBadge = React.memo(function BankLogoBadge({ bank, size = 30 }: { bank: BankItem; size?: number }) {
     const [imgFailed, setImgFailed] = useState(false);
     const logoUri = VERIFIED_BANK_LOGOS[bank.code] || bank.logo;
 
@@ -387,7 +387,7 @@ function BankLogoBadge({ bank, size = 30 }: { bank: BankItem; size?: number }) {
             />
         </View>
     );
-}
+});
 
 // Convert Transfer details to official ReceiptData for PDF & PNG download
 const buildExportReceiptData = (tx: any, senderName?: string): ReceiptData => {
@@ -567,6 +567,41 @@ function extractHistoryTxInfo(tx: any) {
     };
 }
 
+// ─── Ultra-Fast Module-Level Scoped Memory Cache (0ms Instant Page Opens!) ───
+// Strictly keyed by userId — auto-wiped immediately if account changes or signs out.
+const BANKS_CACHE_KEY = '@cached_nigerian_banks_v1';
+const BANKS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+let _cachedBanksList: BankItem[] | null = null;
+let _cachedBanksFetchedAt = 0;
+
+interface TransferMemCache {
+    userId: string;
+    userEmail: string;
+    userName: string;
+    balance: number;
+    kycTier: number;
+    status: string;
+    role: string;
+    transferStatus: string;
+    transferApproved: boolean;
+    transferUnlockAt: string | null;
+    transferRejectionReason: string | null;
+    deviceVerified: boolean | null;
+    cloudBeneficiaries: RecentBeneficiary[];
+    localBeneficiaries: RecentBeneficiary[];
+    recentP2P: RecentP2PContact[];
+    history: any[];
+    usedLast24h: number;
+    privacyHide: boolean;
+    lastSyncAt: number;
+}
+
+let _transferCache: TransferMemCache | null = null;
+
+function clearTransferMemCache() {
+    _transferCache = null;
+}
+
 export default function TransferScreen() {
     const router = useRouter();
     const params = useLocalSearchParams<{
@@ -583,9 +618,10 @@ export default function TransferScreen() {
 
     // Flagship 3D Spotlight Guide & Motion Values (strictly above early returns)
     const guide = useNinSpotlightGuide('@transfer_hub_spotlight_v3', TRANSFER_TOUR_STEPS);
+    const hasWarmCache = Boolean(_transferCache?.userId);
     const [passFlipped, setPassFlipped] = useState(false);
     const passFlipAnim = useRef(new Animated.Value(0)).current;
-    const entranceAnim = useRef(new Animated.Value(0)).current;
+    const entranceAnim = useRef(new Animated.Value(hasWarmCache ? 1 : 0.96)).current;
     const shimmerAnim = useRef(new Animated.Value(0)).current;
     const pulseAnim = useRef(new Animated.Value(1)).current;
     const tabSlideAnim = useRef(new Animated.Value(0)).current;
@@ -598,50 +634,57 @@ export default function TransferScreen() {
     const showToast = useCallback((msg: string) => {
         setToastMsg(msg);
         if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-        toastTimerRef.current = setTimeout(() => setToastMsg(null), 2600);
+        toastTimerRef.current = setTimeout(() => setToastMsg(null), 2400);
     }, []);
 
-    // Entrance + Silky Card Shimmer + Live Status Pulse
+    // Lightweight GPU-only animations (skip infinite loops on web for 0% CPU idle!)
     useEffect(() => {
-        Animated.spring(entranceAnim, {
-            toValue: 1,
-            friction: 8,
-            tension: 52,
-            useNativeDriver: true,
-        }).start();
+        if (!hasWarmCache) {
+            Animated.timing(entranceAnim, {
+                toValue: 1,
+                duration: 180,
+                easing: Easing.out(Easing.cubic),
+                useNativeDriver: true,
+            }).start();
+        }
 
-        const shimmerLoop = Animated.loop(
-            Animated.sequence([
-                Animated.timing(shimmerAnim, {
-                    toValue: 1,
-                    duration: 2800,
-                    easing: Easing.inOut(Easing.ease),
-                    useNativeDriver: true,
-                }),
-                Animated.delay(2400),
-                Animated.timing(shimmerAnim, {
-                    toValue: 0,
-                    duration: 0,
-                    useNativeDriver: true,
-                }),
-            ])
-        );
-        shimmerLoop.start();
+        let shimmerLoop: Animated.CompositeAnimation | null = null;
+        let pulseLoop: Animated.CompositeAnimation | null = null;
 
-        const pulseLoop = Animated.loop(
-            Animated.sequence([
-                Animated.timing(pulseAnim, { toValue: 1.35, duration: 900, useNativeDriver: true }),
-                Animated.timing(pulseAnim, { toValue: 1, duration: 900, useNativeDriver: true }),
-            ])
-        );
-        pulseLoop.start();
+        if (Platform.OS !== 'web') {
+            shimmerLoop = Animated.loop(
+                Animated.sequence([
+                    Animated.timing(shimmerAnim, {
+                        toValue: 1,
+                        duration: 2800,
+                        easing: Easing.inOut(Easing.ease),
+                        useNativeDriver: true,
+                    }),
+                    Animated.delay(3200),
+                    Animated.timing(shimmerAnim, {
+                        toValue: 0,
+                        duration: 0,
+                        useNativeDriver: true,
+                    }),
+                ])
+            );
+            shimmerLoop.start();
+
+            pulseLoop = Animated.loop(
+                Animated.sequence([
+                    Animated.timing(pulseAnim, { toValue: 1.28, duration: 950, useNativeDriver: true }),
+                    Animated.timing(pulseAnim, { toValue: 1, duration: 950, useNativeDriver: true }),
+                ])
+            );
+            pulseLoop.start();
+        }
 
         return () => {
-            shimmerLoop.stop();
-            pulseLoop.stop();
+            shimmerLoop?.stop();
+            pulseLoop?.stop();
             if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
         };
-    }, [entranceAnim, shimmerAnim, pulseAnim]);
+    }, [entranceAnim, shimmerAnim, pulseAnim, hasWarmCache]);
 
     const handleTogglePassFlip = useCallback(() => {
         if (Platform.OS !== 'web') {
@@ -678,21 +721,28 @@ export default function TransferScreen() {
         if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }, [tabSlideAnim]);
 
-    // User & Wallet States (Opens with Privacy Hide Mode ON by default!)
-    const [currentUserId, setCurrentUserId] = useState<string>('');
-    const [currentUserName, setCurrentUserName] = useState<string>('');
-    const [currentUserEmail, setCurrentUserEmail] = useState<string>('');
-    const [userBalance, setUserBalance] = useState<number>(0);
-    const [showBalance, setShowBalance] = useState(false);
+    // User & Wallet States (Hydrated instantaneously from scoped memory cache; Privacy Hide Mode ON by default!)
+    const [currentUserId, setCurrentUserId] = useState<string>(() => _transferCache?.userId || '');
+    const [currentUserName, setCurrentUserName] = useState<string>(() => _transferCache?.userName || '');
+    const [currentUserEmail, setCurrentUserEmail] = useState<string>(() => _transferCache?.userEmail || '');
+    const [userBalance, setUserBalance] = useState<number>(() => _transferCache?.balance || 0);
+    const [showBalance, setShowBalance] = useState<boolean>(() => (_transferCache ? !_transferCache.privacyHide : false));
     const [loadingBalance, setLoadingBalance] = useState(false);
 
     // Collapsible UI Sections for Clean Neo-Bank Focus
     const [showBankGrid, setShowBankGrid] = useState(true);
     const [showRecentActivity, setShowRecentActivity] = useState(false);
 
+    // In-flight & throttle refs to eliminate duplicate fetches & cascading reloads
+    const isFetchingRef = useRef(false);
+    const lastFetchAtRef = useRef<number>(_transferCache?.lastSyncAt || 0);
+    const historyLoadedRef = useRef<boolean>(Boolean(_transferCache?.history?.length));
+    const skipNextResolveRef = useRef<boolean>(false);
+
     const toggleShowBalance = useCallback(() => {
         setShowBalance((prev) => {
             const next = !prev;
+            if (_transferCache) _transferCache.privacyHide = !next;
             AsyncStorage.setItem('@transfer_privacy_hide', next ? 'false' : 'true').catch(() => {});
             showToast(next ? 'Balance visible' : 'Privacy Hide Mode active 🛡️');
             return next;
@@ -703,6 +753,10 @@ export default function TransferScreen() {
     const handleLockTransferHub = useCallback(async () => {
         if (!currentUserId) return;
         const key = `@device_transfer_verified_${currentUserId}`;
+        if (_transferCache) {
+            _transferCache.deviceVerified = false;
+            _transferCache.privacyHide = true;
+        }
         await AsyncStorage.removeItem(key).catch(() => {});
         if (Platform.OS !== 'web') {
             await SecureStore.deleteItemAsync(key).catch(() => {});
@@ -716,14 +770,19 @@ export default function TransferScreen() {
     useEffect(() => {
         AsyncStorage.getItem('@transfer_privacy_hide')
             .then((val) => {
-                if (val === 'false') setShowBalance(true);
-                else setShowBalance(false);
+                const nextHide = val !== 'false';
+                if (_transferCache) _transferCache.privacyHide = nextHide;
+                setShowBalance(!nextHide);
             })
             .catch(() => {});
     }, []);
 
-    // Nigerian Banks State
-    const [banksList, setBanksList] = useState<BankItem[]>(DEFAULT_BANKS);
+    // Nigerian Banks State (Cached in memory + AsyncStorage for 24h!)
+    const [banksList, setBanksList] = useState<BankItem[]>(() => _cachedBanksList || DEFAULT_BANKS);
+    const banksListRef = useRef<BankItem[]>(_cachedBanksList || DEFAULT_BANKS);
+    useEffect(() => {
+        banksListRef.current = banksList;
+    }, [banksList]);
     const [selectedBank, setSelectedBank] = useState<BankItem | null>(null);
     const [bankModalVisible, setBankModalVisible] = useState(false);
     const [bankSearchText, setBankSearchText] = useState('');
@@ -737,15 +796,15 @@ export default function TransferScreen() {
     const [savingFavorite, setSavingFavorite] = useState(false);
 
     // Beneficiaries (Merged Local Recents + Cloud `beneficiaries` table) & Recent P2P
-    const [localRecentBeneficiaries, setLocalRecentBeneficiaries] = useState<RecentBeneficiary[]>([]);
-    const [cloudBankBeneficiaries, setCloudBankBeneficiaries] = useState<RecentBeneficiary[]>([]);
-    const [recentP2PContacts, setRecentP2PContacts] = useState<RecentP2PContact[]>([]);
+    const [localRecentBeneficiaries, setLocalRecentBeneficiaries] = useState<RecentBeneficiary[]>(() => _transferCache?.localBeneficiaries || []);
+    const [cloudBankBeneficiaries, setCloudBankBeneficiaries] = useState<RecentBeneficiary[]>(() => _transferCache?.cloudBeneficiaries || []);
+    const [recentP2PContacts, setRecentP2PContacts] = useState<RecentP2PContact[]>(() => _transferCache?.recentP2P || []);
 
     // Transfer History & 24h Limit Tracking
-    const [transferHistory, setTransferHistory] = useState<any[]>([]);
+    const [transferHistory, setTransferHistory] = useState<any[]>(() => _transferCache?.history || []);
     const [historyFilter, setHistoryFilter] = useState<'all' | 'bank' | 'p2p'>('all');
     const [loadingHistory, setLoadingHistory] = useState(false);
-    const [usedLast24h, setUsedLast24h] = useState<number>(0);
+    const [usedLast24h, setUsedLast24h] = useState<number>(() => _transferCache?.usedLast24h || 0);
 
     // P2P Recipient States
     const [recipientQuery, setRecipientQuery] = useState('');
@@ -768,19 +827,19 @@ export default function TransferScreen() {
     const [transferError, setTransferError] = useState<string | null>(null);
     const [copiedRef, setCopiedRef] = useState(false);
 
-    // KYC Tier & Compliance States (null = loading, prevents false locked flash)
-    const [userKycTier, setUserKycTier] = useState<number | null>(null);
-    const [userStatus, setUserStatus] = useState<string>('active');
-    const [userRole, setUserRole] = useState<string>('user');
-    const [transferStatus, setTransferStatus] = useState<string>('not_applied');
-    const [transferApproved, setTransferApproved] = useState<boolean>(false);
-    const [transferUnlockAt, setTransferUnlockAt] = useState<string | null>(null);
-    const [transferRejectionReason, setTransferRejectionReason] = useState<string | null>(null);
+    // KYC Tier & Compliance States (Hydrated immediately from cache; null only on true cold first load!)
+    const [userKycTier, setUserKycTier] = useState<number | null>(() => (_transferCache ? _transferCache.kycTier : null));
+    const [userStatus, setUserStatus] = useState<string>(() => _transferCache?.status || 'active');
+    const [userRole, setUserRole] = useState<string>(() => _transferCache?.role || 'user');
+    const [transferStatus, setTransferStatus] = useState<string>(() => _transferCache?.transferStatus || 'not_applied');
+    const [transferApproved, setTransferApproved] = useState<boolean>(() => Boolean(_transferCache?.transferApproved));
+    const [transferUnlockAt, setTransferUnlockAt] = useState<string | null>(() => _transferCache?.transferUnlockAt || null);
+    const [transferRejectionReason, setTransferRejectionReason] = useState<string | null>(() => _transferCache?.transferRejectionReason || null);
     const [showActivationModal, setShowActivationModal] = useState<boolean>(false);
     const [cooldownRemainingSeconds, setCooldownRemainingSeconds] = useState<number>(0);
 
-    // Device 2FA Authorization Guard
-    const [isDeviceVerified, setIsDeviceVerified] = useState<boolean | null>(null);
+    // Device 2FA Authorization Guard (Hydrated immediately from cache for 0ms open!)
+    const [isDeviceVerified, setIsDeviceVerified] = useState<boolean | null>(() => (_transferCache ? _transferCache.deviceVerified : null));
     const [showDevice2FAModal, setShowDevice2FAModal] = useState(false);
 
     // Receipt Modal & Export Modal
@@ -817,29 +876,30 @@ export default function TransferScreen() {
         setIsUserInsufficientBalance(isUserBal);
     }, []);
 
-    // Match a bank object by code or fuzzy name
+    // Match a bank object by code or fuzzy name (stable ref — NEVER triggers reload cascades!)
     const findBankMatch = useCallback((bankNameOrCode?: string, fallbackCode?: string): BankItem | null => {
         if (!bankNameOrCode && !fallbackCode) return null;
+        const list = banksListRef.current;
         if (fallbackCode) {
-            const byCode = banksList.find((b) => b.code === fallbackCode);
+            const byCode = list.find((b) => b.code === fallbackCode);
             if (byCode) return byCode;
         }
         const raw = String(bankNameOrCode || '').trim().toLowerCase();
         if (!raw) return null;
 
-        const direct = banksList.find(
+        const direct = list.find(
             (b) => b.name.toLowerCase() === raw || b.name.toLowerCase().includes(raw) || raw.includes(b.name.toLowerCase().split(' ')[0])
         );
         if (direct) return direct;
 
         for (const hint of BANK_KEYWORD_HINTS) {
             if (hint.keywords.some((kw) => raw.includes(kw))) {
-                const found = banksList.find((b) => b.code === hint.code) || DEFAULT_BANKS.find((b) => b.code === hint.code);
+                const found = list.find((b) => b.code === hint.code) || DEFAULT_BANKS.find((b) => b.code === hint.code);
                 if (found) return found;
             }
         }
         return null;
-    }, [banksList]);
+    }, []);
 
     // Deep-link params (e.g. from Beneficiaries Vault -> Pay)
     const appliedParamsRef = useRef<string>('');
@@ -955,8 +1015,14 @@ export default function TransferScreen() {
                 AsyncStorage.getItem(getBeneficiaryKey(userId)),
                 AsyncStorage.getItem(getP2PKey(userId)),
             ]);
-            setLocalRecentBeneficiaries(bankRaw ? JSON.parse(bankRaw) : []);
-            setRecentP2PContacts(p2pRaw ? JSON.parse(p2pRaw) : []);
+            const parsedBank: RecentBeneficiary[] = bankRaw ? JSON.parse(bankRaw) : [];
+            const parsedP2P: RecentP2PContact[] = p2pRaw ? JSON.parse(p2pRaw) : [];
+            setLocalRecentBeneficiaries(parsedBank);
+            setRecentP2PContacts(parsedP2P);
+            if (_transferCache && _transferCache.userId === userId) {
+                _transferCache.localBeneficiaries = parsedBank;
+                _transferCache.recentP2P = parsedP2P;
+            }
         } catch {}
     }, []);
 
@@ -995,23 +1061,24 @@ export default function TransferScreen() {
     }, [currentUserId]);
 
     const checkDeviceVerification = useCallback(async (userId: string) => {
-        if (!userId) return;
+        if (!userId) return false;
         try {
             const key = `@device_transfer_verified_${userId}`;
             let verified = await AsyncStorage.getItem(key);
             if (verified !== 'true' && Platform.OS !== 'web') {
                 verified = await SecureStore.getItemAsync(key).catch(() => null);
             }
-            if (verified === 'true') {
-                setIsDeviceVerified(true);
-                setShowDevice2FAModal(false);
-            } else {
-                setIsDeviceVerified(false);
-                setShowDevice2FAModal(true);
+            const ok = verified === 'true';
+            if (_transferCache && _transferCache.userId === userId) {
+                _transferCache.deviceVerified = ok;
             }
+            setIsDeviceVerified(ok);
+            setShowDevice2FAModal(!ok);
+            return ok;
         } catch {
             setIsDeviceVerified(false);
             setShowDevice2FAModal(true);
+            return false;
         }
     }, []);
 
@@ -1044,15 +1111,36 @@ export default function TransferScreen() {
                         };
                     });
                 setCloudBankBeneficiaries(bankOnly);
+                if (_transferCache && _transferCache.userId === userId) {
+                    _transferCache.cloudBeneficiaries = bankOnly;
+                }
             }
         } catch {}
     }, [findBankMatch]);
 
-    const fetchTransferHistory = useCallback(async (userId: string) => {
+    const fetchTransferHistory = useCallback(async (userId: string, includeRows = true) => {
         if (!userId) return;
-        setLoadingHistory(true);
+        if (includeRows) setLoadingHistory(true);
         try {
             const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+            const limitPromise = supabase
+                .from('transactions')
+                .select('amount, status')
+                .eq('user_id', userId)
+                .in('type', ['withdrawal', 'transfer'])
+                .in('status', ['success', 'successful', 'completed', 'pending', 'processing'])
+                .gte('created_at', since24h);
+
+            if (!includeRows) {
+                const { data: recent24h } = await limitPromise;
+                if (Array.isArray(recent24h)) {
+                    const total24h = recent24h.reduce((sum: number, row: any) => sum + (Number(row.amount) || 0), 0);
+                    setUsedLast24h(total24h);
+                    if (_transferCache && _transferCache.userId === userId) _transferCache.usedLast24h = total24h;
+                }
+                return;
+            }
+
             const [{ data, error }, { data: recent24h }] = await Promise.all([
                 supabase
                     .from('transactions')
@@ -1061,71 +1149,121 @@ export default function TransferScreen() {
                     .in('type', ['withdrawal', 'transfer'])
                     .order('created_at', { ascending: false })
                     .limit(15),
-                supabase
-                    .from('transactions')
-                    .select('amount, status')
-                    .eq('user_id', userId)
-                    .in('type', ['withdrawal', 'transfer'])
-                    .in('status', ['success', 'successful', 'completed', 'pending', 'processing'])
-                    .gte('created_at', since24h),
+                limitPromise,
             ]);
 
             if (!error && data) {
+                historyLoadedRef.current = true;
                 setTransferHistory(data);
+                if (_transferCache && _transferCache.userId === userId) _transferCache.history = data;
             }
             if (Array.isArray(recent24h)) {
                 const total24h = recent24h.reduce((sum: number, row: any) => sum + (Number(row.amount) || 0), 0);
                 setUsedLast24h(total24h);
+                if (_transferCache && _transferCache.userId === userId) _transferCache.usedLast24h = total24h;
             }
         } catch {} finally {
-            setLoadingHistory(false);
+            if (includeRows) setLoadingHistory(false);
         }
     }, []);
 
-    // Fetch User Balance, Compliance, Cloud Beneficiaries & Transfer History
-    const fetchUserData = useCallback(async () => {
+    // Ultra-Fast Parallel User Data Sync (Local getSession ~1ms + In-flight lock + 12s Focus Throttle!)
+    const fetchUserData = useCallback(async (force = false) => {
+        if (isFetchingRef.current) return;
+        const now = Date.now();
+        if (!force && _transferCache?.userId && now - lastFetchAtRef.current < 12000) {
+            return;
+        }
+        isFetchingRef.current = true;
         setLoadingBalance(true);
+
         try {
-            const { data: { user } } = await supabase.auth.getUser();
+            // Instant local session read (1ms vs 400-1500ms remote getUser()!)
+            const { data: sessionData } = await supabase.auth.getSession();
+            let user = sessionData?.session?.user || null;
+            if (!user) {
+                const { data: userRes } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+                user = userRes?.user || null;
+            }
+
             if (user) {
-                setCurrentUserId(user.id);
-                if (user.email) setCurrentUserEmail(user.email);
-                checkDeviceVerification(user.id);
-                loadLocalRecents(user.id);
-
-                const { data } = await supabase
-                    .from('profiles')
-                    .select('balance, full_name, kyc_tier, status, role, transfer_status, transfer_approved, transfer_approved_at, transfer_unlock_at, transfer_rejection_reason')
-                    .eq('id', user.id)
-                    .single();
-
-                if (data) {
-                    setUserBalance(Number(data.balance) || 0);
-                    if (data.full_name) setCurrentUserName(data.full_name);
-                    setUserKycTier(Number(data.kyc_tier) || 1);
-                    setUserStatus(data.status || 'active');
-                    setUserRole(data.role || 'user');
-                    setTransferStatus(data.transfer_status || 'not_applied');
-                    setTransferApproved(Boolean(data.transfer_approved));
-                    setTransferUnlockAt(data.transfer_unlock_at || null);
-                    setTransferRejectionReason(data.transfer_rejection_reason || null);
-                } else {
-                    setUserKycTier(1);
-                    setUserRole('user');
-                    setTransferStatus('not_applied');
-                    setTransferApproved(false);
-                    setTransferUnlockAt(null);
-                    setTransferRejectionReason(null);
+                // 🛡️ Cross-account isolation: wipe cache instantly if user switched accounts
+                if (_transferCache && _transferCache.userId !== user.id) {
+                    clearTransferMemCache();
+                    setUserKycTier(null);
+                    setIsDeviceVerified(null);
+                    setTransferHistory([]);
+                    setCloudBankBeneficiaries([]);
+                    setLocalRecentBeneficiaries([]);
+                    setRecentP2PContacts([]);
+                    setUsedLast24h(0);
+                    historyLoadedRef.current = false;
                 }
 
-                await Promise.all([
-                    fetchTransferHistory(user.id),
+                setCurrentUserId(user.id);
+                if (user.email) setCurrentUserEmail(user.email);
+
+                // Run local device check + local recents + profile query + 24h limit + beneficiaries ALL IN PARALLEL!
+                const [, , profRes] = await Promise.all([
+                    checkDeviceVerification(user.id),
+                    loadLocalRecents(user.id),
+                    supabase
+                        .from('profiles')
+                        .select('balance, full_name, kyc_tier, status, role, transfer_status, transfer_approved, transfer_approved_at, transfer_unlock_at, transfer_rejection_reason')
+                        .eq('id', user.id)
+                        .single(),
+                    fetchTransferHistory(user.id, force || historyLoadedRef.current),
                     fetchCloudBankBeneficiaries(user.id),
                 ]);
+
+                const data = profRes?.data;
+                const nextBalance = data ? (Number(data.balance) || 0) : 0;
+                const nextName = data?.full_name || '';
+                const nextTier = data ? (Number(data.kyc_tier) || 1) : 1;
+                const nextStatus = data?.status || 'active';
+                const nextRole = data?.role || 'user';
+                const nextTrfStatus = data?.transfer_status || 'not_applied';
+                const nextTrfApproved = Boolean(data?.transfer_approved);
+                const nextUnlockAt = data?.transfer_unlock_at || null;
+                const nextRejectReason = data?.transfer_rejection_reason || null;
+
+                setUserBalance(nextBalance);
+                if (nextName) setCurrentUserName(nextName);
+                setUserKycTier(nextTier);
+                setUserStatus(nextStatus);
+                setUserRole(nextRole);
+                setTransferStatus(nextTrfStatus);
+                setTransferApproved(nextTrfApproved);
+                setTransferUnlockAt(nextUnlockAt);
+                setTransferRejectionReason(nextRejectReason);
+
+                lastFetchAtRef.current = Date.now();
+                _transferCache = {
+                    userId: user.id,
+                    userEmail: user.email || _transferCache?.userEmail || '',
+                    userName: nextName || _transferCache?.userName || '',
+                    balance: nextBalance,
+                    kycTier: nextTier,
+                    status: nextStatus,
+                    role: nextRole,
+                    transferStatus: nextTrfStatus,
+                    transferApproved: nextTrfApproved,
+                    transferUnlockAt: nextUnlockAt,
+                    transferRejectionReason: nextRejectReason,
+                    deviceVerified: _transferCache?.deviceVerified ?? null,
+                    cloudBeneficiaries: _transferCache?.cloudBeneficiaries || [],
+                    localBeneficiaries: _transferCache?.localBeneficiaries || [],
+                    recentP2P: _transferCache?.recentP2P || [],
+                    history: _transferCache?.history || [],
+                    usedLast24h: _transferCache?.usedLast24h || 0,
+                    privacyHide: _transferCache?.privacyHide ?? true,
+                    lastSyncAt: lastFetchAtRef.current,
+                };
             } else {
+                clearTransferMemCache();
                 setCurrentUserId('');
                 setCurrentUserEmail('');
-                setIsDeviceVerified(null);
+                setIsDeviceVerified(false);
                 setShowDevice2FAModal(false);
                 setUserKycTier(1);
                 setUserRole('user');
@@ -1141,39 +1279,52 @@ export default function TransferScreen() {
             }
         } catch (err) {
             console.warn('Balance fetch error:', err);
+            setIsDeviceVerified((prev) => (prev === null ? false : prev));
         } finally {
+            isFetchingRef.current = false;
             setLoadingBalance(false);
         }
     }, [checkDeviceVerification, loadLocalRecents, fetchTransferHistory, fetchCloudBankBeneficiaries]);
 
+    // Single focus-driven sync (eliminates duplicate double-fetching on mount!)
     useFocusEffect(
         useCallback(() => {
-            fetchUserData();
+            fetchUserData(false);
         }, [fetchUserData])
     );
 
-    useEffect(() => {
-        fetchUserData();
-        const fallbackTimer = setTimeout(() => {
-            setIsDeviceVerified((prev) => (prev === null ? false : prev));
-        }, 2500);
-        return () => clearTimeout(fallbackTimer);
-    }, [fetchUserData]);
-
-    // Load Connected Nigerian Banks on Mount
+    // Load Connected Nigerian Banks ONCE per 24h (memory + AsyncStorage cache!)
     useEffect(() => {
         let isMounted = true;
-        const fetchBanks = async () => {
+        const loadBanksCached = async () => {
+            if (_cachedBanksList && Date.now() - _cachedBanksFetchedAt < BANKS_CACHE_TTL_MS) {
+                return;
+            }
+            try {
+                const raw = await AsyncStorage.getItem(BANKS_CACHE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed?.banks) && parsed.banks.length > 0) {
+                        _cachedBanksList = parsed.banks;
+                        _cachedBanksFetchedAt = Number(parsed.fetchedAt || 0);
+                        if (isMounted) setBanksList(parsed.banks);
+                        if (Date.now() - _cachedBanksFetchedAt < BANKS_CACHE_TTL_MS) return;
+                    }
+                }
+            } catch {}
             try {
                 const { data, error } = await supabase.functions.invoke('payment-webhook', {
                     body: { action: 'get_banks' },
                 });
                 if (!error && data?.banks && Array.isArray(data.banks) && data.banks.length > 0) {
+                    _cachedBanksList = data.banks;
+                    _cachedBanksFetchedAt = Date.now();
                     if (isMounted) setBanksList(data.banks);
+                    AsyncStorage.setItem(BANKS_CACHE_KEY, JSON.stringify({ banks: data.banks, fetchedAt: _cachedBanksFetchedAt })).catch(() => {});
                 }
             } catch {}
         };
-        fetchBanks();
+        loadBanksCached();
         return () => { isMounted = false; };
     }, []);
 
@@ -1402,7 +1553,7 @@ export default function TransferScreen() {
         if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     };
 
-    // Debounced Bank Account Name Lookup
+    // Debounced Bank Account Name Lookup (skips redundant re-lookup for verified Saved Beneficiaries!)
     useEffect(() => {
         const cleanAcc = accountNumber.trim();
         if (cleanAcc.length !== 10 || !selectedBank) {
@@ -1411,9 +1562,13 @@ export default function TransferScreen() {
             setIsResolvingAccount(false);
             return;
         }
+        if (skipNextResolveRef.current) {
+            skipNextResolveRef.current = false;
+            return;
+        }
         const timer = setTimeout(() => {
             handleVerifyBeneficiary();
-        }, 320);
+        }, 280);
         return () => clearTimeout(timer);
     }, [accountNumber, selectedBank, handleVerifyBeneficiary]);
 
@@ -1481,6 +1636,7 @@ export default function TransferScreen() {
             name: b.bankName,
             logo: VERIFIED_BANK_LOGOS[b.bankCode],
         };
+        skipNextResolveRef.current = Boolean(b.accountName && b.accountNumber);
         switchTab('bank');
         setSelectedBank(bankMatch);
         setAccountNumber(b.accountNumber);
@@ -1504,6 +1660,9 @@ export default function TransferScreen() {
         } else {
             switchTab('bank');
             const bankMatch = findBankMatch(info.bankName, info.bankCode);
+            if (bankMatch && info.accountName && info.accountNumber) {
+                skipNextResolveRef.current = true;
+            }
             if (bankMatch) setSelectedBank(bankMatch);
             if (info.accountNumber && info.accountNumber.replace(/\D/g, '').length === 10) {
                 setAccountNumber(info.accountNumber.replace(/\D/g, ''));
@@ -2411,22 +2570,25 @@ export default function TransferScreen() {
                 <View pointerEvents="none" style={s.lockAmbientOrbTop} />
                 <View pointerEvents="none" style={s.lockAmbientOrbBot} />
 
-                {currentUserId ? (
-                    <Device2FAModal
-                        visible={true}
-                        inline={true}
-                        userId={currentUserId}
-                        userEmail={currentUserEmail}
-                        onVerified={() => {
-                            setIsDeviceVerified(true);
-                            setShowDevice2FAModal(false);
-                        }}
-                        onCancel={() => {
-                            setShowDevice2FAModal(false);
-                            router.replace('/(app)/dashboard');
-                        }}
-                    />
-                ) : (
+                        {currentUserId ? (
+                            <Device2FAModal
+                                visible={true}
+                                inline={true}
+                                userId={currentUserId}
+                                userEmail={currentUserEmail}
+                                onVerified={() => {
+                                    if (_transferCache && _transferCache.userId === currentUserId) {
+                                        _transferCache.deviceVerified = true;
+                                    }
+                                    setIsDeviceVerified(true);
+                                    setShowDevice2FAModal(false);
+                                }}
+                                onCancel={() => {
+                                    setShowDevice2FAModal(false);
+                                    router.replace('/(app)/dashboard');
+                                }}
+                            />
+                        ) : (
                     <View style={s.lockHeroCard}>
                         <ActivityIndicator size="large" color={T.gold} />
                         <Text style={[s.lockTitle, { marginTop: 14 }]}>Loading Security Gate...</Text>
@@ -2499,7 +2661,7 @@ export default function TransferScreen() {
                                 <Ionicons name="lock-closed" size={11.5} color="#FCA5A5" />
                                 <Text style={s.headerLockPillTxt}>Lock</Text>
                             </TouchableOpacity>
-                            <TouchableOpacity onPress={fetchUserData} style={s.headerSyncPill} activeOpacity={0.8}>
+                            <TouchableOpacity onPress={() => fetchUserData(true)} style={s.headerSyncPill} activeOpacity={0.8}>
                                 <Ionicons name="sync-outline" size={12.5} color="#FDE68A" />
                                 <Text style={s.headerSyncPillTxt}>Sync</Text>
                             </TouchableOpacity>
@@ -2524,7 +2686,7 @@ export default function TransferScreen() {
                         refreshing={refreshing}
                         onRefresh={async () => {
                             setRefreshing(true);
-                            await fetchUserData();
+                            await fetchUserData(true);
                             setRefreshing(false);
                         }}
                         tintColor={T.navy}
@@ -3256,7 +3418,13 @@ export default function TransferScreen() {
                     <View style={[s.studioCard, { marginTop: 14 }]}>
                         <TouchableOpacity
                             onPress={() => {
-                                setShowRecentActivity((v) => !v);
+                                setShowRecentActivity((v) => {
+                                    const next = !v;
+                                    if (next && !historyLoadedRef.current && currentUserId) {
+                                        fetchTransferHistory(currentUserId, true);
+                                    }
+                                    return next;
+                                });
                                 if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                             }}
                             style={[s.studioHeader, !showRecentActivity && { marginBottom: 0, paddingBottom: 0, borderBottomWidth: 0 }]}
@@ -3800,7 +3968,7 @@ export default function TransferScreen() {
                                     <TouchableOpacity
                                         onPress={() => {
                                             setSuccessModalVisible(false);
-                                            fetchUserData();
+                                            fetchUserData(true);
                                             ratingService.recordSuccessfulAction('Bank Transfer');
                                         }}
                                         style={s.receiptCloseBtn}
@@ -3831,7 +3999,7 @@ export default function TransferScreen() {
                 onClose={() => setShowActivationModal(false)}
                 onSubmitted={() => {
                     setShowActivationModal(false);
-                    fetchUserData();
+                    fetchUserData(true);
                 }}
             />
 

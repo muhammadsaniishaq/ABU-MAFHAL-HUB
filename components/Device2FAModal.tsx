@@ -36,6 +36,17 @@ const PIN_KEY = 'user_transaction_pin';
 const MAX_PIN_ATTEMPTS = 5;
 const LOCKOUT_SECONDS = 60;
 
+// In-memory auth metadata cache (scoped per userId) so Device 2FA Fortress opens in 0ms!
+let _deviceAuthCache: {
+    userId: string;
+    email: string;
+    phone: string;
+    name: string;
+    savedPin: string | null;
+    hasTotp: boolean;
+    hasBiometric: boolean;
+} | null = null;
+
 async function readClipboardSafe(): Promise<string> {
     try {
         if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
@@ -188,92 +199,98 @@ export default function Device2FAModal({
 
     const initSecurityMethods = useCallback(async () => {
         if (!userId) return;
-        setInitializing(true);
         setErrorMessage(null);
         setSuccessMessage(null);
         setOtpSentVia(null);
 
+        // 0. Instant 0ms hydration if cached for same user (zero blocking spinner!)
+        const warm = _deviceAuthCache && _deviceAuthCache.userId === userId ? _deviceAuthCache : null;
+        if (warm) {
+            setDisplayEmail(warm.email || userEmail || '');
+            setDisplayPhone(warm.phone);
+            setUserName(warm.name);
+            setSavedPin(warm.savedPin);
+            setHasPin(Boolean(warm.savedPin && warm.savedPin.length === 4));
+            setHasTotp(warm.hasTotp);
+            setHasBiometric(warm.hasBiometric);
+            setAuthMode(warm.hasTotp ? 'totp' : warm.savedPin ? 'pin' : warm.phone ? 'whatsapp' : 'email');
+            setInitializing(false);
+        } else {
+            setInitializing(true);
+        }
+
         try {
             // Remove any legacy insecure client-side OTP artifacts
             AsyncStorage.removeItem(`@device_otp_${userId}`).catch(() => {});
+            if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                try { window.localStorage.removeItem(PIN_KEY); } catch {}
+            }
 
-            // 1. Fetch profile contact & PIN info cleanly from Supabase
-            let activeEmail = userEmail || '';
-            let activePhone = '';
-            let activeName = '';
-            let existingPin: string | null = null;
-
-            const [{ data: authRes }, { data: profile }] = await Promise.all([
-                supabase.auth.getUser().catch(() => ({ data: { user: null } })),
+            // 1. Run local session + profile + MFA + biometric checks ALL IN PARALLEL (~1 roundtrip!)
+            const [sessionRes, profRes, mfaRes, bioReady] = await Promise.all([
+                supabase.auth.getSession().catch(() => ({ data: { session: null } })),
                 supabase
                     .from('profiles')
                     .select('email, phone, whatsapp_number, full_name, transaction_pin')
                     .eq('id', userId)
                     .maybeSingle(),
+                supabase.auth.mfa.listFactors().catch(() => ({ data: null, error: null })),
+                Platform.OS !== 'web'
+                    ? LocalAuthentication.hasHardwareAsync()
+                          .then((ok) => (ok ? LocalAuthentication.isEnrolledAsync() : false))
+                          .catch(() => false)
+                    : Promise.resolve(false),
             ]);
 
-            if (!activeEmail && authRes?.user?.email) activeEmail = authRes.user.email;
-            if (!activeEmail && profile?.email) activeEmail = profile.email;
-            activePhone = String(profile?.whatsapp_number || profile?.phone || '').trim();
-            activeName = String(profile?.full_name || '').trim();
+            const profile = profRes?.data;
+            let activeEmail = userEmail || sessionRes?.data?.session?.user?.email || profile?.email || '';
+            const activePhone = String(profile?.whatsapp_number || profile?.phone || '').trim();
+            const activeName = String(profile?.full_name || '').trim();
+
+            let existingPin: string | null = profile?.transaction_pin ? String(profile.transaction_pin).trim() : null;
+            if (!existingPin && Platform.OS !== 'web') {
+                existingPin = await SecureStore.getItemAsync(PIN_KEY).catch(() => null);
+            }
+
+            const pinFound = Boolean(existingPin && existingPin.length === 4);
+            const totpFound = Boolean(!mfaRes?.error && mfaRes?.data?.totp?.some((f: any) => f.status === 'verified'));
+
+            _deviceAuthCache = {
+                userId,
+                email: activeEmail,
+                phone: activePhone,
+                name: activeName,
+                savedPin: existingPin,
+                hasTotp: totpFound,
+                hasBiometric: Boolean(bioReady),
+            };
 
             setDisplayEmail(activeEmail);
             setDisplayPhone(activePhone);
             setUserName(activeName);
-
-            if (profile?.transaction_pin) {
-                existingPin = String(profile.transaction_pin).trim();
-            } else if (Platform.OS !== 'web') {
-                existingPin = await SecureStore.getItemAsync(PIN_KEY).catch(() => null);
-            }
-
-            // Clean any plaintext PIN previously written to web localStorage
-            if (Platform.OS === 'web' && typeof window !== 'undefined') {
-                try { window.localStorage.removeItem(PIN_KEY); } catch {}
-            }
-
-            const pinFound = Boolean(existingPin && existingPin.length === 4);
             setHasPin(pinFound);
             setSavedPin(existingPin);
-
-            // 2. Check Native Biometrics (Fingerprint / FaceID)
-            if (Platform.OS !== 'web') {
-                try {
-                    const compatible = await LocalAuthentication.hasHardwareAsync();
-                    const enrolled = compatible ? await LocalAuthentication.isEnrolledAsync() : false;
-                    setHasBiometric(Boolean(compatible && enrolled));
-                } catch {
-                    setHasBiometric(false);
-                }
-            } else {
-                setHasBiometric(false);
-            }
-
-            // 3. Check Google Authenticator (TOTP)
-            let totpFound = false;
-            try {
-                const { data: factors, error } = await supabase.auth.mfa.listFactors();
-                const activeTotp = !error && factors?.totp?.find((f) => f.status === 'verified');
-                if (activeTotp) totpFound = true;
-            } catch {}
+            setHasBiometric(Boolean(bioReady));
             setHasTotp(totpFound);
 
-            // 4. Pick most reliable default mode: TOTP > PIN > WhatsApp OTP > Email OTP
-            if (totpFound) {
-                setAuthMode('totp');
-            } else if (pinFound) {
-                setAuthMode('pin');
-            } else if (activePhone) {
-                setAuthMode('whatsapp');
-                dispatchServerOtp('whatsapp', activePhone, activeEmail, activeName);
-            } else {
-                setAuthMode('email');
-                if (activeEmail) {
-                    dispatchServerOtp('email', activeEmail, activeEmail, activeName);
+            // Pick default mode only on fresh open (never abruptly switch while user is typing!)
+            if (!warm) {
+                if (totpFound) {
+                    setAuthMode('totp');
+                } else if (pinFound) {
+                    setAuthMode('pin');
+                } else if (activePhone) {
+                    setAuthMode('whatsapp');
+                    dispatchServerOtp('whatsapp', activePhone, activeEmail, activeName);
+                } else {
+                    setAuthMode('email');
+                    if (activeEmail) {
+                        dispatchServerOtp('email', activeEmail, activeEmail, activeName);
+                    }
                 }
             }
         } catch {
-            setAuthMode('pin');
+            if (!warm) setAuthMode('pin');
         } finally {
             setInitializing(false);
         }
