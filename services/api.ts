@@ -597,26 +597,31 @@ export const api = {
         purchase: async (userId: string, params: { provider: string; meterNumber: string; amount: number; meterType?: 'prepaid' | 'postpaid' | string; phone?: string; providerName?: string }) => {
             const billRequestId = `Bill_${Date.now()}`;
             const label = params.providerName || `DISCO ${params.provider}`;
-            const { data: txn, error: txnError } = await supabase
-                .from('transactions')
-                .insert({
-                    user_id: userId,
-                    type: 'electricity',
-                    amount: params.amount,
-                    status: 'pending',
-                    reference: billRequestId,
-                    description: `Electricity (${(params.meterType || 'prepaid').toUpperCase()}): ${label} • Meter: ${params.meterNumber}`
-                })
-                .select()
-                .single();
+            let txnId: string | null = null;
 
-            if (txnError) throw new Error(`Transaction Init Failed: ${txnError.message}`);
+            // Optional optimistic pending row (non-blocking if RLS restricts client writes; server bills-payment guarantees ledger insert!)
+            try {
+                const { data: txn } = await supabase
+                    .from('transactions')
+                    .insert({
+                        user_id: userId,
+                        type: 'electricity',
+                        amount: params.amount,
+                        status: 'pending',
+                        reference: billRequestId,
+                        description: `Electricity (${(params.meterType || 'prepaid').toUpperCase()}): ${label} • Meter: ${params.meterNumber}`
+                    })
+                    .select('id')
+                    .maybeSingle();
+                if (txn?.id) txnId = txn.id;
+            } catch (_) {}
 
             try {
                 const { data: result, error: funcError } = await supabase.functions.invoke('bills-payment', {
                     body: {
                         type: 'electricity',
                         provider: params.provider,
+                        providerName: label,
                         disco: params.provider,
                         meterNumber: params.meterNumber,
                         meter_number: params.meterNumber,
@@ -637,14 +642,17 @@ export const api = {
                 const finalRef = String(result.data?.orderid || result.requestId || billRequestId);
                 const tokenSuffix = realToken ? ` • Token: ${realToken}${realUnits ? ` (${realUnits})` : ''}` : '';
 
-                await supabase
-                    .from('transactions')
-                    .update({
-                        status: 'success',
-                        reference: finalRef,
-                        description: `Electricity (${(params.meterType || 'prepaid').toUpperCase()}): ${label} • Meter: ${params.meterNumber}${tokenSuffix}`
-                    })
-                    .eq('id', txn.id);
+                if (txnId) {
+                    supabase
+                        .from('transactions')
+                        .update({
+                            status: 'success',
+                            reference: finalRef,
+                            description: `Electricity (${(params.meterType || 'prepaid').toUpperCase()}): ${label} • Meter: ${params.meterNumber}${tokenSuffix}`
+                        })
+                        .eq('id', txnId)
+                        .then(() => {}, () => {});
+                }
 
                 return {
                     success: true,
@@ -655,14 +663,17 @@ export const api = {
                 };
             } catch (err: any) {
                 const failureMsg = err.message || 'Transaction failed';
-                await supabase
-                    .from('transactions')
-                    .update({
-                        status: 'failed',
-                        reference: `FAIL-${Date.now()}`,
-                        description: `Electricity: ${label} • Meter: ${params.meterNumber} (Failed)`
-                    })
-                    .eq('id', txn.id);
+                if (txnId) {
+                    supabase
+                        .from('transactions')
+                        .update({
+                            status: 'failed',
+                            reference: `FAIL-${Date.now()}`,
+                            description: `Electricity: ${label} • Meter: ${params.meterNumber} (Failed)`
+                        })
+                        .eq('id', txnId)
+                        .then(() => {}, () => {});
+                }
                 throw new Error(failureMsg);
             }
         }

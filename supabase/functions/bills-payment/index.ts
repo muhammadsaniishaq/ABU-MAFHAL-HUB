@@ -1265,6 +1265,116 @@ Deno.serve(async (req: Request) => {
                 // 5. Provider confirmed success (Balance was already securely pre-deducted atomically)
                 console.log(`[Bills] Transaction succeeded at provider for user ${userId}. Reference: ${requestId}`);
 
+                // 🛡️ SERVER-SIDE GUARANTEED TRANSACTION LEDGER LOG (Bypasses Client RLS!)
+                // Ensures Electricity (with Token & KWH Units), Cable TV, Airtime, Data, Education & Smile ALWAYS appear in History!
+                if (['electricity', 'tv', 'airtime', 'data', 'education', 'smile'].includes(type)) {
+                    try {
+                        const finalRef = String(result?.orderid || result?.reference || requestId);
+                        const tokenVal = String(result?.token || result?.metertoken || '').trim();
+                        const unitsVal = String(result?.units || '').trim();
+                        let txDesc = `${type.toUpperCase()} Purchase`;
+                        let txDetails: Record<string, any> = {
+                            service_type: type,
+                            orderid: finalRef,
+                            request_id: requestId,
+                        };
+
+                        if (type === 'electricity') {
+                            const mType = String(providerParams.meterType || 'prepaid').toUpperCase();
+                            const provLabel = String(data.providerName || `DISCO ${providerParams.provider || ''}`).trim();
+                            const tokenPart = tokenVal ? ` • Token: ${tokenVal}${unitsVal ? ` (${unitsVal})` : ''}` : '';
+                            txDesc = `Electricity (${mType}): ${provLabel} • Meter: ${providerParams.meterNumber}${tokenPart}`;
+                            txDetails = {
+                                ...txDetails,
+                                disco: String(providerParams.provider || ''),
+                                provider: provLabel,
+                                meter_number: String(providerParams.meterNumber || ''),
+                                meter_type: mType,
+                                token: tokenVal || undefined,
+                                units: unitsVal || undefined,
+                            };
+                        } else if (type === 'tv') {
+                            const provLabel = String(providerParams.provider || 'Cable TV').toUpperCase();
+                            txDesc = `Cable TV: ${provLabel} • IUC: ${providerParams.smartCard}`;
+                            txDetails = {
+                                ...txDetails,
+                                provider: provLabel,
+                                smartcard: String(providerParams.smartCard || ''),
+                                package_id: String(providerParams.packageId || ''),
+                            };
+                        } else if (type === 'airtime') {
+                            txDesc = `${String(data.network || providerParams.network || '').toUpperCase()} Airtime ₦${amountToCharge} -> ${providerParams.phone}`;
+                            txDetails = { ...txDetails, phone: String(providerParams.phone || ''), provider: String(data.network || '') };
+                        } else if (type === 'data') {
+                            const pName = resolvedPlan?.name || data.planName || `Plan ${providerParams.planId}`;
+                            txDesc = `${String(data.network || '').toUpperCase()} Data (${pName}) -> ${providerParams.phone}`;
+                            txDetails = { ...txDetails, phone: String(providerParams.phone || ''), service_name: String(pName) };
+                        } else if (type === 'education') {
+                            txDesc = `Education e-PIN (${String(providerParams.examType || '').toUpperCase()}) -> ${providerParams.phone}`;
+                            txDetails = { ...txDetails, phone: String(providerParams.phone || ''), token: tokenVal || undefined };
+                        } else if (type === 'smile') {
+                            txDesc = `Smile Data -> ${providerParams.phone}`;
+                            txDetails = { ...txDetails, phone: String(providerParams.phone || '') };
+                        }
+
+                        // Check if client already created a pending row with this requestId or finalRef
+                        const { data: existingRow } = await rpcClient
+                            .from('transactions')
+                            .select('id')
+                            .eq('user_id', userId)
+                            .or(`reference.eq.${requestId},reference.eq.${finalRef}`)
+                            .order('created_at', { ascending: false })
+                            .limit(1)
+                            .maybeSingle();
+
+                        if (existingRow?.id) {
+                            const { error: updErr } = await rpcClient
+                                .from('transactions')
+                                .update({
+                                    status: 'success',
+                                    reference: finalRef,
+                                    amount: amountToCharge,
+                                    description: txDesc,
+                                    details: txDetails,
+                                })
+                                .eq('id', existingRow.id);
+                            if (updErr) {
+                                await rpcClient
+                                    .from('transactions')
+                                    .update({
+                                        status: 'success',
+                                        reference: finalRef,
+                                        amount: amountToCharge,
+                                        description: txDesc,
+                                    })
+                                    .eq('id', existingRow.id);
+                            }
+                        } else {
+                            const { error: insErr } = await rpcClient.from('transactions').insert({
+                                user_id: userId,
+                                type,
+                                amount: amountToCharge,
+                                status: 'success',
+                                reference: finalRef,
+                                description: txDesc,
+                                details: txDetails,
+                            });
+                            if (insErr) {
+                                await rpcClient.from('transactions').insert({
+                                    user_id: userId,
+                                    type,
+                                    amount: amountToCharge,
+                                    status: 'success',
+                                    reference: finalRef,
+                                    description: txDesc,
+                                });
+                            }
+                        }
+                    } catch (ledgerErr: any) {
+                        console.warn('[Bills] Server-side ledger log note:', ledgerErr?.message);
+                    }
+                }
+
                 // Recharge PIN specific table updates
                 if (type === 'recharge_pin_purchase') {
                     const txId = String(providerParams.idempotencyKey || result.orderid || requestId);

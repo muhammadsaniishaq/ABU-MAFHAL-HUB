@@ -158,16 +158,26 @@ const getCategoryDetails = (typeStr: string, descStr: string, isIncome: boolean)
         return { icon: 'document-text' as const, color: '#7C3AED', bg: '#F5F3FF', category: 'Verification', tag: 'IDENTITY' };
     }
     if (
+        typeStr === 'electricity' ||
+        typeStr === 'tv' ||
+        typeStr === 'cable' ||
+        typeStr === 'bills' ||
+        typeStr === 'education' ||
         descStr.includes('cable') ||
         descStr.includes('dstv') ||
         descStr.includes('gotv') ||
+        descStr.includes('startimes') ||
+        descStr.includes('showmax') ||
         descStr.includes('electricity') ||
+        descStr.includes('meter') ||
+        descStr.includes('disco') ||
+        descStr.includes('phcn') ||
         descStr.includes('bill') ||
         descStr.includes('waec') ||
         descStr.includes('neco') ||
         descStr.includes('jamb')
     ) {
-        return { icon: 'flash' as const, color: '#D97706', bg: '#FFFBEB', category: 'Bills', tag: 'UTILITY' };
+        return { icon: 'flash' as const, color: '#D97706', bg: '#FFFBEB', category: 'Bills', tag: typeStr === 'electricity' || descStr.includes('electricity') ? 'ELECTRICITY' : 'UTILITY' };
     }
     if (descStr.includes('boost') || typeStr.includes('boost') || typeStr.includes('smm')) {
         return { icon: 'rocket' as const, color: '#DB2777', bg: '#FDF2F8', category: 'Boost', tag: 'SOCIAL' };
@@ -201,6 +211,13 @@ const buildLightMetadata = (rawMeta: any) => {
         'paystack_code',
         'session_id',
         'provider',
+        'token',
+        'units',
+        'meter_number',
+        'meter_type',
+        'disco',
+        'smartcard',
+        'customer_name',
     ];
     for (const k of safeKeys) {
         const val = rawMeta[k];
@@ -452,12 +469,12 @@ export default function HistoryScreen() {
         };
     }, []);
 
-    // Smart 15-second throttle on focus so switching tabs is instant & never hammers DB
+    // Fast 3-second throttle on focus so newly completed bills & transfers appear immediately
     useFocusEffect(
         useCallback(() => {
             const now = Date.now();
             if (currentUserIdRef.current) {
-                if (now - lastFetchAtRef.current > 15000) {
+                if (now - lastFetchAtRef.current > 3000) {
                     fetchLiveHistory(currentUserIdRef.current, true, fetchLimit);
                 }
             } else {
