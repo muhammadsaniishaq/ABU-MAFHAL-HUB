@@ -91,6 +91,7 @@ function BillsScreenContent() {
     const [refreshing, setRefreshing] = useState(false);
     const [verifying, setVerifying] = useState(false);
     const [verifiedName, setVerifiedName] = useState<string | null>(null);
+    const [verifiedAddress, setVerifiedAddress] = useState<string | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [balance, setBalance] = useState<number | null>(null);
     const [providers, setProviders] = useState<any[]>([]);
@@ -369,6 +370,7 @@ function BillsScreenContent() {
             return;
         }
         setVerifiedName(null);
+        setVerifiedAddress(null);
         setErrorMsg(null);
         setCustomerId('');
         setAmount('');
@@ -389,6 +391,7 @@ function BillsScreenContent() {
         setCustomerId('');
         setAmount('');
         setVerifiedName(null);
+        setVerifiedAddress(null);
         setErrorMsg(null);
         setSelectedPackage(null);
         setProviderSearch('');
@@ -428,6 +431,7 @@ function BillsScreenContent() {
                 const name = res.customerName || (category === 'electricity' ? 'VERIFIED METER CUSTOMER' : 'VERIFIED SUBSCRIBER');
                 safeLayoutAnimation();
                 setVerifiedName(name);
+                setVerifiedAddress((res as any).address || null);
                 setErrorMsg(null);
                 saveRecent(name, currentId, currentProv);
                 triggerHeroPop();
@@ -435,10 +439,12 @@ function BillsScreenContent() {
             } else {
                 setErrorMsg(res.message || 'Verification failed. Double-check the number and provider.');
                 setVerifiedName(null);
+                setVerifiedAddress(null);
             }
         } catch (e: any) {
             setErrorMsg(e?.message || 'Unable to verify customer ID right now.');
             setVerifiedName(null);
+            setVerifiedAddress(null);
         } finally {
             setVerifying(false);
         }
@@ -1139,7 +1145,7 @@ function BillsScreenContent() {
                     scrollEventThrottle={32}
                     style={{ flex: 1 }}
                     contentContainerStyle={[
-                        { paddingHorizontal: 15, paddingTop: 14, paddingBottom: hasBottomTabBar ? 235 : 165 },
+                        { paddingHorizontal: 15, paddingTop: 14, paddingBottom: Math.max((insets?.bottom || 0) + (hasBottomTabBar ? 210 : 145), 185) },
                         isWeb && s.webPageContainer,
                     ]}
                     showsVerticalScrollIndicator={false}
@@ -1277,7 +1283,12 @@ function BillsScreenContent() {
                                                 key={mt}
                                                 onPress={() => {
                                                     try { Haptics.selectionAsync(); } catch {}
-                                                    setMeterType(mt);
+                                                    if (mt !== meterType) {
+                                                        setMeterType(mt);
+                                                        setVerifiedName(null);
+                                                        setVerifiedAddress(null);
+                                                        setErrorMsg(null);
+                                                    }
                                                 }}
                                                 style={{
                                                     paddingHorizontal: 9,
@@ -1508,23 +1519,101 @@ function BillsScreenContent() {
                                 )}
                             </View>
 
-                            {/* Verified Customer Name Banner */}
-                            {verifiedName && (
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0', borderRadius: 12, padding: 10, marginTop: 9 }}>
-                                    <Ionicons name="person-circle" size={20} color="#059669" />
+                            {/* Live Verifying Progress Banner */}
+                            {verifying && (
+                                <LinearGradient
+                                    colors={['#0B1536', '#142456']}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 0 }}
+                                    style={{
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        gap: 10,
+                                        borderRadius: 14,
+                                        padding: 12,
+                                        marginTop: 10,
+                                        borderWidth: 1,
+                                        borderColor: 'rgba(245, 166, 35, 0.45)',
+                                    }}
+                                >
+                                    <ActivityIndicator size="small" color="#F5A623" />
                                     <View style={{ flex: 1 }}>
-                                        <Text style={{ fontSize: 9.5, fontWeight: '800', color: '#047857' }}>VERIFIED ACCOUNT HOLDER</Text>
-                                        <Text style={{ fontSize: 13, fontWeight: '900', color: '#065F46' }}>{verifiedName}</Text>
+                                        <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#FFFFFF' }}>
+                                            Verifying {category === 'electricity' ? `${meterType.toUpperCase()} Meter` : 'SmartCard'}...
+                                        </Text>
+                                        <Text style={{ fontSize: 9.5, fontWeight: '600', color: '#CBD5E1', marginTop: 1 }}>
+                                            Confirming customer name directly with {selectedProviderObj?.name || 'provider'}
+                                        </Text>
                                     </View>
-                                    <Ionicons name="checkmark-circle" size={18} color="#16A34A" />
-                                </View>
+                                </LinearGradient>
                             )}
 
-                            {/* Verification Error Banner */}
-                            {errorMsg && (
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', borderRadius: 12, padding: 10, marginTop: 9 }}>
-                                    <Ionicons name="alert-circle" size={18} color="#DC2626" />
-                                    <Text style={{ flex: 1, fontSize: 11, fontWeight: '700', color: '#991B1B' }}>{errorMsg}</Text>
+                            {/* Luxury Executive Verified Customer Banner */}
+                            {verifiedName && !verifying && (
+                                <LinearGradient
+                                    colors={['#042F2E', '#064E3B', '#047857']}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 1 }}
+                                    style={{
+                                        borderRadius: 16,
+                                        padding: 13,
+                                        marginTop: 10,
+                                        borderWidth: 1.4,
+                                        borderColor: 'rgba(245, 166, 35, 0.55)',
+                                        shadowColor: '#042F2E',
+                                        shadowOffset: { width: 0, height: 6 },
+                                        shadowOpacity: 0.22,
+                                        shadowRadius: 12,
+                                        elevation: 6,
+                                    }}
+                                >
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
+                                        <LinearGradient
+                                            colors={['#FCD34D', '#F59E0B', '#D97706']}
+                                            style={{ width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center' }}
+                                        >
+                                            <Ionicons name="shield-checkmark" size={20} color="#042F2E" />
+                                        </LinearGradient>
+                                        <View style={{ flex: 1 }}>
+                                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                                <Text style={{ fontSize: 9, fontWeight: '900', color: '#A7F3D0', letterSpacing: 0.8 }}>
+                                                    VERIFIED ACCOUNT HOLDER
+                                                </Text>
+                                                <View style={{ backgroundColor: 'rgba(245,166,35,0.22)', paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 5, borderWidth: 1, borderColor: 'rgba(245,166,35,0.45)' }}>
+                                                    <Text style={{ fontSize: 8, fontWeight: '900', color: '#FCD34D' }}>
+                                                        {category === 'electricity' ? meterType.toUpperCase() : 'ACTIVE'}
+                                                    </Text>
+                                                </View>
+                                            </View>
+                                            <Text style={{ fontSize: 14.5, fontWeight: '900', color: '#FFFFFF', marginTop: 2, letterSpacing: 0.2 }}>
+                                                {verifiedName}
+                                            </Text>
+                                            {verifiedAddress ? (
+                                                <Text style={{ fontSize: 10.5, fontWeight: '600', color: '#D1FAE5', marginTop: 2 }} numberOfLines={2}>
+                                                    {verifiedAddress}
+                                                </Text>
+                                            ) : null}
+                                        </View>
+                                        <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(52,211,153,0.22)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#34D399' }}>
+                                            <Ionicons name="checkmark" size={15} color="#34D399" />
+                                        </View>
+                                    </View>
+                                </LinearGradient>
+                            )}
+
+                            {/* Refined Verification Error Banner with 1-Tap Retry */}
+                            {errorMsg && !verifying && (
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9, backgroundColor: '#FFF5F5', borderWidth: 1.2, borderColor: '#FCA5A5', borderRadius: 14, padding: 11, marginTop: 10 }}>
+                                    <View style={{ width: 30, height: 30, borderRadius: 10, backgroundColor: '#FEE2E2', alignItems: 'center', justifyContent: 'center' }}>
+                                        <Ionicons name="alert-circle" size={17} color="#DC2626" />
+                                    </View>
+                                    <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '700', color: '#991B1B', lineHeight: 16 }}>{errorMsg}</Text>
+                                    <TouchableOpacity
+                                        onPress={() => verifyCustomer()}
+                                        style={{ backgroundColor: '#0D1B3E', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 9 }}
+                                    >
+                                        <Text style={{ fontSize: 10.5, fontWeight: '900', color: '#FCD34D' }}>Retry</Text>
+                                    </TouchableOpacity>
                                 </View>
                             )}
                         </View>

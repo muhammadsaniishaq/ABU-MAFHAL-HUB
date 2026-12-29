@@ -359,7 +359,7 @@ export class BilalsadasubClient {
 
     /**
      * Validate Electricity Meter before charging
-     * GET https://bilalsadasub.com/api/bill/bill-validation?meter_number=...&disco=...&meter_type=...
+     * GET https://bilalsadasub.com/api/bill/bill-validation?disco=1&meter_type=prepaid&meter_number=12345678901
      */
     async validateMeter(disco: string | number, meter: string, meterType: 'prepaid' | 'postpaid' = 'prepaid') {
         const discoId = this.resolveDiscoId(disco);
@@ -367,10 +367,9 @@ export class BilalsadasubClient {
         const cleanType = meterType === 'postpaid' ? 'postpaid' : 'prepaid';
 
         const qs = new URLSearchParams({
-            meter_number: cleanMeter,
-            meter: cleanMeter,
             disco: String(discoId),
             meter_type: cleanType,
+            meter_number: cleanMeter,
         });
 
         let res = await this.fetchWithTimeout(`${this.baseUrl}/api/bill/bill-validation?${qs.toString()}`, {
@@ -385,13 +384,13 @@ export class BilalsadasubClient {
                 body: JSON.stringify({
                     disco: discoId,
                     meter_type: cleanType,
-                    meter: cleanMeter,
                     meter_number: cleanMeter,
                 }),
             }, 18000);
         }
 
         const data = await res.json().catch(() => null);
+        console.log(`[Bilalsadasub] Meter Validation (HTTP ${res.status}):`, JSON.stringify(data));
         const statusLower = String(data?.status || '').toLowerCase();
         const name = String(
             data?.name ||
