@@ -68,7 +68,7 @@ export default function AppLayout() {
                 if (!user) return;
                 const { data: prof } = await supabase
                     .from('profiles')
-                    .select('status, is_banned, phone, role')
+                    .select('status, is_banned, phone, phone_verified, whatsapp_verified, role')
                     .eq('id', user.id)
                     .maybeSingle();
 
@@ -85,7 +85,19 @@ export default function AppLayout() {
                 const userEmailLower = String(user.email || '').toLowerCase().trim();
                 const isPrivileged = TRUSTED_ADMINS.includes(userEmailLower) || ['admin', 'super_admin', 'owner'].includes(String(prof.role || '').toLowerCase());
                 const phoneDigits = String(prof.phone || '').replace(/\D/g, '');
-                if (!isPrivileged && phoneDigits.length < 10) {
+                const localDone = await AsyncStorage.getItem(`@profile_completed_${user.id}`).catch(() => null);
+                const alreadyCompleted =
+                    localDone === '1' ||
+                    user.user_metadata?.profile_completed === true ||
+                    prof.phone_verified === true ||
+                    prof.whatsapp_verified === true ||
+                    phoneDigits.length >= 10;
+
+                if (alreadyCompleted && localDone !== '1') {
+                    AsyncStorage.setItem(`@profile_completed_${user.id}`, '1').catch(() => {});
+                }
+
+                if (!isPrivileged && !alreadyCompleted) {
                     router.replace('/(auth)/complete-profile' as any);
                 }
             } catch (_) {}

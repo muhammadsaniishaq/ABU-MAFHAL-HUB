@@ -303,7 +303,7 @@ export default function LoginScreen() {
                 try {
                     const { data: profData } = await supabase
                         .from('profiles')
-                        .select('role, status, is_banned, phone, transaction_pin')
+                        .select('role, status, is_banned, phone, phone_verified, whatsapp_verified, transaction_pin')
                         .eq('id', loggedInUser.id)
                         .maybeSingle();
                     profile = profData;
@@ -322,10 +322,22 @@ export default function LoginScreen() {
                 if (isAdminEmail) resolvedRole = 'admin';
                 else if (profile?.role === 'admin' && !isAdminEmail) resolvedRole = 'user';
 
-                // 🛡️ MANDATORY PHONE + OTP GATE: Block phone-less accounts from entering Dashboard!
+                // 🛡️ MANDATORY ONE-TIME PHONE + OTP GATE: Never re-prompt once completed!
                 const profilePhoneDigits = String(profile?.phone || '').replace(/\D/g, '');
                 const isPrivileged = isAdminEmail || resolvedRole === 'admin' || resolvedRole === 'super_admin' || resolvedRole === 'owner';
-                if (!isPrivileged && profilePhoneDigits.length < 10) {
+                const localDone = await AsyncStorage.getItem(`@profile_completed_${loggedInUser.id}`).catch(() => null);
+                const alreadyCompleted =
+                    localDone === '1' ||
+                    loggedInUser.user_metadata?.profile_completed === true ||
+                    profile?.phone_verified === true ||
+                    profile?.whatsapp_verified === true ||
+                    profilePhoneDigits.length >= 10;
+
+                if (alreadyCompleted && localDone !== '1') {
+                    AsyncStorage.setItem(`@profile_completed_${loggedInUser.id}`, '1').catch(() => {});
+                }
+
+                if (!isPrivileged && !alreadyCompleted) {
                     router.replace('/(auth)/complete-profile' as any);
                     setLoading(false);
                     return;
