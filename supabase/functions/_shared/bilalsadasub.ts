@@ -6,14 +6,16 @@ export class BilalsadasubClient {
         this.token = token;
     }
 
-    private async fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 18000): Promise<Response> {
+    private async fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 55000): Promise<Response> {
         const controller = new AbortController();
         const id = setTimeout(() => controller.abort(), timeoutMs);
         try {
             return await fetch(url, { ...options, signal: controller.signal });
         } catch (err: any) {
             if (err?.name === 'AbortError') {
-                throw new Error(`Provider request timed out after ${Math.round(timeoutMs / 1000)}s`);
+                const timeoutErr: any = new Error(`Provider request timed out after ${Math.round(timeoutMs / 1000)}s`);
+                timeoutErr.uncertain = true;
+                throw timeoutErr;
             }
             throw err;
         } finally {
@@ -93,14 +95,16 @@ export class BilalsadasubClient {
         const data = await res.json().catch(() => null);
 
         const statusStr = (data?.status || data?.Status || '').toString().toLowerCase();
-        if (data && (statusStr === 'success' || statusStr === 'successful' || statusStr === 'process' || statusStr === 'completed' || data.success === true)) {
+        if (data && (statusStr === 'success' || statusStr === 'successful' || statusStr === 'process' || statusStr === 'processing' || statusStr === 'pending' || statusStr === 'completed' || statusStr === 'ok' || statusStr === 'true' || data.success === true || data.status === true)) {
             return {
                 status: 'ORDER_COMPLETED',
-                orderid: data['request-id'] || data.ident || requestId,
+                orderid: data['request-id'] || data.ident || data.transid || requestId,
                 message: data.message || 'Airtime top-up successful'
             };
         } else {
-            throw new Error(data?.message || data?.error || `Failed to buy airtime via Bilalsadasub (HTTP ${res.status})`);
+            const err: any = new Error(data?.message || data?.error || `Failed to buy airtime via Bilalsadasub (HTTP ${res.status})`);
+            if (res.status >= 502 && res.status <= 504) err.uncertain = true;
+            throw err;
         }
     }
 
@@ -146,19 +150,26 @@ export class BilalsadasubClient {
             statusStr === 'success' ||
             statusStr === 'successful' ||
             statusStr === 'process' ||
+            statusStr === 'processing' ||
+            statusStr === 'pending' ||
             statusStr === 'completed' ||
-            data.success === true
+            statusStr === 'ok' ||
+            statusStr === 'true' ||
+            data.success === true ||
+            data.status === true
         );
 
         if (isSuccess) {
             return {
                 status: 'ORDER_COMPLETED',
-                orderid: data['request-id'] || data.ident || data.id || requestId,
+                orderid: data['request-id'] || data.ident || data.transid || data.id || requestId,
                 message: data.message || 'Data purchase successful'
             };
         } else {
             const errorMsg = data?.message || data?.error || data?.detail || `Failed to buy data via Bilalsadasub (HTTP ${res.status})`;
-            throw new Error(errorMsg);
+            const err: any = new Error(errorMsg);
+            if (res.status >= 502 && res.status <= 504) err.uncertain = true;
+            throw err;
         }
     }
 
@@ -482,38 +493,56 @@ export class BilalsadasubClient {
             method: 'POST',
             headers: this.getHeaders(),
             body: JSON.stringify(payload),
-        }, 30000);
+        }, 55000);
 
         if (res.status === 404 || res.status === 405) {
             res = await this.fetchWithTimeout(`${this.baseUrl}/api/bill/`, {
                 method: 'POST',
                 headers: this.getHeaders(),
                 body: JSON.stringify(payload),
-            }, 30000);
+            }, 55000);
         }
 
         const data = await res.json().catch(() => null);
         console.log(`[Bilalsadasub] Electricity Response (HTTP ${res.status}):`, JSON.stringify(data));
 
         const statusStr = String(data?.status || data?.Status || '').toLowerCase();
+        const extractedToken = String(data?.token || data?.metertoken || data?.data?.token || data?.data?.metertoken || '').trim();
+        const extractedUnits = String(data?.units || data?.data?.units || '').trim();
+        const isExplicitReject = statusStr === 'fail' || statusStr === 'failed' || statusStr === 'error' || data?.success === false;
         const isSuccess = Boolean(
             data &&
-            (statusStr === 'success' || statusStr === 'successful' || statusStr === 'completed' || data.success === true)
+            !isExplicitReject &&
+            (
+                statusStr === 'success' ||
+                statusStr === 'successful' ||
+                statusStr === 'completed' ||
+                statusStr === 'process' ||
+                statusStr === 'processing' ||
+                statusStr === 'pending' ||
+                statusStr === 'ok' ||
+                statusStr === 'true' ||
+                data.success === true ||
+                data.status === true ||
+                extractedToken.length > 0
+            )
         );
 
         if (isSuccess) {
             return {
                 status: 'ORDER_COMPLETED',
-                orderid: String(data['request-id'] || data.transid || data.ident || requestId),
+                orderid: String(data['request-id'] || data.transid || data.ident || data.reference || requestId),
                 message: data.message || 'Electricity bill paid successfully.',
-                token: data.token ? String(data.token).trim() : (data.metertoken ? String(data.metertoken).trim() : ''),
-                units: data.units ? String(data.units).trim() : '',
+                token: extractedToken,
+                units: extractedUnits,
                 amount: Number(data.amount || intAmount),
                 oldbal: data.oldbal,
                 newbal: data.newbal,
             };
         }
 
-        throw new Error(data?.message || data?.error || data?.detail || `Electricity payment failed (HTTP ${res.status})`);
+        const err: any = new Error(data?.message || data?.error || data?.detail || `Electricity payment failed (HTTP ${res.status})`);
+        if (res.status >= 502 && res.status <= 504) err.uncertain = true;
+        throw err;
     }
 }

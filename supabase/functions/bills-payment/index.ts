@@ -55,6 +55,8 @@ Deno.serve(async (req: Request) => {
 
         // 1. Identify User (Supports both user JWT and internal service_role call with userId)
         let userId = '';
+        let userEmail = '';
+        let userFullName = 'Valued Customer';
         const isInternalService = authHeader.includes(supabaseServiceRoleKey) || req.headers.get('x-internal-service') === supabaseServiceRoleKey;
         if (isInternalService && (data.user_id || data.userId || payload.userId || payload.user_id)) {
             userId = (data.user_id || data.userId || payload.userId || payload.user_id).toString();
@@ -69,6 +71,8 @@ Deno.serve(async (req: Request) => {
                  });
             }
             userId = user.id;
+            userEmail = user.email || '';
+            userFullName = user.user_metadata?.full_name || 'Valued Customer';
             console.log(`[Bills] User Authenticated: ${userId}`);
         }
 
@@ -1318,9 +1322,9 @@ Deno.serve(async (req: Request) => {
                     }
 
                     // Dispatch Official Email with generated PINs
-                    if (user?.email && user.email.includes('@')) {
+                    if (userEmail && userEmail.includes('@')) {
                         try {
-                            const recipientName = user.user_metadata?.full_name || 'Valued Customer';
+                            const recipientName = userFullName || 'Valued Customer';
                             const formattedPinsHtml = pinsList.map((p: any, idx: number) => `
                                 <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; padding: 10px 14px; margin-bottom: 8px;">
                                     <div style="font-size: 11px; color: #64748B;">Card #${idx + 1} (${planInfo.network} ${planInfo.denom})</div>
@@ -1349,7 +1353,7 @@ Deno.serve(async (req: Request) => {
                             });
 
                             sendEmail(
-                                user.email,
+                                userEmail,
                                 `Your ${planInfo.network} ${planInfo.denom} Recharge Cards (${qty}x) - ABU MAFHAL SUB`,
                                 `Your ${qty}x ${planInfo.network} ${planInfo.denom} recharge card pins have been generated. Check your account in Abu Mafhal Sub.`,
                                 pinEmailHtml,
@@ -1386,9 +1390,40 @@ Deno.serve(async (req: Request) => {
 
         } catch (error) {
             let errorMessage = error instanceof Error ? error.message : "Provider transaction failed";
-            console.error("[Bills] Execution Failed:", errorMessage);
+            const isUncertainOutcome = Boolean(
+                (error as any)?.uncertain === true ||
+                /timed out|timeout|aborted|502|503|504|gateway|econnreset/i.test(errorMessage)
+            );
+            console.error(`[Bills] Execution Failed (uncertain=${isUncertainOutcome}):`, errorMessage);
 
-            // 🛡️ Layer 4: Idempotent Verified Auto-Refund (ONLY if mathematical deduction was strictly proved!)
+            // 🛡️ ANTI-DOUBLE-LOSS SHIELD:
+            // NEVER auto-refund if the provider request timed out or returned an ambiguous 502/503/504!
+            // The provider may have already fulfilled the order and debited your merchant wallet.
+            if (isUncertainOutcome && hasDeducted === true) {
+                try {
+                    await rpcClient.from('admin_audit_logs').insert({
+                        admin_id: 'SYSTEM_TIMEOUT_GUARD',
+                        action: 'AMBIGUOUS_PROVIDER_OUTCOME',
+                        target_resource: `User ${userId}`,
+                        details: { userId, confirmedDebitedAmount, balanceBefore, balanceAfterDeduct, requestId, type, errorMessage },
+                        created_at: new Date().toISOString()
+                    });
+                } catch (_) {}
+
+                return new Response(JSON.stringify({
+                    success: false,
+                    pending: true,
+                    refunded: false,
+                    newBalance: balanceAfterDeduct,
+                    requestId,
+                    error: `Network took longer than expected while confirming with the provider. Your order (${requestId}) may still be processing — please check your History or contact Support before retrying so you are not double-charged.`
+                }), {
+                    headers: { ...corsHeaders, "Content-Type": "application/json" },
+                    status: 200
+                });
+            }
+
+            // 🛡️ Layer 4: Idempotent Verified Auto-Refund (ONLY on EXPLICIT provider rejection!)
             let restoredBalance = balanceBefore;
             if (
                 hasDeducted === true &&

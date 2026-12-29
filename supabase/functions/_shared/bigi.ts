@@ -8,14 +8,16 @@ export class BigiClient {
         this.pin = pin;
     }
 
-    private async fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 18000): Promise<Response> {
+    private async fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 55000): Promise<Response> {
         const controller = new AbortController();
         const id = setTimeout(() => controller.abort(), timeoutMs);
         try {
             return await fetch(url, { ...options, signal: controller.signal });
         } catch (err: any) {
             if (err?.name === 'AbortError') {
-                throw new Error(`Provider request timed out after ${Math.round(timeoutMs / 1000)}s`);
+                const timeoutErr: any = new Error(`Provider request timed out after ${Math.round(timeoutMs / 1000)}s`);
+                timeoutErr.uncertain = true;
+                throw timeoutErr;
             }
             throw err;
         } finally {
