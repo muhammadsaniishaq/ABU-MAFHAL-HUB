@@ -145,7 +145,7 @@ export default function AppLayout() {
         >
             <Tabs.Screen name="dashboard" options={{ title: 'Home' }} />
             <Tabs.Screen name="wallet" options={{ title: 'Wallet' }} />
-            <Tabs.Screen name="qr-pay" options={{ title: 'QR Pay' }} />
+            <Tabs.Screen name="transfer" options={{ title: 'Transfer' }} />
             <Tabs.Screen name="history" options={{ title: 'History' }} />
             <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
             
@@ -184,7 +184,7 @@ export default function AppLayout() {
             <Tabs.Screen name="kyc" options={{ href: null }} />
             <Tabs.Screen name="virtual-cards" options={{ href: null }} />
             <Tabs.Screen name="esim" options={{ href: null }} />
-            <Tabs.Screen name="transfer" options={{ href: null }} />
+            <Tabs.Screen name="qr-pay" options={{ href: null }} />
             <Tabs.Screen name="saved-cards" options={{ href: null }} />
             <Tabs.Screen name="beneficiaries" options={{ href: null }} />
             <Tabs.Screen name="support" options={{ href: null }} />
