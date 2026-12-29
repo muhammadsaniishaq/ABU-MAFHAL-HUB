@@ -829,7 +829,7 @@ export default function Device2FAModal({
 const s = StyleSheet.create({
     backdrop: {
         flex: 1,
-        backgroundColor: 'rgba(5, 11, 24, 0.74)',
+        backgroundColor: 'rgba(15, 23, 42, 0.36)',
     },
     modalScrollContent: {
         flexGrow: 1,
@@ -852,12 +852,12 @@ const s = StyleSheet.create({
         borderRadius: 28,
         overflow: 'hidden',
         borderWidth: 1.5,
-        borderColor: 'rgba(245, 166, 35, 0.35)',
-        shadowColor: '#050B18',
+        borderColor: 'rgba(245, 166, 35, 0.45)',
+        shadowColor: '#0F172A',
         shadowOffset: { width: 0, height: 14 },
-        shadowOpacity: 0.32,
-        shadowRadius: 24,
-        elevation: 14,
+        shadowOpacity: 0.14,
+        shadowRadius: 26,
+        elevation: 12,
     },
     cardHero: {
         padding: 18,

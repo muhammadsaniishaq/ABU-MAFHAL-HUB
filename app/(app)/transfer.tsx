@@ -1700,7 +1700,7 @@ export default function TransferScreen() {
 
     // Initiate Transfer
     const handleInitiateTransfer = () => {
-        if (isDeviceVerified === false) {
+        if (isDeviceVerified !== true) {
             setShowDevice2FAModal(true);
             return;
         }
@@ -2546,55 +2546,46 @@ export default function TransferScreen() {
         </View>
     );
 
-    // ─── Device 2FA Loading Splash ────────────────────────────────────────────
-    if (isDeviceVerified === null) {
-        return (
-            <View style={[s.lockScreenWrap, { padding: 20 }]}>
-                <StatusBar style="light" />
-                <LinearGradient colors={[T.obsidian, T.navy, T.royal]} style={s.lockHeroCard}>
-                    <View style={s.lockShieldWrap}>
-                        <ActivityIndicator size="large" color={T.gold} />
-                    </View>
-                    <Text style={s.lockTitle}>Securing Transfer Channel</Text>
-                    <Text style={s.lockSub}>Verifying Device 2FA &amp; NIBSS Encryption...</Text>
-                </LinearGradient>
-            </View>
-        );
-    }
-
-    // ─── Upgraded Inline 3D Navy & Gold Device 2FA Fortress Screen (Opens Cleanly!) ───
+    // ─── Luxury Bright Pearl & 24K Gold Device 2FA Security Gate (Zero Dark Flash!) ───
+    // Note: While `isDeviceVerified === null` (~10ms local storage check), we render the bright
+    // luxury Transfer Hub directly with zero dark loading screen; transfers remain strictly locked
+    // until `isDeviceVerified === true`.
     if (isDeviceVerified === false) {
         return (
-            <LinearGradient colors={[T.obsidian, T.navy, '#13285D']} style={s.lockScreenWrap}>
-                <StatusBar style="light" />
-                <View pointerEvents="none" style={s.lockAmbientOrbTop} />
-                <View pointerEvents="none" style={s.lockAmbientOrbBot} />
+            <LinearGradient colors={['#F8FAFC', '#EEF2F8', '#FEF9EC']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.luxuryAuthScreenWrap}>
+                <StatusBar style="dark" />
+                {/* Subtle Luxury Champagne & Sky Ambient Glows */}
+                <View pointerEvents="none" style={s.luxuryOrbTop} />
+                <View pointerEvents="none" style={s.luxuryOrbBot} />
 
-                        {currentUserId ? (
-                            <Device2FAModal
-                                visible={true}
-                                inline={true}
-                                userId={currentUserId}
-                                userEmail={currentUserEmail}
-                                onVerified={() => {
-                                    if (_transferCache && _transferCache.userId === currentUserId) {
-                                        _transferCache.deviceVerified = true;
-                                    }
-                                    setIsDeviceVerified(true);
-                                    setShowDevice2FAModal(false);
-                                }}
-                                onCancel={() => {
-                                    setShowDevice2FAModal(false);
-                                    router.replace('/(app)/dashboard');
-                                }}
-                            />
-                        ) : (
-                    <View style={s.lockHeroCard}>
-                        <ActivityIndicator size="large" color={T.gold} />
-                        <Text style={[s.lockTitle, { marginTop: 14 }]}>Loading Security Gate...</Text>
-                        <TouchableOpacity onPress={() => router.replace('/(app)/dashboard')} style={s.lockSecondaryBtn}>
-                            <Ionicons name="arrow-back" size={14} color="#CBD5E1" />
-                            <Text style={s.lockSecondaryBtnTxt}>Return to Dashboard</Text>
+                {currentUserId ? (
+                    <Device2FAModal
+                        visible={true}
+                        inline={true}
+                        userId={currentUserId}
+                        userEmail={currentUserEmail}
+                        onVerified={() => {
+                            if (_transferCache && _transferCache.userId === currentUserId) {
+                                _transferCache.deviceVerified = true;
+                            }
+                            setIsDeviceVerified(true);
+                            setShowDevice2FAModal(false);
+                        }}
+                        onCancel={() => {
+                            setShowDevice2FAModal(false);
+                            router.replace('/(app)/dashboard');
+                        }}
+                    />
+                ) : (
+                    <View style={s.luxuryAuthPlaceholderCard}>
+                        <LinearGradient colors={['#FCD34D', '#F59E0B', '#D97706']} style={s.luxuryPlaceholderOrb}>
+                            <ActivityIndicator size="small" color="#050B18" />
+                        </LinearGradient>
+                        <Text style={s.luxuryPlaceholderTitle}>Preparing Executive Vault</Text>
+                        <Text style={s.luxuryPlaceholderSub}>Verifying encrypted transfer session...</Text>
+                        <TouchableOpacity onPress={() => router.replace('/(app)/dashboard')} style={s.luxuryPlaceholderBackBtn} activeOpacity={0.8}>
+                            <Ionicons name="arrow-back" size={14} color="#0F172A" />
+                            <Text style={s.luxuryPlaceholderBackTxt}>Return to Dashboard</Text>
                         </TouchableOpacity>
                     </View>
                 )}
@@ -4014,6 +4005,87 @@ const s = StyleSheet.create({
     scrollArea: { flex: 1 },
     scrollContent: { paddingHorizontal: 15, paddingTop: 14 },
     webContainer: { alignSelf: 'center', width: '100%', maxWidth: 660 },
+
+    // Luxury Bright Pearl & 24K Gold Security Gate Backdrop (Replaces Dark Splash!)
+    luxuryAuthScreenWrap: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+        position: 'relative',
+        overflow: 'hidden',
+    },
+    luxuryOrbTop: {
+        position: 'absolute',
+        top: -90,
+        right: -70,
+        width: 260,
+        height: 260,
+        borderRadius: 130,
+        backgroundColor: 'rgba(245, 166, 35, 0.14)',
+    },
+    luxuryOrbBot: {
+        position: 'absolute',
+        bottom: -95,
+        left: -75,
+        width: 280,
+        height: 280,
+        borderRadius: 140,
+        backgroundColor: 'rgba(37, 99, 235, 0.09)',
+    },
+    luxuryAuthPlaceholderCard: {
+        width: '88%',
+        maxWidth: 380,
+        backgroundColor: '#FFFFFF',
+        borderRadius: 24,
+        paddingVertical: 28,
+        paddingHorizontal: 22,
+        alignItems: 'center',
+        borderWidth: 1.4,
+        borderColor: 'rgba(245, 166, 35, 0.45)',
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 12 },
+        shadowOpacity: 0.10,
+        shadowRadius: 24,
+        elevation: 8,
+    },
+    luxuryPlaceholderOrb: {
+        width: 56,
+        height: 56,
+        borderRadius: 20,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: 14,
+    },
+    luxuryPlaceholderTitle: {
+        color: '#0B1536',
+        fontSize: 17,
+        fontWeight: '900',
+        letterSpacing: 0.2,
+    },
+    luxuryPlaceholderSub: {
+        color: '#64748B',
+        fontSize: 12,
+        fontWeight: '600',
+        marginTop: 4,
+        textAlign: 'center',
+    },
+    luxuryPlaceholderBackBtn: {
+        marginTop: 18,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingHorizontal: 14,
+        paddingVertical: 9,
+        borderRadius: 12,
+        backgroundColor: '#F1F5F9',
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+    },
+    luxuryPlaceholderBackTxt: {
+        color: '#0F172A',
+        fontSize: 12,
+        fontWeight: '800',
+    },
 
     liveDotSmall: { width: 7, height: 7, borderRadius: 3.5 },
 
