@@ -358,18 +358,25 @@ export class BilalsadasubClient {
     }
 
     /**
-     * Validate Electricity Meter before charging
+     * Validate Electricity Meter or Postpaid Account Number before charging
      * GET https://bilalsadasub.com/api/bill/bill-validation?disco=1&meter_type=prepaid&meter_number=12345678901
      */
     async validateMeter(disco: string | number, meter: string, meterType: 'prepaid' | 'postpaid' = 'prepaid') {
         const discoId = this.resolveDiscoId(disco);
-        const cleanMeter = String(meter || '').replace(/\D/g, '');
         const cleanType = meterType === 'postpaid' ? 'postpaid' : 'prepaid';
+        const cleanMeter = cleanType === 'postpaid'
+            ? String(meter || '').replace(/[^0-9A-Za-z/-]/g, '').trim()
+            : String(meter || '').replace(/\D/g, '').trim();
+
+        if (!cleanMeter || cleanMeter.length < 6) {
+            throw new Error('Please enter a valid meter or account number.');
+        }
 
         const qs = new URLSearchParams({
             disco: String(discoId),
             meter_type: cleanType,
             meter_number: cleanMeter,
+            meter: cleanMeter,
         });
 
         let res = await this.fetchWithTimeout(`${this.baseUrl}/api/bill/bill-validation?${qs.toString()}`, {
@@ -377,7 +384,12 @@ export class BilalsadasubClient {
             headers: this.getHeaders(),
         }, 18000);
 
-        if (res.status === 404 || res.status === 405) {
+        let data = await res.json().catch(() => null);
+        console.log(`[Bilalsadasub] Meter Validation GET (HTTP ${res.status}):`, JSON.stringify(data));
+
+        // Fallback to POST JSON if GET returns 404/405/400/422 or validation error
+        const getMsgLower = String(data?.message || data?.error || '').toLowerCase();
+        if (res.status === 404 || res.status === 405 || res.status === 400 || res.status === 422 || getMsgLower.includes('required')) {
             res = await this.fetchWithTimeout(`${this.baseUrl}/api/bill/bill-validation`, {
                 method: 'POST',
                 headers: this.getHeaders(),
@@ -385,26 +397,28 @@ export class BilalsadasubClient {
                     disco: discoId,
                     meter_type: cleanType,
                     meter_number: cleanMeter,
+                    meter: cleanMeter,
                 }),
             }, 18000);
+            data = await res.json().catch(() => null);
+            console.log(`[Bilalsadasub] Meter Validation POST (HTTP ${res.status}):`, JSON.stringify(data));
         }
 
-        const data = await res.json().catch(() => null);
-        console.log(`[Bilalsadasub] Meter Validation (HTTP ${res.status}):`, JSON.stringify(data));
         const statusLower = String(data?.status || '').toLowerCase();
         const name = String(
-            data?.name ||
             data?.customer_name ||
+            data?.name ||
             data?.customerName ||
             data?.Customer_Name ||
-            data?.data?.name ||
             data?.data?.customer_name ||
+            data?.data?.name ||
             ''
         ).trim();
 
         const address = String(
-            data?.address ||
             data?.customer_address ||
+            data?.address ||
+            data?.data?.customer_address ||
             data?.data?.address ||
             ''
         ).trim();
@@ -418,11 +432,11 @@ export class BilalsadasubClient {
             };
         }
 
-        throw new Error(data?.message || data?.error || 'Could not validate meter number for selected disco');
+        throw new Error(data?.message || data?.error || 'Could not validate meter or account number for selected disco');
     }
 
     /**
-     * Pay Electricity Bill (Prepaid or Postpaid)
+     * Pay Electricity Bill (Prepaid Meter or Postpaid Account)
      * POST https://bilalsadasub.com/api/bill
      */
     async payElectricity(
@@ -434,8 +448,10 @@ export class BilalsadasubClient {
         phone?: string
     ) {
         const discoId = this.resolveDiscoId(disco);
-        const cleanMeter = String(meter || '').replace(/\D/g, '');
         const cleanType = meterType === 'postpaid' ? 'postpaid' : 'prepaid';
+        const cleanMeter = cleanType === 'postpaid'
+            ? String(meter || '').replace(/[^0-9A-Za-z/-]/g, '').trim()
+            : String(meter || '').replace(/\D/g, '').trim();
         const intAmount = Math.round(Number(amount || 0));
 
         if (!cleanMeter || cleanMeter.length < 6) {
@@ -445,10 +461,12 @@ export class BilalsadasubClient {
             throw new Error('Electricity amount must be between ₦500 and ₦500,000.');
         }
 
+        // Send BOTH `meter` and `meter_number` so BilalSadaSub's Laravel validator always accepts it!
         const payload: Record<string, any> = {
             disco: discoId,
             meter_type: cleanType,
             meter: cleanMeter,
+            meter_number: cleanMeter,
             amount: intAmount,
             'request-id': requestId,
         };

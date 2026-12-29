@@ -562,14 +562,20 @@ export const api = {
         },
         verifyMeter: async (meterNumber: string, provider: string, meterType: 'prepaid' | 'postpaid' = 'prepaid') => {
             try {
-                const cleanMeter = String(meterNumber || '').replace(/\D/g, '');
-                if (cleanMeter.length < 6) return { isValid: false, message: 'Invalid Meter Number' };
+                const cleanMeter = meterType === 'postpaid'
+                    ? String(meterNumber || '').replace(/[^0-9A-Za-z/-]/g, '').trim()
+                    : String(meterNumber || '').replace(/\D/g, '').trim();
+                if (cleanMeter.length < 6) return { isValid: false, message: 'Please enter a valid meter or account number.' };
                 const { data, error } = await supabase.functions.invoke('bills-payment', {
                     body: {
                         type: 'verify_meter',
                         meterNumber: cleanMeter,
+                        meter_number: cleanMeter,
+                        meter: cleanMeter,
                         provider,
+                        disco: provider,
                         meterType,
+                        meter_type: meterType,
                     }
                 });
                 if (!error && data?.isValid && data?.customerName) {
@@ -611,9 +617,13 @@ export const api = {
                     body: {
                         type: 'electricity',
                         provider: params.provider,
+                        disco: params.provider,
                         meterNumber: params.meterNumber,
+                        meter_number: params.meterNumber,
+                        meter: params.meterNumber,
                         amount: params.amount,
                         meterType: params.meterType || 'prepaid',
+                        meter_type: params.meterType || 'prepaid',
                         phone: params.phone,
                         requestId: billRequestId,
                     }

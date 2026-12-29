@@ -406,11 +406,14 @@ Deno.serve(async (req: Request) => {
             }
         }
 
-        // Handle Live Verification for Electricity Meters and TV SmartCards
+        // Handle Live Verification for Electricity Meters / Postpaid Accounts and TV SmartCards
         if (type === 'verify_meter' || type === 'verify_tv') {
-            const targetId = String(data.customerId || data.meterNumber || data.meter || data.smartCard || '').replace(/\D/g, '');
-            const targetProv = String(data.provider || data.disco || '').trim();
             const targetMeterType = String(data.meterType || data.meter_type || 'prepaid').toLowerCase() === 'postpaid' ? 'postpaid' : 'prepaid';
+            const rawTarget = String(data.customerId || data.meterNumber || data.meter_number || data.meter || data.smartCard || '').trim();
+            const targetId = (type === 'verify_meter' && targetMeterType === 'postpaid')
+                ? rawTarget.replace(/[^0-9A-Za-z/-]/g, '').trim()
+                : rawTarget.replace(/\D/g, '').trim();
+            const targetProv = String(data.provider || data.disco || '').trim();
 
             if (!targetId || targetId.length < 6) {
                 return new Response(JSON.stringify({ isValid: false, message: 'Please enter a valid meter or smartcard number.' }), {
@@ -771,11 +774,19 @@ Deno.serve(async (req: Request) => {
              }
              const elecMarkup = Math.max(0, parseFloat(settingsMap['ELECTRICITY_MARKUP_FEE'] || '0') || 0);
              amountToCharge = Math.round((faceAmount + elecMarkup) * 100) / 100;
+             const mType = String(data.meterType || data.meter_type || 'prepaid').toLowerCase() === 'postpaid' ? 'postpaid' : 'prepaid';
+             const rawMeter = String(data.meterNumber || data.meter_number || data.meter || '').trim();
+             const cleanMeter = mType === 'postpaid'
+                 ? rawMeter.replace(/[^0-9A-Za-z/-]/g, '').trim()
+                 : rawMeter.replace(/\D/g, '').trim();
+             if (!cleanMeter || cleanMeter.length < 6) {
+                 throw new Error("Please provide a valid meter or account number.");
+             }
              providerParams = {
                  provider: data.provider || data.disco,
-                 meterNumber: String(data.meterNumber || data.meter || '').replace(/\D/g, ''),
+                 meterNumber: cleanMeter,
                  amount: faceAmount,
-                 meterType: String(data.meterType || data.meter_type || 'prepaid').toLowerCase() === 'postpaid' ? 'postpaid' : 'prepaid',
+                 meterType: mType,
                  phone: String(data.phone || '').trim() || undefined
              };
         } else if (type === 'tv') {

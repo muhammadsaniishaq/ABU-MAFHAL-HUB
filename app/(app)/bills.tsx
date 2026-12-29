@@ -407,7 +407,10 @@ function BillsScreenContent() {
     };
 
     const verifyCustomer = async (forcedId?: string, forcedProv?: string) => {
-        const currentId = String(forcedId || customerId).replace(/\D/g, '');
+        const rawId = String(forcedId || customerId).trim();
+        const currentId = (category === 'electricity' && meterType === 'postpaid')
+            ? rawId.replace(/[^0-9A-Za-z/-]/g, '').trim()
+            : rawId.replace(/\D/g, '').trim();
         const currentProv = forcedProv || provider;
         if (!currentProv) {
             showAlert('Select Provider', `Please choose ${category === 'electricity' ? 'an Electricity DISCO' : 'a Cable TV provider'} first.`, 'info');
@@ -467,10 +470,13 @@ function BillsScreenContent() {
     const handlePasteCustomerId = async () => {
         try {
             const raw = await Clipboard.getStringAsync();
-            const digits = String(raw || '').replace(/\D/g, '');
-            if (digits) {
-                setCustomerId(digits);
+            const cleaned = (category === 'electricity' && meterType === 'postpaid')
+                ? String(raw || '').replace(/[^0-9A-Za-z/-]/g, '').trim()
+                : String(raw || '').replace(/\D/g, '').trim();
+            if (cleaned) {
+                setCustomerId(cleaned);
                 setVerifiedName(null);
+                setVerifiedAddress(null);
                 setErrorMsg(null);
                 try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
             }
@@ -1419,7 +1425,9 @@ function BillsScreenContent() {
                                         {verifiedName ? <Ionicons name="checkmark" size={12} color="#FFFFFF" /> : <Text style={{ fontSize: 10, fontWeight: '900', color: '#FDE047' }}>2</Text>}
                                     </View>
                                     <Text style={{ fontSize: 12.5, fontWeight: '900', color: '#0F172A' }}>
-                                        {category === 'electricity' ? 'Meter Number Verification' : 'SmartCard / IUC Verification'}
+                                        {category === 'electricity'
+                                            ? (meterType === 'postpaid' ? 'Postpaid Account / Meter Lookup' : 'Prepaid Meter Verification')
+                                            : 'SmartCard / IUC Verification'}
                                     </Text>
                                 </View>
                                 {verifiedName && (
@@ -1478,13 +1486,18 @@ function BillsScreenContent() {
                                 <TextInput
                                     value={customerId}
                                     onChangeText={(txt) => {
-                                        setCustomerId(txt.replace(/\D/g, ''));
+                                        const sanitized = (category === 'electricity' && meterType === 'postpaid')
+                                            ? txt.replace(/[^0-9A-Za-z/-]/g, '')
+                                            : txt.replace(/\D/g, '');
+                                        setCustomerId(sanitized);
                                         setVerifiedName(null);
+                                        setVerifiedAddress(null);
                                         setErrorMsg(null);
                                     }}
-                                    placeholder={category === 'electricity' ? 'Enter Meter Number' : 'Enter IUC / SmartCard Number'}
+                                    placeholder={category === 'electricity' ? (meterType === 'postpaid' ? 'Enter Account or Meter Number' : 'Enter Prepaid Meter Number') : 'Enter IUC / SmartCard Number'}
                                     placeholderTextColor="#94A3B8"
-                                    keyboardType="number-pad"
+                                    keyboardType={category === 'electricity' && meterType === 'postpaid' ? 'default' : 'number-pad'}
+                                    autoCapitalize="characters"
                                     style={{ flex: 1, fontSize: 14.5, fontWeight: '900', color: '#0F172A', letterSpacing: 0.4 }}
                                 />
 
