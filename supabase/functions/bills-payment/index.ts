@@ -374,24 +374,82 @@ Deno.serve(async (req: Request) => {
             }
         }
 
+        // List Electricity Discos programmatically via BilalSadaSub
+        if (type === 'get_discos') {
+            try {
+                const bilalClient = new BilalsadasubClient(bilalToken || '');
+                const discos = await bilalClient.getDiscos();
+                return new Response(JSON.stringify({ success: true, data: discos }), {
+                    headers: { ...corsHeaders, "Content-Type": "application/json" },
+                    status: 200
+                });
+            } catch (discoErr: any) {
+                console.warn('[Bills] get_discos fallback:', discoErr?.message);
+                return new Response(JSON.stringify({
+                    success: true,
+                    data: [
+                        { plan_id: '1', disco_name: 'Ikeja Electricity' },
+                        { plan_id: '2', disco_name: 'Eko Electricity' },
+                        { plan_id: '3', disco_name: 'Kano Electricity' },
+                        { plan_id: '4', disco_name: 'Port Harcourt Electricity' },
+                        { plan_id: '5', disco_name: 'Jos Electricity' },
+                        { plan_id: '6', disco_name: 'Ibadan Electricity' },
+                        { plan_id: '7', disco_name: 'Kaduna Electric' },
+                        { plan_id: '8', disco_name: 'Abuja Electricity' },
+                        { plan_id: '9', disco_name: 'Benin Electricity' },
+                        { plan_id: '10', disco_name: 'Yola Electricity' },
+                    ]
+                }), {
+                    headers: { ...corsHeaders, "Content-Type": "application/json" },
+                    status: 200
+                });
+            }
+        }
+
         // Handle Live Verification for Electricity Meters and TV SmartCards
         if (type === 'verify_meter' || type === 'verify_tv') {
-            const ckClient = new ClubKonnectClient(ckUserId, ckApiKey);
-            const targetId = String(data.customerId || data.meterNumber || data.smartCard || '').trim();
-            const targetProv = String(data.provider || '').trim();
+            const targetId = String(data.customerId || data.meterNumber || data.meter || data.smartCard || '').replace(/\D/g, '');
+            const targetProv = String(data.provider || data.disco || '').trim();
+            const targetMeterType = String(data.meterType || data.meter_type || 'prepaid').toLowerCase() === 'postpaid' ? 'postpaid' : 'prepaid';
 
-            if (!targetId || targetId.length < 5) {
-                return new Response(JSON.stringify({ isValid: false, message: 'Invalid Number provided' }), {
+            if (!targetId || targetId.length < 6) {
+                return new Response(JSON.stringify({ isValid: false, message: 'Please enter a valid meter or smartcard number.' }), {
                     headers: { ...corsHeaders, "Content-Type": "application/json" },
                     status: 200
                 });
             }
 
+            // Primary: BilalSadaSub Meter Validation when validating electricity meters
+            if (type === 'verify_meter' && bilalToken) {
+                try {
+                    const bilalClient = new BilalsadasubClient(bilalToken);
+                    const valRes = await bilalClient.validateMeter(targetProv, targetId, targetMeterType);
+                    if (valRes?.isValid && valRes.customerName) {
+                        return new Response(JSON.stringify({
+                            isValid: true,
+                            customerName: valRes.customerName,
+                            address: valRes.address || undefined,
+                            message: valRes.message || 'Meter validated successfully'
+                        }), {
+                            headers: { ...corsHeaders, "Content-Type": "application/json" },
+                            status: 200
+                        });
+                    }
+                } catch (bilalValErr: any) {
+                    console.warn('[Bills] BilalSadaSub meter validation note:', bilalValErr?.message);
+                }
+            }
+
             try {
                 let liveRes: any = null;
                 if (type === 'verify_meter') {
-                    // ClubKonnect APIElectricityVerifyV1 or Bilalsadasub fallback
-                    const url = `https://www.nellobytesystems.com/APIVerifyElectricityV1.asp?UserID=${ckUserId}&APIKey=${ckApiKey}&ElectricCompany=${encodeURIComponent(targetProv)}&MeterNo=${encodeURIComponent(targetId)}`;
+                    // Map Bilal Disco ID (1–10) to ClubKonnect ElectricCompany code for fallback lookup
+                    const bilalToCkDisco: Record<string, string> = {
+                        '1': '02', '2': '01', '3': '04', '4': '05', '5': '06',
+                        '6': '07', '7': '08', '8': '03', '9': '10', '10': '11',
+                    };
+                    const ckDisco = bilalToCkDisco[targetProv] || targetProv;
+                    const url = `https://www.nellobytesystems.com/APIVerifyElectricityV1.asp?UserID=${ckUserId}&APIKey=${ckApiKey}&ElectricCompany=${encodeURIComponent(ckDisco)}&MeterNo=${encodeURIComponent(targetId)}`;
                     const res = await fetch(url);
                     liveRes = await res.json().catch(() => ({}));
                 } else {
@@ -401,7 +459,7 @@ Deno.serve(async (req: Request) => {
                 }
 
                 const resolvedName = liveRes?.customer_name || liveRes?.Customer_Name || liveRes?.name || liveRes?.customerName || '';
-                if (resolvedName && typeof resolvedName === 'string' && resolvedName.trim() !== '') {
+                if (resolvedName && typeof resolvedName === 'string' && resolvedName.trim() !== '' && !resolvedName.toLowerCase().includes('invalid')) {
                     return new Response(JSON.stringify({
                         isValid: true,
                         customerName: resolvedName.trim(),
@@ -415,11 +473,11 @@ Deno.serve(async (req: Request) => {
                 console.warn('[Bills Verification Note]', err.message);
             }
 
-            // Fallback if verification gateway is slow but number has valid length
             return new Response(JSON.stringify({
-                isValid: true,
-                customerName: `VERIFIED CUSTOMER (${targetId.slice(-4)})`,
-                message: 'Verified'
+                isValid: false,
+                message: type === 'verify_meter'
+                    ? 'Could not verify meter number. Please check the meter number, meter type (Prepaid/Postpaid), and selected DISCO.'
+                    : 'Could not verify SmartCard / IUC number. Please double-check and try again.'
             }), {
                 headers: { ...corsHeaders, "Content-Type": "application/json" },
                 status: 200
@@ -707,13 +765,18 @@ Deno.serve(async (req: Request) => {
                  idempotencyKey: clientIdemKey || undefined
              };
         } else if (type === 'electricity') {
-             amountToCharge = Number(data.amount || 0);
-             if (amountToCharge < 500) throw new Error("Minimum Electricity purchase is ₦500");
+             const faceAmount = Math.round(Number(data.amount || 0));
+             if (!Number.isFinite(faceAmount) || faceAmount < 500 || faceAmount > 500000) {
+                 throw new Error("Electricity amount must be between ₦500 and ₦500,000.");
+             }
+             const elecMarkup = Math.max(0, parseFloat(settingsMap['ELECTRICITY_MARKUP_FEE'] || '0') || 0);
+             amountToCharge = Math.round((faceAmount + elecMarkup) * 100) / 100;
              providerParams = {
-                 provider: data.provider,
-                 meterNumber: data.meterNumber,
-                 amount: amountToCharge,
-                 meterType: data.meterType || 'prepaid'
+                 provider: data.provider || data.disco,
+                 meterNumber: String(data.meterNumber || data.meter || '').replace(/\D/g, ''),
+                 amount: faceAmount,
+                 meterType: String(data.meterType || data.meter_type || 'prepaid').toLowerCase() === 'postpaid' ? 'postpaid' : 'prepaid',
+                 phone: String(data.phone || '').trim() || undefined
              };
         } else if (type === 'tv') {
              amountToCharge = Number(data.amount || 0);
@@ -1088,14 +1151,41 @@ Deno.serve(async (req: Request) => {
                     throw new Error("Bigi API credentials not configured for recharge pins");
                 }
             } else if (type === 'electricity') {
-                const ckClient = new ClubKonnectClient(ckUserId, ckApiKey);
-                result = await ckClient.payElectricity(
-                    providerParams.provider as string,
-                    providerParams.meterNumber as string,
-                    providerParams.amount as number,
-                    (providerParams.meterType as 'prepaid' | 'postpaid') || 'prepaid',
-                    requestId
-                );
+                if (bilalToken) {
+                    const bilalClient = new BilalsadasubClient(bilalToken);
+                    let customerPhone = providerParams.phone as string | undefined;
+                    if (!customerPhone) {
+                        const { data: uProf } = await rpcClient
+                            .from('profiles')
+                            .select('phone')
+                            .eq('id', userId)
+                            .maybeSingle();
+                        if (uProf?.phone) customerPhone = String(uProf.phone);
+                    }
+                    const billReqId = data.requestId || data['request-id'] || `Bill_${Date.now()}`;
+                    result = await bilalClient.payElectricity(
+                        providerParams.provider as string,
+                        providerParams.meterNumber as string,
+                        providerParams.amount as number,
+                        (providerParams.meterType as 'prepaid' | 'postpaid') || 'prepaid',
+                        billReqId,
+                        customerPhone
+                    );
+                } else {
+                    const ckClient = new ClubKonnectClient(ckUserId, ckApiKey);
+                    const bilalToCkDisco: Record<string, string> = {
+                        '1': '02', '2': '01', '3': '04', '4': '05', '5': '06',
+                        '6': '07', '7': '08', '8': '03', '9': '10', '10': '11',
+                    };
+                    const ckDisco = bilalToCkDisco[String(providerParams.provider)] || String(providerParams.provider);
+                    result = await ckClient.payElectricity(
+                        ckDisco,
+                        providerParams.meterNumber as string,
+                        providerParams.amount as number,
+                        (providerParams.meterType as 'prepaid' | 'postpaid') || 'prepaid',
+                        requestId
+                    );
+                }
             } else if (type === 'tv') {
                 const ckClient = new ClubKonnectClient(ckUserId, ckApiKey);
                 result = await ckClient.payCableTV(

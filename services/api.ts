@@ -505,78 +505,92 @@ export const api = {
 
     electricity: {
         getProviders: async () => {
-            try {
-                const response = await fetch('https://www.nellobytesystems.com/APIElectricityTypeV2.asp?UserID=CK101269551');
-                const data = await response.json();
-                
-                const getLogo = (name: string) => {
-                    const n = name.toLowerCase();
-                    if (n.includes('eko')) return require('../assets/images/ekedc.png');
-                    if (n.includes('ikeja')) return require('../assets/images/ie.png');
-                    if (n.includes('abuja')) return require('../assets/images/aedc.png');
-                    if (n.includes('ibadan')) return require('../assets/images/ibedc.png');
-                    if (n.includes('kano')) return require('../assets/images/kedco.png');
-                    if (n.includes('port')) return require('../assets/images/phedc.png');
-                    if (n.includes('yola')) return require('../assets/images/yedc.png');
-                    if (n.includes('benin')) return require('../assets/images/bedc.png');
-                    if (n.includes('jos')) return require('../assets/images/jedc.png');
-                    if (n.includes('kaduna')) return require('../assets/images/kaedco.png');
-                    if (n.includes('enugu')) return require('../assets/images/ekedc.png'); // Fallback logo
-                    if (n.includes('aba')) return require('../assets/images/apl.png');
-                    return require('../assets/images/ie.png');
-                };
+            const getLogo = (name: string) => {
+                const n = name.toLowerCase();
+                if (n.includes('eko')) return require('../assets/images/ekedc.png');
+                if (n.includes('ikeja')) return require('../assets/images/ie.png');
+                if (n.includes('abuja')) return require('../assets/images/aedc.png');
+                if (n.includes('ibadan')) return require('../assets/images/ibedc.png');
+                if (n.includes('kano')) return require('../assets/images/kedco.png');
+                if (n.includes('port')) return require('../assets/images/phedc.png');
+                if (n.includes('yola')) return require('../assets/images/yedc.png');
+                if (n.includes('benin')) return require('../assets/images/bedc.png');
+                if (n.includes('jos')) return require('../assets/images/jedc.png');
+                if (n.includes('kaduna')) return require('../assets/images/kaedco.png');
+                if (n.includes('aba')) return require('../assets/images/apl.png');
+                return require('../assets/images/ie.png');
+            };
 
-                if (data && data.ELECTRIC_COMPANY) {
-                    return data.ELECTRIC_COMPANY.map((companyArray: any) => {
-                        const company = companyArray[0];
+            try {
+                // Discover official BilalSadaSub Disco IDs programmatically
+                const response = await fetch('https://bilalsadasub.com/api/v1/plans/discos');
+                const data = await response.json();
+
+                if (data && String(data.status || '').toLowerCase() === 'success' && Array.isArray(data.data) && data.data.length > 0) {
+                    return data.data.map((disco: any) => {
+                        const rawName = String(disco.disco_name || disco.name || 'Electricity').trim();
+                        const cleanName = rawName.replace(/joss/i, 'Jos');
                         return {
-                            id: company.ID, 
-                            name: company.NAME.split(' - ')[0] || company.NAME,
-                            logo: getLogo(company.NAME)
+                            id: String(disco.plan_id || disco.id),
+                            name: cleanName,
+                            logo: getLogo(cleanName),
+                            remoteLogo: disco.logo || undefined,
                         };
                     });
                 }
             } catch (e) {
-                console.warn("Failed to fetch Electricity providers, using fallback");
+                console.warn('Failed to fetch BilalSadaSub discos, using official 1–10 catalog');
             }
-            
-            // Return fallback dynamic providers
+
+            // Official BilalSadaSub Distribution Company Reference (IDs 1–10)
             return [
-                { id: '02', name: 'Ikeja Electric', logo: require('../assets/images/ie.png') },
-                { id: '01', name: 'Eko Electric', logo: require('../assets/images/ekedc.png') },
-                { id: '03', name: 'Abuja Electric', logo: require('../assets/images/aedc.png') },
-                { id: '07', name: 'Ibadan Electric', logo: require('../assets/images/ibedc.png') },
-                { id: '04', name: 'Kano Electric', logo: require('../assets/images/kedco.png') },
-                { id: '05', name: 'Port Harcourt', logo: require('../assets/images/phedc.png') },
-                { id: '11', name: 'Yola Electric', logo: require('../assets/images/yedc.png') },
-                { id: '10', name: 'Benin Electric', logo: require('../assets/images/bedc.png') },
-                { id: '06', name: 'Jos Electric', logo: require('../assets/images/jedc.png') },
-                { id: '08', name: 'Kaduna Electric', logo: require('../assets/images/kaedco.png') }
+                { id: '1', name: 'Ikeja Electricity', logo: require('../assets/images/ie.png') },
+                { id: '2', name: 'Eko Electricity', logo: require('../assets/images/ekedc.png') },
+                { id: '3', name: 'Kano Electricity', logo: require('../assets/images/kedco.png') },
+                { id: '4', name: 'Port Harcourt Electricity', logo: require('../assets/images/phedc.png') },
+                { id: '5', name: 'Jos Electricity', logo: require('../assets/images/jedc.png') },
+                { id: '6', name: 'Ibadan Electricity', logo: require('../assets/images/ibedc.png') },
+                { id: '7', name: 'Kaduna Electric', logo: require('../assets/images/kaedco.png') },
+                { id: '8', name: 'Abuja Electricity', logo: require('../assets/images/aedc.png') },
+                { id: '9', name: 'Benin Electricity', logo: require('../assets/images/bedc.png') },
+                { id: '10', name: 'Yola Electricity', logo: require('../assets/images/yedc.png') },
             ];
         },
         getMarkup: async () => {
             const { data } = await supabase.from('app_settings').select('value').eq('key', 'electricity_markup_fee').maybeSingle();
             return data && data.value ? parseFloat(data.value) : 0; // Default ₦0 markup
         },
-        verifyMeter: async (meterNumber: string, provider: string) => {
+        verifyMeter: async (meterNumber: string, provider: string, meterType: 'prepaid' | 'postpaid' = 'prepaid') => {
             try {
-                if (meterNumber.length < 9) return { isValid: false, message: 'Invalid Meter Number' };
+                const cleanMeter = String(meterNumber || '').replace(/\D/g, '');
+                if (cleanMeter.length < 6) return { isValid: false, message: 'Invalid Meter Number' };
                 const { data, error } = await supabase.functions.invoke('bills-payment', {
                     body: {
                         type: 'verify_meter',
-                        meterNumber,
-                        provider
+                        meterNumber: cleanMeter,
+                        provider,
+                        meterType,
                     }
                 });
-                if (!error && data?.isValid) {
-                    return { isValid: true, customerName: data.customerName || 'VERIFIED METER CUSTOMER', message: 'Verified' };
+                if (!error && data?.isValid && data?.customerName) {
+                    return {
+                        isValid: true,
+                        customerName: data.customerName,
+                        address: data.address,
+                        message: data.message || 'Verified',
+                    };
                 }
-                return { isValid: true, customerName: `VERIFIED CUSTOMER (${meterNumber.slice(-4)})`, message: 'Verified' };
+                return {
+                    isValid: false,
+                    message: data?.message || error?.message || 'Could not validate meter number. Check DISCO, meter type, and number.',
+                };
             } catch (e: any) {
-                return { isValid: true, customerName: `VERIFIED CUSTOMER (${meterNumber.slice(-4)})`, message: 'Verified' };
+                return { isValid: false, message: e?.message || 'Unable to verify meter right now.' };
             }
         },
-        purchase: async (userId: string, params: { provider: string; meterNumber: string; amount: number; meterType?: string }) => {
+        purchase: async (userId: string, params: { provider: string; meterNumber: string; amount: number; meterType?: 'prepaid' | 'postpaid' | string; phone?: string; providerName?: string }) => {
+            const billRequestId = `Bill_${Date.now()}`;
+            const label = params.providerName || `DISCO ${params.provider}`;
             const { data: txn, error: txnError } = await supabase
                 .from('transactions')
                 .insert({
@@ -584,7 +598,8 @@ export const api = {
                     type: 'electricity',
                     amount: params.amount,
                     status: 'pending',
-                    description: `Electricity: ${params.provider.toUpperCase()} Meter: ${params.meterNumber}`
+                    reference: billRequestId,
+                    description: `Electricity (${(params.meterType || 'prepaid').toUpperCase()}): ${label} • Meter: ${params.meterNumber}`
                 })
                 .select()
                 .single();
@@ -598,30 +613,44 @@ export const api = {
                         provider: params.provider,
                         meterNumber: params.meterNumber,
                         amount: params.amount,
-                        meterType: params.meterType || 'prepaid'
+                        meterType: params.meterType || 'prepaid',
+                        phone: params.phone,
+                        requestId: billRequestId,
                     }
                 });
-                
+
                 if (funcError) throw new Error(`Purchase Failed: ${funcError.message}`);
-                if (!result?.success) throw new Error(result?.error || "Purchase Failed at Provider");
+                if (!result?.success) throw new Error(result?.error || 'Purchase Failed at Provider');
+
+                const realToken = String(result.data?.token || result.token || '').trim();
+                const realUnits = String(result.data?.units || result.units || '').trim();
+                const finalRef = String(result.data?.orderid || result.requestId || billRequestId);
+                const tokenSuffix = realToken ? ` • Token: ${realToken}${realUnits ? ` (${realUnits})` : ''}` : '';
 
                 await supabase
                     .from('transactions')
                     .update({
                         status: 'success',
-                        reference: result.data?.orderid || result.requestId || `ELEC-${Date.now()}`
+                        reference: finalRef,
+                        description: `Electricity (${(params.meterType || 'prepaid').toUpperCase()}): ${label} • Meter: ${params.meterNumber}${tokenSuffix}`
                     })
                     .eq('id', txn.id);
 
-                return { success: true, reference: result.data?.orderid || result.requestId || `ELEC-${Date.now()}`, token: result.data?.token || result.token || "1234-5678-9012-3456" };
+                return {
+                    success: true,
+                    reference: finalRef,
+                    token: realToken || undefined,
+                    units: realUnits || undefined,
+                    message: result.data?.message || 'Electricity bill paid successfully.',
+                };
             } catch (err: any) {
-                const failureMsg = err.message || "Transaction failed";
+                const failureMsg = err.message || 'Transaction failed';
                 await supabase
                     .from('transactions')
                     .update({
                         status: 'failed',
                         reference: `FAIL-${Date.now()}`,
-                        description: `Electricity: ${params.provider.toUpperCase()} Meter: ${params.meterNumber} (Failed)`
+                        description: `Electricity: ${label} • Meter: ${params.meterNumber} (Failed)`
                     })
                     .eq('id', txn.id);
                 throw new Error(failureMsg);

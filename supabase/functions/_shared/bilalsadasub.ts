@@ -308,4 +308,195 @@ export class BilalsadasubClient {
             throw new Error(data?.message || 'Failed to fetch live buyback rates');
         }
     }
+
+    /**
+     * Resolve Disco name or ID to official BilalSadaSub integer Disco ID (1–10):
+     * 1 = Ikeja Electricity
+     * 2 = Eko Electricity
+     * 3 = Kano Electricity
+     * 4 = Port Harcourt Electricity
+     * 5 = Jos Electricity
+     * 6 = Ibadan Electricity
+     * 7 = Kaduna Electric
+     * 8 = Abuja Electricity
+     * 9 = Benin Electricity
+     * 10 = Yola Electricity
+     */
+    resolveDiscoId(provider: string | number): number {
+        const raw = String(provider || '').trim().toLowerCase();
+        if (/^\d+$/.test(raw)) {
+            const num = parseInt(raw, 10);
+            if (num >= 1 && num <= 10) return num;
+        }
+        if (raw.includes('ikeja') || raw.includes('ikedc')) return 1;
+        if (raw.includes('eko') || raw.includes('ekedc')) return 2;
+        if (raw.includes('kano') || raw.includes('kedco')) return 3;
+        if (raw.includes('port') || raw.includes('phed')) return 4;
+        if (raw.includes('jos') || raw.includes('jed')) return 5;
+        if (raw.includes('ibadan') || raw.includes('ibedc')) return 6;
+        if (raw.includes('kaduna') || raw.includes('kaedco')) return 7;
+        if (raw.includes('abuja') || raw.includes('aedc')) return 8;
+        if (raw.includes('benin') || raw.includes('bedc')) return 9;
+        if (raw.includes('yola') || raw.includes('yedc')) return 10;
+        throw new Error(`Unsupported electricity disco: ${provider}`);
+    }
+
+    /**
+     * List Discos programmatically
+     * GET https://bilalsadasub.com/api/v1/plans/discos
+     */
+    async getDiscos() {
+        const res = await this.fetchWithTimeout(`${this.baseUrl}/api/v1/plans/discos`, {
+            method: 'GET',
+            headers: { 'Accept': 'application/json' },
+        }, 15000);
+        const data = await res.json().catch(() => null);
+        if (data && (String(data.status || '').toLowerCase() === 'success' || Array.isArray(data.data))) {
+            return Array.isArray(data.data) ? data.data : [];
+        }
+        throw new Error(data?.message || 'Failed to fetch electricity discos');
+    }
+
+    /**
+     * Validate Electricity Meter before charging
+     * GET https://bilalsadasub.com/api/bill/bill-validation?meter_number=...&disco=...&meter_type=...
+     */
+    async validateMeter(disco: string | number, meter: string, meterType: 'prepaid' | 'postpaid' = 'prepaid') {
+        const discoId = this.resolveDiscoId(disco);
+        const cleanMeter = String(meter || '').replace(/\D/g, '');
+        const cleanType = meterType === 'postpaid' ? 'postpaid' : 'prepaid';
+
+        const qs = new URLSearchParams({
+            meter_number: cleanMeter,
+            meter: cleanMeter,
+            disco: String(discoId),
+            meter_type: cleanType,
+        });
+
+        let res = await this.fetchWithTimeout(`${this.baseUrl}/api/bill/bill-validation?${qs.toString()}`, {
+            method: 'GET',
+            headers: this.getHeaders(),
+        }, 18000);
+
+        if (res.status === 404 || res.status === 405) {
+            res = await this.fetchWithTimeout(`${this.baseUrl}/api/bill/bill-validation`, {
+                method: 'POST',
+                headers: this.getHeaders(),
+                body: JSON.stringify({
+                    disco: discoId,
+                    meter_type: cleanType,
+                    meter: cleanMeter,
+                    meter_number: cleanMeter,
+                }),
+            }, 18000);
+        }
+
+        const data = await res.json().catch(() => null);
+        const statusLower = String(data?.status || '').toLowerCase();
+        const name = String(
+            data?.name ||
+            data?.customer_name ||
+            data?.customerName ||
+            data?.Customer_Name ||
+            data?.data?.name ||
+            data?.data?.customer_name ||
+            ''
+        ).trim();
+
+        const address = String(
+            data?.address ||
+            data?.customer_address ||
+            data?.data?.address ||
+            ''
+        ).trim();
+
+        if (data && statusLower !== 'fail' && statusLower !== 'error' && name && !name.toLowerCase().includes('invalid')) {
+            return {
+                isValid: true,
+                customerName: name,
+                address: address || undefined,
+                message: data?.message || 'Meter validated successfully',
+            };
+        }
+
+        throw new Error(data?.message || data?.error || 'Could not validate meter number for selected disco');
+    }
+
+    /**
+     * Pay Electricity Bill (Prepaid or Postpaid)
+     * POST https://bilalsadasub.com/api/bill
+     */
+    async payElectricity(
+        disco: string | number,
+        meter: string,
+        amount: number,
+        meterType: 'prepaid' | 'postpaid',
+        requestId: string,
+        phone?: string
+    ) {
+        const discoId = this.resolveDiscoId(disco);
+        const cleanMeter = String(meter || '').replace(/\D/g, '');
+        const cleanType = meterType === 'postpaid' ? 'postpaid' : 'prepaid';
+        const intAmount = Math.round(Number(amount || 0));
+
+        if (!cleanMeter || cleanMeter.length < 6) {
+            throw new Error('Invalid meter or account number.');
+        }
+        if (!Number.isFinite(intAmount) || intAmount < 500 || intAmount > 500000) {
+            throw new Error('Electricity amount must be between ₦500 and ₦500,000.');
+        }
+
+        const payload: Record<string, any> = {
+            disco: discoId,
+            meter_type: cleanType,
+            meter: cleanMeter,
+            amount: intAmount,
+            'request-id': requestId,
+        };
+
+        const formattedPhone = phone ? this.cleanPhone(phone) : '';
+        if (formattedPhone && formattedPhone.length === 11) {
+            payload.phone = formattedPhone;
+        }
+
+        console.log(`[Bilalsadasub] Dispatching Electricity Bill: Disco=${discoId}, Type=${cleanType}, Meter=${cleanMeter}, Amount=₦${intAmount}, ReqId=${requestId}`);
+
+        let res = await this.fetchWithTimeout(`${this.baseUrl}/api/bill`, {
+            method: 'POST',
+            headers: this.getHeaders(),
+            body: JSON.stringify(payload),
+        }, 30000);
+
+        if (res.status === 404 || res.status === 405) {
+            res = await this.fetchWithTimeout(`${this.baseUrl}/api/bill/`, {
+                method: 'POST',
+                headers: this.getHeaders(),
+                body: JSON.stringify(payload),
+            }, 30000);
+        }
+
+        const data = await res.json().catch(() => null);
+        console.log(`[Bilalsadasub] Electricity Response (HTTP ${res.status}):`, JSON.stringify(data));
+
+        const statusStr = String(data?.status || data?.Status || '').toLowerCase();
+        const isSuccess = Boolean(
+            data &&
+            (statusStr === 'success' || statusStr === 'successful' || statusStr === 'completed' || data.success === true)
+        );
+
+        if (isSuccess) {
+            return {
+                status: 'ORDER_COMPLETED',
+                orderid: String(data['request-id'] || data.transid || data.ident || requestId),
+                message: data.message || 'Electricity bill paid successfully.',
+                token: data.token ? String(data.token).trim() : (data.metertoken ? String(data.metertoken).trim() : ''),
+                units: data.units ? String(data.units).trim() : '',
+                amount: Number(data.amount || intAmount),
+                oldbal: data.oldbal,
+                newbal: data.newbal,
+            };
+        }
+
+        throw new Error(data?.message || data?.error || data?.detail || `Electricity payment failed (HTTP ${res.status})`);
+    }
 }

@@ -122,6 +122,7 @@ function BillsScreenContent() {
         meterType?: string;
         packageName?: string;
         token?: string;
+        units?: string;
         reference: string;
     } | null>(null);
 
@@ -420,7 +421,7 @@ function BillsScreenContent() {
 
         try {
             const res = category === 'electricity'
-                ? await api.electricity.verifyMeter(currentId, currentProv)
+                ? await api.electricity.verifyMeter(currentId, currentProv, meterType)
                 : await api.tv.verifySmartCard(currentId, currentProv);
 
             if (res.isValid) {
@@ -525,8 +526,8 @@ function BillsScreenContent() {
             );
             return;
         }
-        if (category === 'electricity' && numAmount < 500) {
-            showAlert('Minimum ₦500', 'Minimum electricity token purchase is ₦500.', 'error');
+        if (category === 'electricity' && (numAmount < 500 || numAmount > 500000)) {
+            showAlert('Amount Out of Range', 'Electricity bill amount must be between ₦500 and ₦500,000.', 'error');
             return;
         }
         if (category === 'tv' && !selectedPackage) {
@@ -559,6 +560,7 @@ function BillsScreenContent() {
             if (category === 'electricity') {
                 result = await api.electricity.purchase(user.id, {
                     provider,
+                    providerName: selectedProviderObj?.name,
                     meterNumber: customerId,
                     amount: numAmount,
                     meterType,
@@ -578,11 +580,12 @@ function BillsScreenContent() {
                 const provLabel = selectedProviderObj?.name || provider.toUpperCase();
                 const refId = String(result?.reference || result?.data?.orderid || `BILL-${Date.now()}`);
                 const elecToken = result?.token || result?.data?.metertoken || result?.data?.token || '';
+                const elecUnits = result?.units || result?.data?.units || '';
 
                 await createAppNotification(
                     user.id,
                     `${category === 'electricity' ? 'Electricity' : 'Cable TV'} Payment Successful`,
-                    `Paid ₦${numAmount.toLocaleString()} for ${provLabel} (${customerId}).${elecToken ? ` Token: ${elecToken}` : ''}`,
+                    `Paid ₦${numAmount.toLocaleString()} for ${provLabel} (${customerId}).${elecToken ? ` Token: ${elecToken}${elecUnits ? ` (${elecUnits})` : ''}` : ''}`,
                     'bills',
                     'normal',
                     { route: '/(app)/history' }
@@ -599,6 +602,7 @@ function BillsScreenContent() {
                     meterType: category === 'electricity' ? meterType.toUpperCase() : undefined,
                     packageName: category === 'tv' ? selectedPackage?.name : undefined,
                     token: elecToken ? String(elecToken) : undefined,
+                    units: elecUnits ? String(elecUnits) : undefined,
                     reference: refId,
                 });
             } else {
@@ -1906,17 +1910,26 @@ function BillsScreenContent() {
                                     <Ionicons name="checkmark-done" size={32} color="#FFFFFF" />
                                 </LinearGradient>
                                 <Text style={{ fontSize: 18, fontWeight: '900', color: '#0D1B3E' }}>
-                                    {receiptData.category === 'electricity' ? 'Electricity Token Ready!' : 'Cable TV Renewed!'}
+                                    {receiptData.category === 'electricity'
+                                        ? (receiptData.token ? 'Electricity Token Ready!' : 'Electricity Bill Settled!')
+                                        : 'Cable TV Renewed!'}
                                 </Text>
                                 <Text style={{ fontSize: 12, color: '#64748B', marginTop: 3 }}>
                                     {receiptData.providerName} • ₦{receiptData.amount.toLocaleString()}
                                 </Text>
                             </View>
 
-                            {/* Highlighted 20-Digit PHCN Meter Token Box */}
+                            {/* Highlighted 20-Digit PHCN Meter Token & Units Box */}
                             {receiptData.token && (
                                 <View style={{ backgroundColor: '#FFFBEB', borderRadius: 16, padding: 14, borderWidth: 1.5, borderColor: '#F59E0B', marginBottom: 12, alignItems: 'center' }}>
-                                    <Text style={{ fontSize: 9.5, fontWeight: '900', color: '#B45309', letterSpacing: 1 }}>20-DIGIT METER TOKEN</Text>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                        <Text style={{ fontSize: 9.5, fontWeight: '900', color: '#B45309', letterSpacing: 1 }}>20-DIGIT METER TOKEN</Text>
+                                        {receiptData.units ? (
+                                            <View style={{ backgroundColor: '#DCFCE7', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
+                                                <Text style={{ fontSize: 9.5, fontWeight: '900', color: '#15803D' }}>{receiptData.units}</Text>
+                                            </View>
+                                        ) : null}
+                                    </View>
                                     <Text style={{ fontSize: 18, fontWeight: '900', color: '#0D1B3E', letterSpacing: 1.4, marginVertical: 6, textAlign: 'center' }}>
                                         {formatMeterToken(receiptData.token)}
                                     </Text>
