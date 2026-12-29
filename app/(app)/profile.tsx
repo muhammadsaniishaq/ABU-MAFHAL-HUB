@@ -7,7 +7,7 @@ import { Stack, useRouter } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { supabase, forceSignOut } from '../../services/supabase';
-import { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
@@ -61,6 +61,60 @@ const L = {
     purpleBorder: '#DDD6FE'
 };
 
+// 3D Tactile Luxury Glass Icon Orb (Memoized for 60fps)
+const Luxury3DIcon = React.memo(({
+    name,
+    colors,
+    iconColor = '#FFFFFF',
+    size = 38,
+    iconSize = 18,
+    borderColor = 'rgba(255,255,255,0.28)',
+}: {
+    name: keyof typeof Ionicons.glyphMap;
+    colors: [string, string];
+    iconColor?: string;
+    size?: number;
+    iconSize?: number;
+    borderColor?: string;
+}) => (
+    <LinearGradient
+        colors={colors}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={{
+            width: size,
+            height: size,
+            borderRadius: size * 0.34,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 1,
+            borderColor,
+            shadowColor: colors[0],
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.28,
+            shadowRadius: 6,
+            elevation: 4,
+            overflow: 'hidden',
+        }}
+    >
+        {/* Top 3D Glass Highlight */}
+        <View
+            pointerEvents="none"
+            style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                height: '45%',
+                backgroundColor: 'rgba(255,255,255,0.18)',
+                borderTopLeftRadius: size * 0.34,
+                borderTopRightRadius: size * 0.34,
+            }}
+        />
+        <Ionicons name={name} size={iconSize} color={iconColor} />
+    </LinearGradient>
+));
+
 export default function UserProfileScreen() {
     const insets = useSafeAreaInsets();
     const router = useRouter();
@@ -97,6 +151,15 @@ export default function UserProfileScreen() {
     const [showSwitchModal, setShowSwitchModal] = useState(false);
     const [switchingAccount, setSwitchingAccount] = useState(false);
     const heroShimmer = useRef(new Animated.Value(-1)).current;
+    const contentFade = useRef(new Animated.Value(0)).current;
+    const contentSlide = useRef(new Animated.Value(12)).current;
+
+    useEffect(() => {
+        Animated.parallel([
+            Animated.timing(contentFade, { toValue: 1, duration: 360, useNativeDriver: true }),
+            Animated.timing(contentSlide, { toValue: 0, duration: 360, useNativeDriver: true }),
+        ]).start();
+    }, [contentFade, contentSlide]);
 
     useEffect(() => {
         if (Platform.OS === 'web') return;
@@ -454,675 +517,766 @@ export default function UserProfileScreen() {
     };
 
     const refLink = `https://abumafhal.com.ng/signup?ref=${profile?.referral_code || profile?.username || profile?.custom_id || ''}`;
+    const memberYear = profile?.created_at ? new Date(profile.created_at).getFullYear() : null;
+    const otherSavedCount = savedAccounts.filter((a) => a.id !== currentUserId).length;
 
     return (
-        <View style={{ flex: 1, backgroundColor: L.bg, alignItems: 'center' }}>
+        <View style={{ flex: 1, backgroundColor: '#EEF2F8', alignItems: 'center' }}>
             <Stack.Screen options={{ headerShown: false }} />
             <StatusBar style="light" />
 
             {/* Executive Viewport Shell (100% on Mobile, Max 920px on Web/Tablet) */}
-            <View style={{ flex: 1, width: '100%', maxWidth: 920, backgroundColor: L.bg }}>
+            <View style={{ flex: 1, width: '100%', maxWidth: 920, backgroundColor: '#EEF2F8' }}>
                 
-                {/* Micro Toast */}
+                {/* Luxury Micro Toast */}
                 {toastMsg && (
                     <View style={{ 
                         position: 'absolute', 
-                        top: insets.top + 8, 
+                        top: insets.top + 10, 
                         left: 16, 
                         right: 16, 
                         zIndex: 99, 
-                        backgroundColor: L.navyHeader, 
-                        borderColor: L.gold, 
+                        backgroundColor: '#060B1E', 
+                        borderColor: '#F5A623', 
                         borderWidth: 1.2, 
-                        borderRadius: 12, 
+                        borderRadius: 14, 
                         paddingHorizontal: 14, 
-                        paddingVertical: 8, 
+                        paddingVertical: 10, 
                         flexDirection: 'row', 
                         alignItems: 'center', 
                         gap: 8, 
-                        shadowColor: '#000',
-                        shadowOffset: { width: 0, height: 3 },
-                        shadowOpacity: 0.2,
-                        shadowRadius: 5,
-                        elevation: 10 
+                        shadowColor: '#060B1E',
+                        shadowOffset: { width: 0, height: 6 },
+                        shadowOpacity: 0.35,
+                        shadowRadius: 12,
+                        elevation: 12 
                     }}>
-                        <Ionicons name="sparkles" size={15} color={L.gold} />
-                        <Text style={{ color: L.goldBg, fontWeight: '700', fontSize: 12, flex: 1 }}>{toastMsg}</Text>
+                        <Ionicons name="sparkles" size={16} color="#F5A623" />
+                        <Text style={{ color: '#FFFBEB', fontWeight: '800', fontSize: 12.5, flex: 1 }}>{toastMsg}</Text>
                     </View>
                 )}
 
-                {/* 1. ROYAL MIDNIGHT & 24K GOLD HEADER (Fixed Top) */}
+                {/* 1. ROYAL OBSIDIAN & 24K GOLD LUXURY CROWN HEADER */}
                 <LinearGradient
-                    colors={['#060B1E', '#0D1636', '#142258']}
+                    colors={['#040817', '#0B1536', '#162862']}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
                     style={{ 
-                        paddingTop: insets.top + 4, 
-                        paddingBottom: 12, 
+                        paddingTop: insets.top + 6, 
+                        paddingBottom: 18, 
                         paddingHorizontal: 16, 
-                        borderBottomLeftRadius: 22, 
-                        borderBottomRightRadius: 22, 
+                        borderBottomLeftRadius: 28, 
+                        borderBottomRightRadius: 28, 
                         borderBottomWidth: 1.6, 
-                        borderColor: L.goldBorder,
-                        shadowColor: '#060B1E',
-                        shadowOffset: { width: 0, height: 4 },
-                        shadowOpacity: 0.2,
-                        shadowRadius: 10,
-                        elevation: 8,
+                        borderColor: 'rgba(245, 166, 35, 0.55)',
+                        shadowColor: '#040817',
+                        shadowOffset: { width: 0, height: 8 },
+                        shadowOpacity: 0.32,
+                        shadowRadius: 16,
+                        elevation: 12,
                         zIndex: 10,
                         overflow: 'hidden',
                     }}
                 >
-                    {/* 3D Animated Shimmer & Sweeping Gold Ribbon Decorations */}
+                    {/* 3D Luxury Ambient Gold Orbs & Shimmer Sweep */}
                     <LinearGradient
-                        colors={['rgba(245, 166, 35, 0.35)', 'rgba(217, 119, 6, 0.05)']}
+                        colors={['rgba(245, 166, 35, 0.32)', 'rgba(217, 119, 6, 0.02)']}
                         start={{ x: 0, y: 1 }}
                         end={{ x: 1, y: 0 }}
                         pointerEvents="none"
-                        style={{ position: 'absolute', right: -40, bottom: -25, width: 220, height: 110, borderRadius: 55, transform: [{ rotate: '-18deg' }] }}
+                        style={{ position: 'absolute', right: -45, bottom: -30, width: 240, height: 125, borderRadius: 65, transform: [{ rotate: '-18deg' }] }}
                     />
-                    <View pointerEvents="none" style={{ position: 'absolute', right: -30, top: -30, width: 130, height: 130, borderRadius: 65, borderWidth: 12, borderColor: 'rgba(245, 166, 35, 0.12)' }} />
-                    <View pointerEvents="none" style={{ position: 'absolute', left: -24, bottom: -28, width: 90, height: 90, borderRadius: 45, backgroundColor: 'rgba(255, 255, 255, 0.04)' }} />
+                    <View pointerEvents="none" style={{ position: 'absolute', right: -26, top: -32, width: 140, height: 140, borderRadius: 70, borderWidth: 14, borderColor: 'rgba(245, 166, 35, 0.11)' }} />
+                    <View pointerEvents="none" style={{ position: 'absolute', left: -30, bottom: -34, width: 110, height: 110, borderRadius: 55, backgroundColor: 'rgba(59, 130, 246, 0.08)' }} />
                     <Animated.View
                         pointerEvents="none"
                         style={{
                             position: 'absolute',
-                            top: -60,
-                            bottom: -60,
-                            width: 70,
-                            backgroundColor: 'rgba(255, 255, 255, 0.07)',
+                            top: -70,
+                            bottom: -70,
+                            width: 75,
+                            backgroundColor: 'rgba(255, 255, 255, 0.06)',
                             transform: [
-                                { translateX: heroShimmer.interpolate({ inputRange: [-1, 1.5], outputRange: [-220, 420] }) },
+                                { translateX: heroShimmer.interpolate({ inputRange: [-1, 1.5], outputRange: [-220, 460] }) },
                                 { rotate: '22deg' },
                             ],
                         }}
                     />
-                    {/* Header Navigation Bar */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+
+                    {/* Top Glass Navigation Row */}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
                         <TouchableOpacity 
                             onPress={() => router.back()} 
+                            activeOpacity={0.8}
                             style={{ 
-                                width: 32, 
-                                height: 32, 
-                                borderRadius: 9, 
-                                backgroundColor: 'rgba(255,255,255,0.08)', 
+                                width: 36, 
+                                height: 36, 
+                                borderRadius: 12, 
+                                backgroundColor: 'rgba(255,255,255,0.09)', 
                                 borderWidth: 1, 
-                                borderColor: L.goldBorder, 
+                                borderColor: 'rgba(245, 166, 35, 0.35)', 
                                 alignItems: 'center',
                                 justifyContent: 'center',
                             }}
                         >
-                            <Ionicons name="arrow-back" size={16} color="#FFFFFF" />
+                            <Ionicons name="chevron-back" size={18} color="#FFFFFF" />
                         </TouchableOpacity>
 
                         <View style={{ alignItems: 'center' }}>
                             <Image
                                 source={require('../../assets/images/abumafhal_sub_3d.png')}
-                                style={{ width: 150, height: 36 }}
+                                style={{ width: 148, height: 34 }}
                                 resizeMode="contain"
                             />
-                            <Text style={{ fontSize: 10, fontWeight: '700', color: '#E2E8F0', letterSpacing: 0.6, marginTop: -2 }}>
-                                Profile Hub
-                            </Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: -2 }}>
+                                <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#F5A623' }} />
+                                <Text style={{ fontSize: 9.5, fontWeight: '800', color: '#FCD34D', letterSpacing: 1.4, textTransform: 'uppercase' }}>
+                                    Executive Profile
+                                </Text>
+                                <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#F5A623' }} />
+                            </View>
                         </View>
 
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                             <TouchableOpacity 
                                 onPress={() => router.push('/notifications')} 
+                                activeOpacity={0.8}
                                 style={{ 
-                                    width: 32, 
-                                    height: 32, 
-                                    borderRadius: 9, 
-                                    backgroundColor: 'rgba(255,255,255,0.08)', 
+                                    width: 36, 
+                                    height: 36, 
+                                    borderRadius: 12, 
+                                    backgroundColor: 'rgba(255,255,255,0.09)', 
                                     alignItems: 'center', 
                                     justifyContent: 'center', 
                                     borderWidth: 1, 
                                     borderColor: 'rgba(255,255,255,0.18)' 
                                 }}
-                                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                             >
-                                <Ionicons name="notifications-outline" size={16} color="#FFFFFF" />
+                                <Ionicons name="notifications-outline" size={17} color="#FFFFFF" />
                                 {unreadCount > 0 && (
-                                    <View style={{ position: 'absolute', top: 4, right: 4, backgroundColor: L.gold, width: 7, height: 7, borderRadius: 3.5 }} />
+                                    <View style={{ position: 'absolute', top: 6, right: 6, backgroundColor: '#F5A623', width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: '#0B1536' }} />
                                 )}
                             </TouchableOpacity>
 
                             <TouchableOpacity 
                                 onPress={() => router.push('/edit-profile')} 
+                                activeOpacity={0.8}
                                 style={{ 
-                                    width: 32, 
-                                    height: 32, 
-                                    borderRadius: 9, 
-                                    backgroundColor: 'rgba(255,255,255,0.08)', 
+                                    width: 36, 
+                                    height: 36, 
+                                    borderRadius: 12, 
+                                    backgroundColor: 'rgba(245,166,35,0.16)', 
                                     alignItems: 'center', 
                                     justifyContent: 'center', 
                                     borderWidth: 1, 
-                                    borderColor: L.goldBorder 
+                                    borderColor: 'rgba(245, 166, 35, 0.55)' 
                                 }}
-                                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                             >
-                                <Ionicons name="pencil" size={14} color={L.gold} />
+                                <Ionicons name="create-outline" size={17} color="#FCD34D" />
                             </TouchableOpacity>
                         </View>
                     </View>
 
-                    {/* User Identity Hero Row */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    {/* Luxury Identity Hero Stage */}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
                         <View style={{ position: 'relative' }}>
+                            {/* 24K Gold Double Halo Ring */}
                             <LinearGradient
-                                colors={[L.goldLight, L.gold, L.goldDk]}
-                                style={{ width: 54, height: 54, borderRadius: 27, padding: 2, alignItems: 'center', justifyContent: 'center' }}
+                                colors={['#FEF08A', '#F5A623', '#B45309']}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 1 }}
+                                style={{
+                                    width: 68,
+                                    height: 68,
+                                    borderRadius: 34,
+                                    padding: 2.5,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    shadowColor: '#F5A623',
+                                    shadowOffset: { width: 0, height: 4 },
+                                    shadowOpacity: 0.4,
+                                    shadowRadius: 10,
+                                    elevation: 8,
+                                }}
                             >
-                                <View style={{ width: 50, height: 50, borderRadius: 25, overflow: 'hidden', backgroundColor: L.navyHeader }}>
+                                <View style={{ width: 63, height: 63, borderRadius: 31.5, overflow: 'hidden', backgroundColor: '#060B1E', borderWidth: 2, borderColor: '#0B1536' }}>
                                     {profile?.avatar_url && typeof profile.avatar_url === 'string' && profile.avatar_url.trim().length > 5 ? (
                                         <Image source={{ uri: profile.avatar_url }} style={{ width: '100%', height: '100%' }} />
                                     ) : (
-                                        <View style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', backgroundColor: L.navyMid }}>
-                                            <Text style={{ fontSize: 18, fontWeight: '800', color: L.gold }}>
+                                        <LinearGradient colors={['#142258', '#09112A']} style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }}>
+                                            <Text style={{ fontSize: 22, fontWeight: '900', color: '#F5A623' }}>
                                                 {profile?.full_name?.charAt(0).toUpperCase() || 'U'}
                                             </Text>
-                                        </View>
+                                        </LinearGradient>
                                     )}
                                 </View>
                             </LinearGradient>
 
                             <TouchableOpacity 
                                 onPress={pickImage} 
+                                activeOpacity={0.85}
                                 style={{ 
                                     position: 'absolute', 
-                                    bottom: -2, 
-                                    right: -2, 
-                                    backgroundColor: L.gold, 
-                                    width: 19, 
-                                    height: 19, 
-                                    borderRadius: 9.5, 
+                                    bottom: -1, 
+                                    right: -1, 
+                                    backgroundColor: '#F5A623', 
+                                    width: 24, 
+                                    height: 24, 
+                                    borderRadius: 12, 
                                     alignItems: 'center', 
                                     justifyContent: 'center', 
-                                    borderWidth: 1.5, 
-                                    borderColor: L.navyHeader 
+                                    borderWidth: 2, 
+                                    borderColor: '#0B1536',
+                                    shadowColor: '#000',
+                                    shadowOffset: { width: 0, height: 2 },
+                                    shadowOpacity: 0.3,
+                                    shadowRadius: 3,
+                                    elevation: 4,
                                 }}
                                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                             >
                                 {uploading ? (
-                                    <ActivityIndicator size="small" color={L.navyHeader} />
+                                    <ActivityIndicator size="small" color="#060B1E" />
                                 ) : (
-                                    <Ionicons name="camera" size={10} color={L.navyHeader} />
+                                    <Ionicons name="camera" size={12} color="#060B1E" />
                                 )}
                             </TouchableOpacity>
                         </View>
 
                         <View style={{ flex: 1 }}>
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                <Text style={{ color: '#FFFFFF', fontSize: 14.5, fontWeight: '800' }} numberOfLines={1}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <Text style={{ color: '#FFFFFF', fontSize: 16.5, fontWeight: '900', letterSpacing: 0.2 }} numberOfLines={1}>
                                     {profile?.full_name || 'System User'}
                                 </Text>
-                                {profile?.role === 'admin' ? (
-                                    <View style={{ backgroundColor: L.gold, paddingHorizontal: 5, paddingVertical: 1.5, borderRadius: 4 }}>
-                                        <Text style={{ color: L.navyHeader, fontSize: 7.5, fontWeight: '900' }}>ADMIN</Text>
-                                    </View>
+                                {profile?.role === 'admin' || profile?.role === 'super_admin' ? (
+                                    <LinearGradient
+                                        colors={['#FCD34D', '#D97706']}
+                                        start={{ x: 0, y: 0 }}
+                                        end={{ x: 1, y: 0 }}
+                                        style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5 }}
+                                    >
+                                        <Text style={{ color: '#060B1E', fontSize: 8, fontWeight: '900', letterSpacing: 0.6 }}>EXECUTIVE</Text>
+                                    </LinearGradient>
                                 ) : (
-                                    <Ionicons name="checkmark-circle" size={14} color={L.emerald} />
+                                    <Ionicons name="checkmark-circle" size={16} color="#34D399" />
                                 )}
                             </View>
 
-                            <Text style={{ color: '#CBD5E1', fontSize: 10, fontWeight: '600', marginTop: 1 }} numberOfLines={1}>
-                                {profile?.email || 'No Email Set'} {profile?.phone ? `• ${profile.phone}` : ''}
+                            <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '600', marginTop: 2 }} numberOfLines={1}>
+                                {profile?.email || 'No Email Set'}{profile?.phone ? ` • ${profile.phone}` : ''}
                             </Text>
 
-                            {/* Copyable ID & KYC Pill Row */}
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                            {/* Interactive Luxury Badges Row */}
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 7, flexWrap: 'wrap' }}>
                                 <TouchableOpacity 
                                     onPress={() => copyToClipboard(profile?.custom_id || profile?.username, 'User ID')} 
+                                    activeOpacity={0.8}
                                     style={{ 
-                                        backgroundColor: 'rgba(255,255,255,0.12)', 
-                                        paddingHorizontal: 6.5, 
-                                        paddingVertical: 2, 
-                                        borderRadius: 5, 
+                                        backgroundColor: 'rgba(255,255,255,0.11)', 
+                                        paddingHorizontal: 8, 
+                                        paddingVertical: 3.5, 
+                                        borderRadius: 8, 
+                                        borderWidth: 1,
+                                        borderColor: 'rgba(255,255,255,0.14)',
                                         flexDirection: 'row', 
                                         alignItems: 'center', 
-                                        gap: 3 
+                                        gap: 4 
                                     }}
                                 >
-                                    <Ionicons name="copy-outline" size={9.5} color={L.gold} />
-                                    <Text style={{ color: L.gold, fontSize: 8.5, fontWeight: '800' }}>
-                                        ID: {profile?.custom_id || profile?.username || 'AM-USER'}
+                                    <Ionicons name="copy-outline" size={10} color="#FCD34D" />
+                                    <Text style={{ color: '#FCD34D', fontSize: 9.5, fontWeight: '800' }}>
+                                        {profile?.custom_id || profile?.username || 'AM-USER'}
                                     </Text>
                                 </TouchableOpacity>
 
                                 <TouchableOpacity 
                                     onPress={() => router.push('/kyc')} 
+                                    activeOpacity={0.8}
                                     style={{ 
-                                        backgroundColor: Number(profile?.kyc_tier || 0) >= 2 ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 166, 35, 0.2)', 
-                                        paddingHorizontal: 6.5, 
-                                        paddingVertical: 2, 
-                                        borderRadius: 5, 
+                                        backgroundColor: Number(profile?.kyc_tier || 0) >= 2 ? 'rgba(16, 185, 129, 0.22)' : 'rgba(245, 166, 35, 0.20)', 
+                                        paddingHorizontal: 8, 
+                                        paddingVertical: 3.5, 
+                                        borderRadius: 8, 
                                         borderWidth: 1, 
-                                        borderColor: Number(profile?.kyc_tier || 0) >= 2 ? L.emeraldBorder : L.goldBorder,
+                                        borderColor: Number(profile?.kyc_tier || 0) >= 2 ? 'rgba(52, 211, 153, 0.55)' : 'rgba(245, 166, 35, 0.55)',
                                         flexDirection: 'row',
                                         alignItems: 'center',
-                                        gap: 3
+                                        gap: 4
                                     }}
                                 >
                                     <Ionicons 
                                         name={Number(profile?.kyc_tier || 0) >= 2 ? "shield-checkmark" : "shield-outline"} 
-                                        size={9.5} 
-                                        color={Number(profile?.kyc_tier || 0) >= 2 ? L.emerald : L.gold} 
+                                        size={10} 
+                                        color={Number(profile?.kyc_tier || 0) >= 2 ? '#34D399' : '#FCD34D'} 
                                     />
-                                    <Text style={{ color: Number(profile?.kyc_tier || 0) >= 2 ? L.emerald : L.gold, fontSize: 8.5, fontWeight: '800' }}>
+                                    <Text style={{ color: Number(profile?.kyc_tier || 0) >= 2 ? '#34D399' : '#FCD34D', fontSize: 9.5, fontWeight: '800' }}>
                                         {tierLimitText(profile?.kyc_tier)}
                                     </Text>
                                 </TouchableOpacity>
+
+                                {memberYear && !Number.isNaN(memberYear) && (
+                                    <View style={{ backgroundColor: 'rgba(255,255,255,0.07)', paddingHorizontal: 7, paddingVertical: 3.5, borderRadius: 8 }}>
+                                        <Text style={{ color: '#94A3B8', fontSize: 9, fontWeight: '700' }}>Est. {memberYear}</Text>
+                                    </View>
+                                )}
                             </View>
                         </View>
                     </View>
                 </LinearGradient>
 
-                {/* 2. BODY CONTENT (Clears Floating Bottom Tab Bar & Android System Navigation Bar) */}
+                {/* 2. LUXURY BODY CONTENT (Clears Floating Bottom Tab Bar & Android System Navigation Bar) */}
                 <ScrollView 
                     style={{ flex: 1 }} 
                     bounces={false}
                     showsVerticalScrollIndicator={false} 
                     contentContainerStyle={{ 
                         flexGrow: 1, 
-                        gap: 10,
-                        paddingHorizontal: 12,
-                        paddingTop: 10,
-                        paddingBottom: Math.max(insets.bottom + 140, 155) 
+                        gap: 13,
+                        paddingHorizontal: 14,
+                        paddingTop: 14,
+                        paddingBottom: Math.max(insets.bottom + 145, 160) 
                     }}
                     refreshControl={
                         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={L.gold} />
                     }
                 >
-                    {/* PANEL A: DARK NAVY GOLD-BORDERED WALLET CARD */}
+                    <Animated.View style={{ opacity: contentFade, transform: [{ translateY: contentSlide }], gap: 13 }}>
+                    {/* PANEL A: 3D HOLOGRAPHIC OBSIDIAN & 24K GOLD VAULT CARD */}
                     <LinearGradient
-                        colors={['#0B1636', '#142456']}
+                        colors={['#060D24', '#0E1C44', '#162C68']}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 1 }}
                         style={{
-                            borderRadius: 18,
-                            padding: 14,
+                            borderRadius: 22,
+                            padding: 16,
                             borderWidth: 1.5,
-                            borderColor: '#D4941A',
-                            shadowColor: '#070E24',
-                            shadowOffset: { width: 0, height: 6 },
-                            shadowOpacity: 0.22,
-                            shadowRadius: 10,
-                            elevation: 6,
+                            borderColor: 'rgba(245, 166, 35, 0.65)',
+                            shadowColor: '#050B1C',
+                            shadowOffset: { width: 0, height: 10 },
+                            shadowOpacity: 0.28,
+                            shadowRadius: 16,
+                            elevation: 9,
+                            overflow: 'hidden',
                         }}
                     >
-                        {/* Balance & Stats Row */}
-                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 12, borderBottomWidth: 1, borderColor: 'rgba(255,255,255,0.10)' }}>
+                        {/* Subtle Luxury Metallic Glow Rings */}
+                        <View pointerEvents="none" style={{ position: 'absolute', right: -36, top: -36, width: 130, height: 130, borderRadius: 65, borderWidth: 18, borderColor: 'rgba(245,166,35,0.08)' }} />
+                        <View pointerEvents="none" style={{ position: 'absolute', left: -24, bottom: -28, width: 95, height: 95, borderRadius: 48, backgroundColor: 'rgba(245,166,35,0.06)' }} />
+
+                        {/* Balance & Live Status Row */}
+                        <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingBottom: 14, borderBottomWidth: 1, borderColor: 'rgba(255,255,255,0.10)' }}>
                             <View>
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                    <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 10.5, fontWeight: '700' }}>
-                                        Wallet Balance
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                    <Ionicons name="diamond" size={11} color="#F5A623" />
+                                    <Text style={{ color: 'rgba(255,255,255,0.72)', fontSize: 10, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase' }}>
+                                        Vault Balance
                                     </Text>
-                                    <TouchableOpacity onPress={() => setShowBalance(!showBalance)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                                        <Ionicons name={showBalance ? 'eye-outline' : 'eye-off-outline'} size={13} color="rgba(255,255,255,0.75)" />
+                                    <TouchableOpacity
+                                        onPress={() => setShowBalance(!showBalance)}
+                                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                        style={{ backgroundColor: 'rgba(255,255,255,0.10)', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}
+                                    >
+                                        <Ionicons name={showBalance ? 'eye-outline' : 'eye-off-outline'} size={12} color="#FCD34D" />
                                     </TouchableOpacity>
                                 </View>
-                                <Text style={{ color: '#FFFFFF', fontSize: 21, fontWeight: '900', marginTop: 2 }}>
+                                <Text style={{ color: '#FFFFFF', fontSize: 25, fontWeight: '900', marginTop: 4, letterSpacing: 0.3 }}>
                                     {showBalance ? `₦${Number(profile?.balance || 0).toLocaleString('en-NG', { minimumFractionDigits: 2 })}` : '₦••••••••'}
                                 </Text>
                             </View>
 
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                <View style={{ backgroundColor: 'rgba(34,197,94,0.18)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(74,222,128,0.4)', flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                                    <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#4ADE80' }} />
-                                    <Text style={{ color: '#4ADE80', fontSize: 10, fontWeight: '800' }}>Active</Text>
+                            <View style={{ alignItems: 'flex-end', gap: 5 }}>
+                                <View style={{ backgroundColor: 'rgba(16,185,129,0.20)', paddingHorizontal: 9, paddingVertical: 3.5, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(52,211,153,0.45)', flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                                    <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#34D399' }} />
+                                    <Text style={{ color: '#34D399', fontSize: 10, fontWeight: '900' }}>ACTIVE</Text>
                                 </View>
 
-                                <View style={{ backgroundColor: 'rgba(255,255,255,0.10)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' }}>
-                                    <Text style={{ color: '#E2E8F0', fontSize: 10, fontWeight: '800' }}>{txCount} Trx</Text>
+                                <View style={{ backgroundColor: 'rgba(245,166,35,0.15)', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(245,166,35,0.35)' }}>
+                                    <Text style={{ color: '#FCD34D', fontSize: 10, fontWeight: '800' }}>{txCount} Transactions</Text>
                                 </View>
                             </View>
                         </View>
 
-                        {/* 2 Quick Action Buttons */}
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-around', paddingTop: 12, paddingBottom: 6 }}>
+                        {/* 3-Action Luxury Glass Dock */}
+                        <View style={{ flexDirection: 'row', gap: 8, paddingTop: 12, paddingBottom: 10 }}>
                             {[
                                 { label: 'Fund Wallet', icon: 'wallet', route: '/(app)/wallet' },
-                                { label: 'Transactions', icon: 'receipt', route: '/(app)/history' },
+                                { label: 'Transfer', icon: 'paper-plane', route: '/(app)/transfer' },
+                                { label: 'History', icon: 'receipt', route: '/(app)/history' },
                             ].map(act => (
                                 <TouchableOpacity
                                     key={act.label}
                                     onPress={() => router.push(act.route as any)}
-                                    style={{ alignItems: 'center', gap: 5 }}
+                                    style={{
+                                        flex: 1,
+                                        backgroundColor: 'rgba(255,255,255,0.08)',
+                                        borderWidth: 1,
+                                        borderColor: 'rgba(255,255,255,0.12)',
+                                        borderRadius: 13,
+                                        paddingVertical: 9,
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        flexDirection: 'row',
+                                        gap: 6,
+                                    }}
                                     activeOpacity={0.8}
                                 >
-                                    <Ionicons name={act.icon as any} size={20} color="#F5A623" />
-                                    <Text style={{ color: '#F8FAFC', fontSize: 10, fontWeight: '700' }}>{act.label}</Text>
+                                    <Ionicons name={act.icon as any} size={15} color="#F5A623" />
+                                    <Text style={{ color: '#F8FAFC', fontSize: 11, fontWeight: '800' }}>{act.label}</Text>
                                 </TouchableOpacity>
                             ))}
                         </View>
 
-                        {/* Dedicated Virtual Bank Deposit Account Section */}
-                        <View style={{ paddingTop: 9 }}>
+                        {/* Dedicated Virtual Bank Deposit Strip (Frosted Obsidian & Gold Glass) */}
+                        <View style={{ paddingTop: 2 }}>
                             {virtualAcc ? (
-                                <View style={{ backgroundColor: '#F8FAFC', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: '#EDF2F7', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                                <View style={{ backgroundColor: 'rgba(4, 8, 23, 0.55)', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.35)', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                                     <View style={{ flex: 1 }}>
                                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                            <Ionicons name="card" size={13} color={L.goldAmber} />
-                                            <Text style={{ color: L.navyHeader, fontSize: 9.5, fontWeight: '900', textTransform: 'uppercase' }}>
+                                            <Ionicons name="business" size={12} color="#F5A623" />
+                                            <Text style={{ color: '#FCD34D', fontSize: 9.5, fontWeight: '900', textTransform: 'uppercase', letterSpacing: 0.6 }}>
                                                 {virtualAcc.bank_name || 'Wema Bank / Payvessel'}
                                             </Text>
                                         </View>
-                                        <Text style={{ color: L.navyHeader, fontSize: 14, fontWeight: '900', letterSpacing: 1.2, marginTop: 2, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' }}>
+                                        <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '900', letterSpacing: 1.8, marginTop: 3, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' }}>
                                             {virtualAcc.account_number}
                                         </Text>
-                                        <Text style={{ color: L.textMuted, fontSize: 8.5, fontWeight: '600' }} numberOfLines={1}>
-                                            Auto-Credit Deposit • {virtualAcc.account_name || profile.full_name}
+                                        <Text style={{ color: '#94A3B8', fontSize: 9.5, fontWeight: '600', marginTop: 1 }} numberOfLines={1}>
+                                            Auto-Credit • {virtualAcc.account_name || profile.full_name}
                                         </Text>
                                     </View>
 
                                     <TouchableOpacity 
                                         onPress={() => copyToClipboard(virtualAcc.account_number, 'Account Number')} 
-                                        style={{ 
-                                            backgroundColor: L.navyHeader, 
-                                            paddingHorizontal: 10, 
-                                            paddingVertical: 5, 
-                                            borderRadius: 7, 
-                                            borderWidth: 1, 
-                                            borderColor: L.gold,
-                                            flexDirection: 'row',
-                                            alignItems: 'center',
-                                            gap: 4
-                                        }}
+                                        activeOpacity={0.85}
+                                        style={{ borderRadius: 10, overflow: 'hidden' }}
                                     >
-                                        <Ionicons name="copy-outline" size={11} color={L.gold} />
-                                        <Text style={{ color: L.gold, fontWeight: '900', fontSize: 9.5 }}>COPY</Text>
+                                        <LinearGradient
+                                            colors={['#FCD34D', '#F5A623', '#D97706']}
+                                            start={{ x: 0, y: 0 }}
+                                            end={{ x: 1, y: 1 }}
+                                            style={{ 
+                                                paddingHorizontal: 12, 
+                                                paddingVertical: 8, 
+                                                borderRadius: 10, 
+                                                flexDirection: 'row',
+                                                alignItems: 'center',
+                                                gap: 4
+                                            }}
+                                        >
+                                            <Ionicons name="copy" size={12} color="#060B1E" />
+                                            <Text style={{ color: '#060B1E', fontWeight: '900', fontSize: 10 }}>COPY</Text>
+                                        </LinearGradient>
                                     </TouchableOpacity>
                                 </View>
                             ) : (
                                 <TouchableOpacity 
                                     onPress={() => router.push('/kyc')} 
-                                    style={{ backgroundColor: L.goldBg, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+                                    activeOpacity={0.85}
+                                    style={{ backgroundColor: 'rgba(245, 166, 35, 0.14)', paddingVertical: 10, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.45)', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
                                 >
                                     <View style={{ flex: 1 }}>
-                                        <Text style={{ color: L.goldAmber, fontWeight: '900', fontSize: 10.5 }}>Activate Virtual Bank Account</Text>
-                                        <Text style={{ color: L.textSecondary, fontSize: 8.5, marginTop: 1 }}>Verify Tier 2 (BVN/NIN) to receive instant auto-credit account</Text>
+                                        <Text style={{ color: '#FCD34D', fontWeight: '900', fontSize: 11.5 }}>Activate Virtual Bank Account</Text>
+                                        <Text style={{ color: '#CBD5E1', fontSize: 9.5, marginTop: 2 }}>Verify Tier 2 (BVN/NIN) for instant auto-credit deposits</Text>
                                     </View>
-                                    <Ionicons name="arrow-forward" size={14} color={L.goldAmber} />
+                                    <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: '#F5A623', alignItems: 'center', justifyContent: 'center' }}>
+                                        <Ionicons name="arrow-forward" size={14} color="#060B1E" />
+                                    </View>
                                 </TouchableOpacity>
                             )}
                         </View>
                     </LinearGradient>
 
-                    {/* PANEL B: 4 BALANCED QUICK TOUCH ACTION CHIPS */}
-                    <View style={{ flexDirection: 'row', gap: 7 }}>
-                        <TouchableOpacity 
-                            onPress={() => router.push('/profile-details')} 
-                            style={{ 
-                                flex: 1, 
-                                backgroundColor: L.card, 
-                                paddingVertical: 9, 
-                                borderRadius: 12, 
-                                borderWidth: 1, 
-                                borderColor: L.cardBorder, 
-                                alignItems: 'center', 
-                                justifyContent: 'center',
-                                gap: 3,
-                                elevation: 1 
-                            }}
-                        >
-                            <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: L.blueBg, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: L.blueBorder }}>
-                                <Ionicons name="person" size={15} color={L.blue} />
-                            </View>
-                            <Text style={{ color: L.navyHeader, fontSize: 10, fontWeight: '800' }}>Profile</Text>
-                            <Text style={{ color: L.textMuted, fontSize: 8, fontWeight: '600' }}>Details</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity 
-                            onPress={() => router.push('/kyc')} 
-                            style={{ 
-                                flex: 1, 
-                                backgroundColor: L.card, 
-                                paddingVertical: 9, 
-                                borderRadius: 12, 
-                                borderWidth: 1, 
-                                borderColor: L.cardBorder, 
-                                alignItems: 'center', 
-                                justifyContent: 'center',
-                                gap: 3,
-                                elevation: 1 
-                            }}
-                        >
-                            <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: L.goldBg, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: L.goldBorder }}>
-                                <Ionicons name="shield-checkmark" size={15} color={L.goldAmber} />
-                            </View>
-                            <Text style={{ color: L.navyHeader, fontSize: 10, fontWeight: '800' }}>KYC Hub</Text>
-                            <Text style={{ color: L.textMuted, fontSize: 8, fontWeight: '600' }}>Upgrade</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity 
-                            onPress={() => router.push('/referrals')} 
-                            style={{ 
-                                flex: 1, 
-                                backgroundColor: L.card, 
-                                paddingVertical: 9, 
-                                borderRadius: 12, 
-                                borderWidth: 1, 
-                                borderColor: L.cardBorder, 
-                                alignItems: 'center', 
-                                justifyContent: 'center',
-                                gap: 3,
-                                elevation: 1 
-                            }}
-                        >
-                            <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: L.emeraldBg, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: L.emeraldBorder }}>
-                                <Ionicons name="gift" size={15} color={L.emerald} />
-                            </View>
-                            <Text style={{ color: L.navyHeader, fontSize: 10, fontWeight: '800' }}>Earn ₦500</Text>
-                            <Text style={{ color: L.textMuted, fontSize: 8, fontWeight: '600' }}>Rewards</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity 
-                            onPress={() => router.push('/support')} 
-                            style={{ 
-                                flex: 1, 
-                                backgroundColor: L.card, 
-                                paddingVertical: 9, 
-                                borderRadius: 12, 
-                                borderWidth: 1, 
-                                borderColor: L.cardBorder, 
-                                alignItems: 'center', 
-                                justifyContent: 'center',
-                                gap: 3,
-                                elevation: 1 
-                            }}
-                        >
-                            <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: L.purpleBg, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: L.purpleBorder }}>
-                                <Ionicons name="chatbubbles" size={15} color={L.purple} />
-                            </View>
-                            <Text style={{ color: L.navyHeader, fontSize: 10, fontWeight: '800' }}>Support</Text>
-                            <Text style={{ color: L.textMuted, fontSize: 8, fontWeight: '600' }}>24/7 Desk</Text>
-                        </TouchableOpacity>
+                    {/* PANEL B: 4-COLUMN 3D EXECUTIVE QUICK TILES */}
+                    <View style={{ flexDirection: 'row', gap: 9 }}>
+                        {[
+                            { title: 'Profile', sub: 'Details', icon: 'person' as const, colors: ['#2563EB', '#1D4ED8'] as [string, string], route: '/profile-details' },
+                            { title: 'KYC Hub', sub: 'Upgrade', icon: 'shield-checkmark' as const, colors: ['#F59E0B', '#B45309'] as [string, string], route: '/kyc' },
+                            { title: 'Rewards', sub: 'Earn ₦500', icon: 'gift' as const, colors: ['#10B981', '#047857'] as [string, string], route: '/referrals' },
+                            { title: 'Support', sub: '24/7 Desk', icon: 'chatbubbles' as const, colors: ['#8B5CF6', '#6D28D9'] as [string, string], route: '/support' },
+                        ].map((tile) => (
+                            <TouchableOpacity
+                                key={tile.title}
+                                onPress={() => router.push(tile.route as any)}
+                                activeOpacity={0.82}
+                                style={{
+                                    flex: 1,
+                                    backgroundColor: '#FFFFFF',
+                                    paddingVertical: 12,
+                                    paddingHorizontal: 4,
+                                    borderRadius: 18,
+                                    borderWidth: 1,
+                                    borderColor: '#E2E8F0',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: 6,
+                                    shadowColor: '#0F172A',
+                                    shadowOffset: { width: 0, height: 4 },
+                                    shadowOpacity: 0.06,
+                                    shadowRadius: 8,
+                                    elevation: 3,
+                                }}
+                            >
+                                <Luxury3DIcon name={tile.icon} colors={tile.colors} size={38} iconSize={17} />
+                                <View style={{ alignItems: 'center' }}>
+                                    <Text style={{ color: '#0B1536', fontSize: 11, fontWeight: '900' }} numberOfLines={1}>{tile.title}</Text>
+                                    <Text style={{ color: '#64748B', fontSize: 8.5, fontWeight: '700', marginTop: 1 }} numberOfLines={1}>{tile.sub}</Text>
+                                </View>
+                            </TouchableOpacity>
+                        ))}
                     </View>
 
-                    {/* PANEL C: UNIFIED SETTINGS & SECURITY COMMAND CARD */}
+                    {/* PANEL C: EXECUTIVE ACCOUNT & SECURITY COMMAND VAULT */}
                     <View style={{ 
-                        backgroundColor: L.card, 
-                        borderRadius: 16, 
-                        paddingHorizontal: 12, 
-                        paddingVertical: 4, 
+                        backgroundColor: '#FFFFFF', 
+                        borderRadius: 22, 
+                        paddingHorizontal: 14, 
+                        paddingVertical: 10, 
                         borderWidth: 1, 
-                        borderColor: L.cardBorder, 
-                        elevation: 1 
+                        borderColor: '#E2E8F0',
+                        shadowColor: '#0F172A',
+                        shadowOffset: { width: 0, height: 5 },
+                        shadowOpacity: 0.06,
+                        shadowRadius: 10,
+                        elevation: 3,
                     }}>
-                        <Text style={{ color: L.navyHeader, fontSize: 9.5, fontWeight: '900', textTransform: 'uppercase', marginTop: 6, marginBottom: 2, letterSpacing: 0.5 }}>
-                            Account & Security Command
-                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, paddingHorizontal: 2 }}>
+                            <Text style={{ color: '#0B1536', fontSize: 10, fontWeight: '900', textTransform: 'uppercase', letterSpacing: 1 }}>
+                                Account & Security Command
+                            </Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                                <Ionicons name="lock-closed" size={10} color="#10B981" />
+                                <Text style={{ color: '#059669', fontSize: 9, fontWeight: '800' }}>256-BIT</Text>
+                            </View>
+                        </View>
 
-                        {/* 1. Profile Details (Opens Dedicated View Screen) */}
+                        {/* 1. Profile Details */}
                         <TouchableOpacity 
                             onPress={() => router.push('/profile-details')} 
+                            activeOpacity={0.78}
                             style={{ 
                                 flexDirection: 'row', 
                                 alignItems: 'center', 
                                 justifyContent: 'space-between', 
-                                paddingVertical: 9, 
+                                paddingVertical: 10, 
                                 borderBottomWidth: 1, 
                                 borderColor: '#F1F5F9' 
                             }}
                         >
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                                <View style={{ width: 32, height: 32, borderRadius: 9, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', alignItems: 'center', justifyContent: 'center' }}>
-                                    <Ionicons name="person-outline" size={16} color={L.navyHeader} />
-                                </View>
-                                <View>
-                                    <Text style={{ color: L.navyHeader, fontSize: 12, fontWeight: '800' }}>Profile Details</Text>
-                                    <Text style={{ color: L.textMuted, fontSize: 9 }}>View verified credentials & personal information</Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+                                <Luxury3DIcon name="person-outline" colors={['#0F172A', '#1E3A8A']} size={36} iconSize={16} />
+                                <View style={{ flex: 1 }}>
+                                    <Text style={{ color: '#0B1536', fontSize: 13, fontWeight: '800' }}>Profile Details</Text>
+                                    <Text style={{ color: '#64748B', fontSize: 10, marginTop: 1 }}>View verified credentials & personal info</Text>
                                 </View>
                             </View>
-                            <Ionicons name="chevron-forward" size={14} color={L.textMuted} />
+                            <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' }}>
+                                <Ionicons name="chevron-forward" size={14} color="#64748B" />
+                            </View>
                         </TouchableOpacity>
 
-                        {/* 2. Consolidated Security Center (PIN, Password, Biometrics & 2FA) */}
+                        {/* 2. Security & Credentials */}
                         <TouchableOpacity 
                             onPress={() => router.push('/security')} 
+                            activeOpacity={0.78}
                             style={{ 
                                 flexDirection: 'row', 
                                 alignItems: 'center', 
                                 justifyContent: 'space-between', 
-                                paddingVertical: 9 
-                            }}
-                        >
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                                <View style={{ width: 32, height: 32, borderRadius: 9, backgroundColor: L.emeraldBg, borderWidth: 1, borderColor: L.emeraldBorder, alignItems: 'center', justifyContent: 'center' }}>
-                                    <Ionicons name="shield-checkmark" size={16} color={L.emerald} />
-                                </View>
-                                <View>
-                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                        <Text style={{ color: L.navyHeader, fontSize: 12, fontWeight: '800' }}>Security & Credentials</Text>
-                                        <View style={{ backgroundColor: L.emeraldBg, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 3 }}>
-                                            <Text style={{ color: L.emerald, fontSize: 7.5, fontWeight: '900' }}>PROTECTED</Text>
-                                        </View>
-                                    </View>
-                                    <Text style={{ color: L.textMuted, fontSize: 9 }}>4-digit PIN, login password, 2FA & biometrics</Text>
-                                </View>
-                            </View>
-                            <Ionicons name="chevron-forward" size={14} color={L.textMuted} />
-                        </TouchableOpacity>
-
-                        {/* 3. Rate Us on Google Play Store */}
-                        <TouchableOpacity 
-                            onPress={() => ratingService.triggerPrompt({ force: true, actionName: 'Profile Menu' })} 
-                            style={{ 
-                                flexDirection: 'row', 
-                                alignItems: 'center', 
-                                justifyContent: 'space-between', 
-                                paddingVertical: 9,
-                                borderTopWidth: 1,
+                                paddingVertical: 10,
+                                borderBottomWidth: 1,
                                 borderColor: '#F1F5F9'
                             }}
                         >
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                                <View style={{ width: 32, height: 32, borderRadius: 9, backgroundColor: L.goldBg, borderWidth: 1, borderColor: L.goldBorder, alignItems: 'center', justifyContent: 'center' }}>
-                                    <Ionicons name="star" size={16} color={L.goldAmber} />
-                                </View>
-                                <View>
-                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                        <Text style={{ color: L.navyHeader, fontSize: 12, fontWeight: '800' }}>Rate on Google Play</Text>
-                                        <View style={{ backgroundColor: L.goldBg, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 3, borderWidth: 1, borderColor: L.goldBorder }}>
-                                            <Text style={{ color: L.goldAmber, fontSize: 7.5, fontWeight: '900' }}>5-STARS</Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+                                <Luxury3DIcon name="shield-checkmark" colors={['#10B981', '#047857']} size={36} iconSize={16} />
+                                <View style={{ flex: 1 }}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                        <Text style={{ color: '#0B1536', fontSize: 13, fontWeight: '800' }}>Security & Credentials</Text>
+                                        <View style={{ backgroundColor: '#ECFDF5', paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 5, borderWidth: 1, borderColor: '#A7F3D0' }}>
+                                            <Text style={{ color: '#059669', fontSize: 7.5, fontWeight: '900' }}>PROTECTED</Text>
                                         </View>
                                     </View>
-                                    <Text style={{ color: L.textMuted, fontSize: 9 }}>Leave a 5-star review on Google Play Store</Text>
+                                    <Text style={{ color: '#64748B', fontSize: 10, marginTop: 1 }}>4-digit PIN, password, 2FA & biometrics</Text>
                                 </View>
                             </View>
-                            <Ionicons name="chevron-forward" size={14} color={L.textMuted} />
+                            <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' }}>
+                                <Ionicons name="chevron-forward" size={14} color="#64748B" />
+                            </View>
+                        </TouchableOpacity>
+
+                        {/* 3. Beneficiaries Vault */}
+                        <TouchableOpacity 
+                            onPress={() => router.push('/beneficiaries')} 
+                            activeOpacity={0.78}
+                            style={{ 
+                                flexDirection: 'row', 
+                                alignItems: 'center', 
+                                justifyContent: 'space-between', 
+                                paddingVertical: 10,
+                                borderBottomWidth: 1,
+                                borderColor: '#F1F5F9'
+                            }}
+                        >
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+                                <Luxury3DIcon name="people" colors={['#3B82F6', '#1D4ED8']} size={36} iconSize={16} />
+                                <View style={{ flex: 1 }}>
+                                    <Text style={{ color: '#0B1536', fontSize: 13, fontWeight: '800' }}>Beneficiaries Vault</Text>
+                                    <Text style={{ color: '#64748B', fontSize: 10, marginTop: 1 }}>Saved bank accounts & quick contacts</Text>
+                                </View>
+                            </View>
+                            <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' }}>
+                                <Ionicons name="chevron-forward" size={14} color="#64748B" />
+                            </View>
+                        </TouchableOpacity>
+
+                        {/* 4. Rate on Google Play */}
+                        <TouchableOpacity 
+                            onPress={() => ratingService.triggerPrompt({ force: true, actionName: 'Profile Menu' })} 
+                            activeOpacity={0.78}
+                            style={{ 
+                                flexDirection: 'row', 
+                                alignItems: 'center', 
+                                justifyContent: 'space-between', 
+                                paddingVertical: 10,
+                            }}
+                        >
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+                                <Luxury3DIcon name="star" colors={['#F5A623', '#B45309']} size={36} iconSize={16} />
+                                <View style={{ flex: 1 }}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                        <Text style={{ color: '#0B1536', fontSize: 13, fontWeight: '800' }}>Rate on Google Play</Text>
+                                        <View style={{ backgroundColor: '#FFFBEB', paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 5, borderWidth: 1, borderColor: 'rgba(245,166,35,0.45)' }}>
+                                            <Text style={{ color: '#B45309', fontSize: 7.5, fontWeight: '900' }}>5-STARS</Text>
+                                        </View>
+                                    </View>
+                                    <Text style={{ color: '#64748B', fontSize: 10, marginTop: 1 }}>Leave a 5-star review on Google Play Store</Text>
+                                </View>
+                            </View>
+                            <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' }}>
+                                <Ionicons name="chevron-forward" size={14} color="#64748B" />
+                            </View>
                         </TouchableOpacity>
                     </View>
 
-                    {/* PANEL D: DARK NAVY & GOLD REFERRAL REWARDS BANNER */}
+                    {/* PANEL D: 24K GOLD EXECUTIVE REFERRAL REWARDS BANNER */}
                     <LinearGradient
-                        colors={['#0B1636', '#142456']}
+                        colors={['#060D24', '#101F4D', '#1B2F70']}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 1 }}
                         style={{
-                            borderRadius: 16,
-                            paddingVertical: 12,
-                            paddingHorizontal: 14,
-                            borderWidth: 1,
-                            borderColor: '#D4941A',
+                            borderRadius: 20,
+                            paddingVertical: 14,
+                            paddingHorizontal: 15,
+                            borderWidth: 1.4,
+                            borderColor: 'rgba(245, 166, 35, 0.65)',
                             flexDirection: 'row',
                             alignItems: 'center',
                             justifyContent: 'space-between',
+                            shadowColor: '#060D24',
+                            shadowOffset: { width: 0, height: 6 },
+                            shadowOpacity: 0.22,
+                            shadowRadius: 12,
+                            elevation: 6,
                         }}
                     >
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                            <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: 'rgba(245,166,35,0.18)', justifyContent: 'center', alignItems: 'center' }}>
-                                <Ionicons name="gift" size={20} color="#F5A623" />
-                            </View>
-                            <View>
-                                <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>Referral Rewards</Text>
-                                <Text style={{ color: '#F5A623', fontSize: 13.5, fontWeight: '900' }}>Earn ₦500 Cash</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+                            <Luxury3DIcon name="gift" colors={['#FCD34D', '#D97706']} iconColor="#060B1E" size={42} iconSize={20} />
+                            <View style={{ flex: 1 }}>
+                                <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700', letterSpacing: 0.4 }}>VIP Referral Rewards</Text>
+                                <Text style={{ color: '#FCD34D', fontSize: 15, fontWeight: '900', marginTop: 1 }}>Earn ₦500 Instant Cash</Text>
                             </View>
                         </View>
 
                         <TouchableOpacity
                             onPress={() => copyToClipboard(refLink, 'Referral Link')}
-                            style={{
-                                backgroundColor: '#F5A623',
-                                paddingHorizontal: 12,
-                                paddingVertical: 7,
-                                borderRadius: 16,
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                gap: 5,
-                            }}
+                            activeOpacity={0.85}
+                            style={{ borderRadius: 16, overflow: 'hidden' }}
                         >
-                            <Ionicons name="people" size={13} color="#0B1636" />
-                            <Text style={{ color: '#0B1636', fontSize: 11, fontWeight: '900' }}>Invite Friends ›</Text>
+                            <LinearGradient
+                                colors={['#FCD34D', '#F5A623']}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 1 }}
+                                style={{
+                                    paddingHorizontal: 14,
+                                    paddingVertical: 9,
+                                    borderRadius: 16,
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    gap: 5,
+                                }}
+                            >
+                                <Ionicons name="share-social" size={13} color="#060B1E" />
+                                <Text style={{ color: '#060B1E', fontSize: 11.5, fontWeight: '900' }}>Invite ›</Text>
+                            </LinearGradient>
                         </TouchableOpacity>
                     </LinearGradient>
 
-                    {/* PANEL E: LOG OUT & SWITCH ACCOUNT PILLS */}
-                    <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+                    {/* PANEL E: LUXURY SESSION CONTROLS (LOG OUT & SWITCH ACCOUNT) */}
+                    <View style={{ flexDirection: 'row', gap: 10, marginTop: 2 }}>
+                        <TouchableOpacity
+                            onPress={openSwitchAccountModal}
+                            activeOpacity={0.85}
+                            style={{ flex: 1, borderRadius: 18, overflow: 'hidden', shadowColor: '#060D24', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.16, shadowRadius: 8, elevation: 4 }}
+                        >
+                            <LinearGradient
+                                colors={['#0B1636', '#142456']}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 0 }}
+                                style={{
+                                    borderRadius: 18,
+                                    paddingVertical: 13,
+                                    paddingHorizontal: 12,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    flexDirection: 'row',
+                                    gap: 7,
+                                    borderWidth: 1.2,
+                                    borderColor: 'rgba(245, 166, 35, 0.55)',
+                                }}
+                            >
+                                <Ionicons name="swap-horizontal" size={16} color="#F5A623" />
+                                <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 12 }}>
+                                    Switch Account
+                                </Text>
+                                {otherSavedCount > 0 && (
+                                    <View style={{ backgroundColor: '#F5A623', paddingHorizontal: 5.5, paddingVertical: 1, borderRadius: 8 }}>
+                                        <Text style={{ color: '#060B1E', fontSize: 9.5, fontWeight: '900' }}>{otherSavedCount + 1}</Text>
+                                    </View>
+                                )}
+                            </LinearGradient>
+                        </TouchableOpacity>
+
                         <TouchableOpacity
                             onPress={handleLogout}
+                            activeOpacity={0.85}
                             style={{
-                                flex: 1,
-                                backgroundColor: '#FFFFFF',
-                                borderRadius: 20,
-                                paddingVertical: 11,
+                                flex: 0.85,
+                                backgroundColor: '#FFF5F5',
+                                borderRadius: 18,
+                                paddingVertical: 13,
+                                paddingHorizontal: 12,
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 flexDirection: 'row',
                                 gap: 6,
                                 borderWidth: 1.2,
                                 borderColor: '#FCA5A5',
+                                shadowColor: '#DC2626',
+                                shadowOffset: { width: 0, height: 3 },
+                                shadowOpacity: 0.08,
+                                shadowRadius: 6,
+                                elevation: 2,
                             }}
                         >
                             <Ionicons name="power" size={15} color="#DC2626" />
-                            <Text style={{ color: '#DC2626', fontWeight: '800', fontSize: 11.5 }}>
-                                Log Out Account
-                            </Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                            onPress={openSwitchAccountModal}
-                            activeOpacity={0.85}
-                            style={{
-                                flex: 1,
-                                backgroundColor: '#FFFFFF',
-                                borderRadius: 20,
-                                paddingVertical: 11,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexDirection: 'row',
-                                gap: 6,
-                                borderWidth: 1.2,
-                                borderColor: '#CBD5E1',
-                            }}
-                        >
-                            <Ionicons name="swap-horizontal" size={15} color="#0D1B3E" />
-                            <Text style={{ color: '#0D1B3E', fontWeight: '800', fontSize: 11.5 }}>
-                                Switch Account
+                            <Text style={{ color: '#DC2626', fontWeight: '800', fontSize: 12 }}>
+                                Log Out
                             </Text>
                         </TouchableOpacity>
                     </View>
-
+                    </Animated.View>
                 </ScrollView>
 
                 {/* SWITCH ACCOUNT MODAL SHEET */}
