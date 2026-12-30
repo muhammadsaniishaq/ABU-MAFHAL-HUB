@@ -8,6 +8,7 @@ import {
     Platform,
     ActivityIndicator,
     ScrollView,
+    Image,
     Animated,
     Easing,
 } from 'react-native';
@@ -185,12 +186,11 @@ export default function SuccessScreen() {
                     </TouchableOpacity>
 
                     <View style={s.brandCenter}>
-                        <View style={s.wordmarkRow}>
-                            <Text style={s.wordmarkAbu}>ABUMAFHAL</Text>
-                            <LinearGradient colors={['#FEF08A', '#F5B82E', '#D97706']} style={s.wordmarkSubPill}>
-                                <Text style={s.wordmarkSubTxt}>SUB</Text>
-                            </LinearGradient>
-                        </View>
+                        <Image
+                            source={require('../assets/images/abumafhal_sub_3d.png')}
+                            style={{ width: 188, height: 46 }}
+                            resizeMode="contain"
+                        />
                         <View style={s.digitalRow}>
                             <View style={s.goldDash} />
                             <Text style={s.digitalTxt}>DIGITAL SERVICES</Text>

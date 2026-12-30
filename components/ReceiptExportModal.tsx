@@ -110,16 +110,15 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
         >
           <LinearGradient colors={['#061C58', '#041238', '#020A24']} style={s.navyGradient}>
             <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
-              {/* Top ABUMAFHAL SUB Brand Bar + Close */}
+              {/* Top 3D ABU MAFHAL SUB Logo Bar + Close */}
               <View style={s.topBrandRow}>
                 <View style={{ width: 28 }} />
                 <View style={{ alignItems: 'center' }}>
-                  <View style={s.wordmarkRow}>
-                    <Text style={s.wordmarkAbu}>ABUMAFHAL</Text>
-                    <LinearGradient colors={['#FEF08A', '#F5B82E', '#D97706']} style={s.wordmarkSubPill}>
-                      <Text style={s.wordmarkSubTxt}>SUB</Text>
-                    </LinearGradient>
-                  </View>
+                  <Image
+                    source={require('../assets/images/abumafhal_sub_3d.png')}
+                    style={{ width: 175, height: 44 }}
+                    resizeMode="contain"
+                  />
                   <Text style={s.digitalSub}>DIGITAL SERVICES</Text>
                 </View>
                 <TouchableOpacity onPress={onClose} style={s.closeBtn} activeOpacity={0.75}>

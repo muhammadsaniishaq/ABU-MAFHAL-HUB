@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 // @ts-ignore - qrcode is bundled with react-native-qrcode-svg
 import QRCode from 'qrcode';
 import { ABU_MAFHAL_LOGO_B64 } from '../assets/images/logoB64';
+import { ABU_MAFHAL_WORDMARK_B64 } from '../assets/images/abumafhalWordmarkB64';
 
 export interface ReceiptData {
   reference: string;
@@ -132,6 +133,49 @@ function serviceHeroIconSvg(cat: string): string {
     default:
       return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16l3-2 3 2 3-2 3 2 3-2V8z"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="14" y2="14"/></svg>`;
   }
+}
+
+// Authentic crisp inline SVG brand logos matching the uploaded ABUMAFHAL SUB receipt templates
+function renderBrandLogoHtml(name: string, cat: string, providerLogo?: string): string {
+  if (providerLogo && providerLogo.startsWith('http')) {
+    return `<div class="svc-brand-img-wrap"><img src="${escHtml(providerLogo)}" alt="${escHtml(name)}" /></div>`;
+  }
+  const n = String(name || '').toLowerCase();
+  if (n.includes('mtn')) {
+    return `<svg width="68" height="34" viewBox="0 0 68 34" xmlns="http://www.w3.org/2000/svg"><rect width="68" height="34" rx="7" fill="#FFCC00"/><ellipse cx="34" cy="17" rx="26" ry="11" fill="none" stroke="#071A52" stroke-width="2"/><text x="34" y="21.5" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="12.5" fill="#071A52">MTN</text></svg>`;
+  }
+  if (n.includes('airtel')) {
+    return `<svg width="68" height="34" viewBox="0 0 68 34" xmlns="http://www.w3.org/2000/svg"><rect width="68" height="34" rx="7" fill="#FEF2F2" stroke="#FECACA" stroke-width="1"/><text x="34" y="22" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="13.5" fill="#E11D48">airtel</text></svg>`;
+  }
+  if (n.includes('glo')) {
+    return `<svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg"><circle cx="18" cy="18" r="17" fill="#16A34A"/><text x="18" y="22.5" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="13" fill="#FFFFFF">glo</text></svg>`;
+  }
+  if (n.includes('9mobile') || n.includes('t2')) {
+    return `<svg width="68" height="34" viewBox="0 0 68 34" xmlns="http://www.w3.org/2000/svg"><rect width="68" height="34" rx="7" fill="#065F46"/><text x="34" y="21.5" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="11" fill="#A7F3D0">9mobile</text></svg>`;
+  }
+  if (n.includes('dstv')) {
+    return `<svg width="70" height="34" viewBox="0 0 70 34" xmlns="http://www.w3.org/2000/svg"><path d="M10 26C4 21 6 10 20 8C34 6 52 9 60 12" fill="none" stroke="#0284C7" stroke-width="2.6" stroke-linecap="round"/><text x="38" y="23" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="14" fill="#0284C7">DStv</text></svg>`;
+  }
+  if (n.includes('gotv')) {
+    return `<svg width="68" height="34" viewBox="0 0 68 34" xmlns="http://www.w3.org/2000/svg"><rect width="68" height="34" rx="7" fill="#16A34A"/><text x="34" y="22" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="13.5" fill="#FFFFFF">GOtv</text></svg>`;
+  }
+  if (n.includes('startimes')) {
+    return `<svg width="72" height="34" viewBox="0 0 72 34" xmlns="http://www.w3.org/2000/svg"><rect width="72" height="34" rx="7" fill="#EA580C"/><text x="36" y="21.5" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="11" fill="#FFFFFF">StarTimes</text></svg>`;
+  }
+  if (cat === 'nin' || n.includes('nimc')) {
+    return `<svg width="72" height="34" viewBox="0 0 72 34" xmlns="http://www.w3.org/2000/svg"><rect width="72" height="34" rx="7" fill="#ECFDF5" stroke="#86EFAC" stroke-width="1"/><text x="36" y="19" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="13" fill="#15803D">NIMC</text><text x="36" y="29" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="700" font-size="6.5" fill="#065F46">IDENTITY</text></svg>`;
+  }
+  if (cat === 'bvn' || n.includes('nibss')) {
+    return `<svg width="72" height="34" viewBox="0 0 72 34" xmlns="http://www.w3.org/2000/svg"><rect width="72" height="34" rx="7" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.2"/><text x="36" y="20" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="12.5" fill="#166534">NIBSS</text><text x="36" y="29" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="700" font-size="6" fill="#92400E">VERIFIED</text></svg>`;
+  }
+  if (cat === 'cac' || n.includes('cac')) {
+    return `<svg width="70" height="34" viewBox="0 0 70 34" xmlns="http://www.w3.org/2000/svg"><rect width="70" height="34" rx="7" fill="#ECFDF5" stroke="#16A34A" stroke-width="1.2"/><text x="35" y="19.5" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="13" fill="#15803D">CAC</text><text x="35" y="29" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="700" font-size="6" fill="#065F46">NIGERIA</text></svg>`;
+  }
+  if (cat === 'tin' || n.includes('firs')) {
+    return `<svg width="70" height="34" viewBox="0 0 70 34" xmlns="http://www.w3.org/2000/svg"><rect width="70" height="34" rx="7" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.2"/><text x="35" y="20" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="13" fill="#B91C1C">FIRS</text><text x="35" y="29" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="700" font-size="6" fill="#7F1D1D">TAX ID</text></svg>`;
+  }
+  const badge = resolveEntityBadge(name, cat);
+  return `<div class="svc-brand-badge" style="background:${badge.bg};color:${badge.fg};${badge.pill ? 'border-radius:999px;' : ''}">${escHtml(badge.code)}</div>`;
 }
 
 // Branded Right-Side Emblem for DISCOs, Banks, Telecoms, Agencies & Cable TV
@@ -411,11 +455,11 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Receipt_${escHtml(ref)}</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap');
     @page { size: A5 portrait; margin: 0; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif;
       background: #04133D;
       color: #071A52;
       width: 100%;
@@ -499,6 +543,32 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
       border-radius: 8px;
       border: 1.5px solid #FEF08A;
       letter-spacing: 0.4px;
+    }
+    .brand-wordmark-img {
+      height: 44px;
+      width: auto;
+      max-width: 240px;
+      object-fit: contain;
+      display: block;
+      margin: 0 auto;
+    }
+    .svc-brand-img-wrap {
+      width: 64px;
+      height: 34px;
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3px;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .svc-brand-img-wrap img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
     }
     .digital-row {
       display: flex;
@@ -832,13 +902,9 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
     <svg class="ribbon-tl" viewBox="0 0 120 55" fill="none"><path d="M0 16C34 2 76 4 115 22C72 14 34 18 0 36V16Z" fill="url(#g2)"/><defs><linearGradient id="g2" x1="0" y1="20" x2="115" y2="20"><stop stop-color="#F59E0B"/><stop offset="0.5" stop-color="#FEF08A"/><stop offset="1" stop-color="#B45309"/></linearGradient></defs></svg>
     <svg class="ribbon-br" viewBox="0 0 160 52" fill="none"><path d="M160 12C112 30 62 42 12 52H160V12Z" fill="url(#g3)"/><defs><linearGradient id="g3" x1="12" y1="52" x2="160" y2="12"><stop stop-color="#B45309"/><stop offset="0.5" stop-color="#FEF08A"/><stop offset="1" stop-color="#F59E0B"/></linearGradient></defs></svg>
 
-    <!-- 1. TOP BRAND HEADER -->
+    <!-- 1. TOP BRAND HEADER (Exact 3D ABU MAFHAL SUB Logo) -->
     <div class="brand-header">
-      <div class="brand-wordmark">
-        <img class="brand-logo-img" src="${ABU_MAFHAL_LOGO_B64}" alt="Abu Mafhal" />
-        <span class="brand-abu">ABUMAFHAL</span>
-        <span class="brand-sub-pill">SUB</span>
-      </div>
+      <img class="brand-wordmark-img" src="${ABU_MAFHAL_WORDMARK_B64}" alt="ABU MAFHAL SUB" />
       <div class="digital-row">
         <span class="digital-line"></span>
         <span class="digital-txt">DIGITAL SERVICES</span>
@@ -871,11 +937,7 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
               <div class="svc-sub">${escHtml(meta.sub)}</div>
             </div>
             <div class="svc-divider"></div>
-            <div class="svc-brand-badge" style="background:${entityBadge.bg};color:${entityBadge.fg};${entityBadge.pill ? 'border-radius:999px;' : ''}">
-              ${data.providerLogo && data.providerLogo.startsWith('http')
-                ? `<img src="${escHtml(data.providerLogo)}" alt="${escHtml(entityBadge.code)}" />`
-                : escHtml(entityBadge.code)}
-            </div>
+            ${renderBrandLogoHtml(entityName, cat, data.providerLogo)}
           </div>
 
           <!-- Icon-Led Details Table -->
