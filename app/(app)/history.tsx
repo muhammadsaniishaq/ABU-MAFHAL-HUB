@@ -1299,13 +1299,26 @@ export default function HistoryScreen() {
                                                 type: selectedTx.type || selectedTx.category || 'Transaction',
                                                 description: selectedTx.description,
                                                 amount: selectedTx.rawAmount,
+                                                fee: selectedTx.metadata?.fee,
+                                                totalDebit: selectedTx.metadata?.total_debit,
                                                 status: selectedTx.statusNormalized || selectedTx.status || 'SUCCESSFUL',
                                                 date: toSafeDate(selectedTx.created_at),
-                                                paymentMethod: selectedTx.payment_method || 'Wallet Balance',
+                                                paymentMethod: selectedTx.payment_method || selectedTx.metadata?.provider || 'Wallet Balance',
+                                                bankName: selectedTx.metadata?.bank_name || selectedTx.metadata?.provider,
+                                                accountNumber: selectedTx.metadata?.account_number || selectedTx.metadata?.meter_number || selectedTx.metadata?.smartcard,
+                                                recipientName: selectedTx.metadata?.account_name || selectedTx.metadata?.customer_name,
+                                                sessionId: selectedTx.metadata?.session_id,
+                                                token: selectedTx.metadata?.token,
+                                                units: selectedTx.metadata?.units,
+                                                meterNumber: selectedTx.metadata?.meter_number,
+                                                meterType: selectedTx.metadata?.meter_type,
                                                 beneficiary:
+                                                    selectedTx.metadata?.account_name ||
+                                                    selectedTx.metadata?.customer_name ||
                                                     selectedTx.metadata?.identifier ||
                                                     selectedTx.metadata?.phone ||
                                                     selectedTx.metadata?.account_number ||
+                                                    selectedTx.metadata?.meter_number ||
                                                     selectedTx.metadata?.link,
                                             });
                                             setExportModalVisible(true);
