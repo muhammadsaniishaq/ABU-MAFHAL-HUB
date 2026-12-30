@@ -1,41 +1,120 @@
-import { View, Text, TouchableOpacity, BackHandler, StyleSheet, Platform, ActivityIndicator } from 'react-native';
+import React, { useEffect, useState, useRef } from 'react';
+import {
+    View,
+    Text,
+    TouchableOpacity,
+    BackHandler,
+    StyleSheet,
+    Platform,
+    ActivityIndicator,
+    ScrollView,
+    Animated,
+    Easing,
+} from 'react-native';
 import { useRouter, useLocalSearchParams, Stack } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Path, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
+import * as Haptics from 'expo-haptics';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { trackGooglePurchaseConversion } from '../services/googleAds';
-import { ReceiptData } from '../services/receiptGenerator';
+import { ReceiptData, formatMoniepointDate, shareReceiptFile } from '../services/receiptGenerator';
 import ReceiptExportModal from '../components/ReceiptExportModal';
 import { ratingService } from '../services/ratingService';
 import AppRatingModal from '../components/AppRatingModal';
 
-const G = {
-  navyDark: '#020617',
-  navyMid: '#0F172A',
-  gold: '#FFD700',
-  goldDk: '#DAA520',
-  emerald: '#10B981',
-  cardBg: '#FFFFFF',
-  textMuted: '#94A3B8',
-};
+function resolveServiceVisuals(rawType: string, rawDesc: string): {
+    title: string;
+    subtitle: string;
+    leftIcon: keyof typeof Ionicons.glyphMap;
+    rightIcon: keyof typeof Ionicons.glyphMap;
+    rightColor: string;
+} {
+    const t = String(rawType || '').toLowerCase();
+    const d = String(rawDesc || '').toLowerCase();
+
+    if (t.includes('data') || d.includes('data')) {
+        return { title: 'Data Bundle', subtitle: 'Internet Data Purchase', leftIcon: 'layers', rightIcon: 'wifi', rightColor: '#6366F1' };
+    }
+    if (t.includes('airtime') || d.includes('airtime')) {
+        return { title: 'Airtime Top-Up', subtitle: 'Instant Mobile Recharge', leftIcon: 'phone-portrait', rightIcon: 'call', rightColor: '#10B981' };
+    }
+    if (t.includes('electric') || d.includes('electric') || d.includes('meter')) {
+        return { title: 'Electricity Bill', subtitle: 'Utility Token & Settlement', leftIcon: 'flash', rightIcon: 'bulb', rightColor: '#D97706' };
+    }
+    if (t.includes('tv') || t.includes('cable') || d.includes('dstv') || d.includes('gotv')) {
+        return { title: 'Cable TV', subtitle: 'Instant Subscription Renewal', leftIcon: 'tv', rightIcon: 'play-circle', rightColor: '#0284C7' };
+    }
+    if (t.includes('transfer') || t.includes('p2p') || d.includes('transfer')) {
+        return { title: 'Fund Transfer', subtitle: 'Instant Bank / Wallet Settlement', leftIcon: 'business', rightIcon: 'paper-plane', rightColor: '#2563EB' };
+    }
+    if (t.includes('nin') || t.includes('bvn')) {
+        return { title: t.includes('bvn') ? 'BVN Service' : 'NIN Service', subtitle: 'Identity Verification Complete', leftIcon: 'finger-print', rightIcon: 'shield-checkmark', rightColor: '#059669' };
+    }
+    if (t.includes('cac') || t.includes('tin')) {
+        return { title: t.includes('tin') ? 'TIN Registration' : 'CAC Service', subtitle: 'Official Corporate Filing', leftIcon: 'document-text', rightIcon: 'ribbon', rightColor: '#15803D' };
+    }
+    if (t.includes('edu') || d.includes('jamb') || d.includes('waec') || d.includes('neco')) {
+        return { title: 'Education PIN', subtitle: 'Examination e-PIN Delivery', leftIcon: 'school', rightIcon: 'key', rightColor: '#7C3AED' };
+    }
+    if (t.includes('esim') || t.includes('sim')) {
+        return { title: t.includes('esim') ? 'eSIM Purchase' : 'SIM Card Order', subtitle: 'Mobile Line Activation', leftIcon: 'globe', rightIcon: 'cellular', rightColor: '#0EA5E9' };
+    }
+    return {
+        title: rawType ? String(rawType) : 'Digital Service',
+        subtitle: 'Instant Delivery Completed',
+        leftIcon: 'layers',
+        rightIcon: 'checkmark-done-circle',
+        rightColor: '#16A34A',
+    };
+}
 
 export default function SuccessScreen() {
     const router = useRouter();
+    const insets = useSafeAreaInsets();
     const params = useLocalSearchParams();
-    const { amount, type, id, reference, description } = params;
-    const [exportModalVisible, setExportModalVisible] = useState(false);
+    const { amount, type, id, reference, description, providerName, customerName, accountNumber, token, units } = params;
 
-    // Trigger Google Ads conversion tracking and in-app rating prompt
+    const [exportModalVisible, setExportModalVisible] = useState(false);
+    const [sharingNow, setSharingNow] = useState(false);
+    const [completedAt] = useState(() => new Date());
+
+    // 3D Spring & Floating Animations
+    const badgeScale = useRef(new Animated.Value(0.3)).current;
+    const badgeFloat = useRef(new Animated.Value(0)).current;
+    const contentFade = useRef(new Animated.Value(0)).current;
+    const contentSlide = useRef(new Animated.Value(18)).current;
+
     useEffect(() => {
         const numericAmount = amount ? Number(String(amount).replace(/[^0-9.-]+/g, '')) : 0;
         trackGooglePurchaseConversion(String(id || reference || ''), numericAmount);
-
-        // Record successful action to prompt rating when appropriate
         ratingService.recordSuccessfulAction(String(type || 'Payment Service'));
-    }, [amount, id, reference, type]);
 
-    // Prevent back button from going back to form
+        if (Platform.OS !== 'web') {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        }
+
+        const useNative = Platform.OS !== 'web';
+        Animated.parallel([
+            Animated.spring(badgeScale, { toValue: 1, friction: 5.5, tension: 85, useNativeDriver: useNative }),
+            Animated.timing(contentFade, { toValue: 1, duration: 380, useNativeDriver: useNative }),
+            Animated.spring(contentSlide, { toValue: 0, friction: 7, tension: 65, useNativeDriver: useNative }),
+        ]).start();
+
+        if (Platform.OS !== 'web') {
+            const floatLoop = Animated.loop(
+                Animated.sequence([
+                    Animated.timing(badgeFloat, { toValue: -5, duration: 1500, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+                    Animated.timing(badgeFloat, { toValue: 0, duration: 1500, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+                ])
+            );
+            floatLoop.start();
+            return () => floatLoop.stop();
+        }
+    }, [amount, id, reference, type, badgeScale, badgeFloat, contentFade, contentSlide]);
+
+    // Prevent hardware back from returning to the payment form
     useEffect(() => {
         const backAction = () => {
             router.replace('/(app)/dashboard');
@@ -43,101 +122,347 @@ export default function SuccessScreen() {
         };
         const backHandler = BackHandler.addEventListener('hardwareBackPress', backAction);
         return () => backHandler.remove();
-    }, []);
+    }, [router]);
+
+    const rawAmountStr = String(amount || '0');
+    const numericAmt = parseFloat(rawAmountStr.replace(/[^0-9.]/g, '')) || 0;
+    const formattedAmount = rawAmountStr.includes('₦')
+        ? rawAmountStr
+        : `₦${numericAmt.toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
+
+    const refValue = String(reference || id || `AMSUB-${Date.now().toString().slice(-10)}`);
+    const visuals = resolveServiceVisuals(String(type || ''), String(description || ''));
 
     const receiptPayload: ReceiptData = {
-        reference: String(reference || id || `TXN-${Date.now()}`),
+        reference: refValue,
         type: String(type || 'Payment Service'),
         description: String(description || `${type || 'Service'} Completed Successfully`),
-        amount: String(amount || '0'),
+        amount: numericAmt || rawAmountStr,
         status: 'SUCCESSFUL',
-        date: new Date(),
-        paymentMethod: 'Wallet Balance'
+        date: completedAt,
+        paymentMethod: 'Wallet Balance',
+        providerName: providerName ? String(providerName) : undefined,
+        customerName: customerName ? String(customerName) : undefined,
+        accountNumber: accountNumber ? String(accountNumber) : undefined,
+        token: token ? String(token) : undefined,
+        units: units ? String(units) : undefined,
+    };
+
+    const handleDirectShare = async () => {
+        if (sharingNow) return;
+        if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        if (Platform.OS === 'web') {
+            setExportModalVisible(true);
+            return;
+        }
+        try {
+            setSharingNow(true);
+            await shareReceiptFile(receiptPayload, 'pdf');
+        } finally {
+            setSharingNow(false);
+        }
     };
 
     return (
-        <LinearGradient colors={['#020617', '#0F172A', '#1E293B']} style={s.container}>
+        <View style={s.root}>
             <Stack.Screen options={{ headerShown: false }} />
             <StatusBar style="light" />
 
-            {/* Success Animation Orb */}
-            <View style={s.iconOrb}>
-                <Ionicons name="checkmark" size={54} color="#10B981" />
-            </View>
+            {/* ── 1. ROYAL MIDNIGHT NAVY HEADER WITH SWEEPING 24K GOLD WAVE ── */}
+            <LinearGradient
+                colors={['#041036', '#081D59', '#0B246B']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[s.topHeader, { paddingTop: Math.max(insets.top + 8, 22) }]}
+            >
+                <View style={s.navRow}>
+                    <TouchableOpacity
+                        onPress={() => router.replace('/(app)/dashboard')}
+                        style={s.navGlassBtn}
+                        activeOpacity={0.8}
+                    >
+                        <Ionicons name="arrow-back" size={18} color="#FFFFFF" />
+                    </TouchableOpacity>
 
-            <Text style={s.title}>Payment Successful!</Text>
-            <Text style={s.subtitle}>Your transaction was completed and recorded on the secure ledger.</Text>
-
-            {/* Receipt Summary Card */}
-            <View style={s.receiptCard}>
-                <View style={s.cardRow}>
-                    <Text style={s.cardLabel}>Amount Paid</Text>
-                    <Text style={s.cardAmount}>{amount || '₦0.00'}</Text>
-                </View>
-                <View style={s.cardRow}>
-                    <Text style={s.cardLabel}>Service</Text>
-                    <Text style={s.cardVal}>{type || 'Payment'}</Text>
-                </View>
-                {(reference || id) && (
-                    <View style={[s.cardRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
-                        <Text style={s.cardLabel}>Reference ID</Text>
-                        <Text style={s.cardRef}>{String(reference || id).slice(-12)}</Text>
+                    <View style={s.brandCenter}>
+                        <View style={s.wordmarkRow}>
+                            <Text style={s.wordmarkAbu}>ABUMAFHAL</Text>
+                            <LinearGradient colors={['#FEF08A', '#F5B82E', '#D97706']} style={s.wordmarkSubPill}>
+                                <Text style={s.wordmarkSubTxt}>SUB</Text>
+                            </LinearGradient>
+                        </View>
+                        <View style={s.digitalRow}>
+                            <View style={s.goldDash} />
+                            <Text style={s.digitalTxt}>DIGITAL SERVICES</Text>
+                            <View style={s.goldDash} />
+                        </View>
                     </View>
-                )}
-            </View>
 
-            {/* Download Receipt Button (PDF / PNG Modal) */}
-            <TouchableOpacity
-                style={s.pdfBtn}
-                onPress={() => setExportModalVisible(true)}
-                activeOpacity={0.85}
-            >
-                <Ionicons name="download-outline" size={18} color="#0F172A" />
-                <Text style={s.pdfBtnText}>Download Receipt (PDF / PNG)</Text>
-            </TouchableOpacity>
+                    <TouchableOpacity
+                        onPress={handleDirectShare}
+                        style={s.navGlassBtn}
+                        activeOpacity={0.8}
+                    >
+                        {sharingNow ? (
+                            <ActivityIndicator size="small" color="#FCD34D" />
+                        ) : (
+                            <Ionicons name="share-outline" size={18} color="#FFFFFF" />
+                        )}
+                    </TouchableOpacity>
+                </View>
 
-            {/* Back to Home Button */}
-            <TouchableOpacity
-                style={s.homeBtn}
-                onPress={() => router.replace('/(app)/dashboard')}
-                activeOpacity={0.85}
-            >
-                <Text style={s.homeBtnText}>Back to Dashboard</Text>
-            </TouchableOpacity>
-
-            {/* View in History */}
-            <TouchableOpacity
-                style={s.historyBtn}
-                onPress={() => router.replace('/(app)/history')}
-            >
-                <Text style={s.historyBtnText}>View in Transaction History →</Text>
-            </TouchableOpacity>
-
-            {/* Modern Compact Rating Card ("Wajen Rate") */}
-            <TouchableOpacity
-                style={s.rateCard}
-                onPress={() => ratingService.triggerPrompt({ force: true, actionName: String(type || 'Payment Service') })}
-                activeOpacity={0.88}
-            >
-                <LinearGradient
-                    colors={['rgba(245, 158, 11, 0.14)', 'rgba(217, 119, 6, 0.04)']}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={s.rateCardGradient}
+                {/* Sweeping Gold & White Curve Transition */}
+                <Svg
+                    viewBox="0 0 390 42"
+                    preserveAspectRatio="none"
+                    style={s.headerWaveSvg}
                 >
-                    <View style={s.rateCardIconWrap}>
-                        <Ionicons name="star" size={16} color="#F59E0B" />
+                    <Defs>
+                        <SvgLinearGradient id="goldWave" x1="0" y1="0" x2="1" y2="0">
+                            <Stop offset="0" stopColor="#D97706" />
+                            <Stop offset="0.5" stopColor="#FEF08A" />
+                            <Stop offset="1" stopColor="#F59E0B" />
+                        </SvgLinearGradient>
+                    </Defs>
+                    <Path
+                        d="M0,12 Q95,-4 195,18 Q295,38 390,4 L390,42 L0,42 Z"
+                        fill="url(#goldWave)"
+                    />
+                    <Path
+                        d="M0,24 Q100,2 200,22 Q300,40 390,14 L390,42 L0,42 Z"
+                        fill="#FFFFFF"
+                    />
+                </Svg>
+            </LinearGradient>
+
+            {/* ── 2. BRIGHT PEARL LUXURY BODY ── */}
+            <ScrollView
+                style={s.scroll}
+                contentContainerStyle={[s.scrollContent, { paddingBottom: Math.max(insets.bottom + 42, 52) }]}
+                showsVerticalScrollIndicator={false}
+                bounces={false}
+            >
+                {/* 3D Emerald Checkmark on 24K Gold Pedestal + Confetti Ribbons */}
+                <View style={s.heroStage}>
+                    {/* Floating Decorative Confetti Ribbons */}
+                    <View pointerEvents="none" style={[s.confettiRibbon, { left: '19%', top: 14, backgroundColor: '#2563EB', transform: [{ rotate: '42deg' }] }]} />
+                    <View pointerEvents="none" style={[s.confettiRibbon, { left: '14%', top: 44, width: 22, height: 8, backgroundColor: '#F59E0B', transform: [{ rotate: '28deg' }] }]} />
+                    <View pointerEvents="none" style={[s.confettiDot, { left: '16%', top: 76, backgroundColor: '#F59E0B' }]} />
+                    <View pointerEvents="none" style={[s.confettiRibbon, { right: '18%', top: 20, width: 16, height: 7, backgroundColor: '#F59E0B', transform: [{ rotate: '-35deg' }] }]} />
+                    <View pointerEvents="none" style={[s.confettiRibbon, { right: '15%', top: 54, width: 22, height: 8, backgroundColor: '#D97706', transform: [{ rotate: '-45deg' }] }]} />
+                    <View pointerEvents="none" style={[s.confettiDot, { right: '20%', top: 78, backgroundColor: '#3B82F6' }]} />
+
+                    {/* Soft Radial Glow Halo */}
+                    <View pointerEvents="none" style={s.heroGlowRing} />
+
+                    {/* Floating 3D Emerald Checkmark Badge */}
+                    <Animated.View style={{ transform: [{ scale: badgeScale }, { translateY: badgeFloat }], zIndex: 3 }}>
+                        <LinearGradient
+                            colors={['#4ADE80', '#16A34A', '#15803D']}
+                            start={{ x: 0.2, y: 0 }}
+                            end={{ x: 0.8, y: 1 }}
+                            style={s.emeraldOrb}
+                        >
+                            <View style={s.emeraldInnerGloss} />
+                            <Ionicons name="checkmark" size={50} color="#FFFFFF" />
+                        </LinearGradient>
+                    </Animated.View>
+
+                    {/* 24K Gold 3D Pedestal Ring */}
+                    <LinearGradient
+                        colors={['#FEF08A', '#F5B82E', '#B45309']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={s.goldPedestalOuter}
+                    >
+                        <View style={s.goldPedestalInner} />
+                    </LinearGradient>
+                </View>
+
+                <Animated.View style={{ opacity: contentFade, transform: [{ translateY: contentSlide }], width: '100%' }}>
+                    {/* Two-Tone Title */}
+                    <View style={s.titleRow}>
+                        <Text style={s.titleNavy}>Payment </Text>
+                        <View>
+                            <Text style={s.titleGold}>Successful!</Text>
+                            <LinearGradient colors={['#F59E0B', '#D97706']} style={s.titleGoldUnderline} />
+                        </View>
                     </View>
-                    <View style={{ flex: 1, paddingHorizontal: 8 }}>
-                        <Text style={s.rateCardTitle}>Loving the instant delivery?</Text>
-                        <Text style={s.rateCardSubtitle}>Tap to rate ABU MAFHAL SUB on Google Play</Text>
+
+                    {/* Verified Ledger Subtitle */}
+                    <View style={s.subRow}>
+                        <Ionicons name="shield-checkmark" size={16} color="#16A34A" style={{ marginTop: 1 }} />
+                        <Text style={s.subtitle}>
+                            Your transaction was completed and recorded securely on{' '}
+                            <Text style={s.subtitleBold}>ABU MAFHAL SUB.</Text>
+                        </Text>
                     </View>
-                    <View style={s.rateCardBadge}>
-                        <Text style={s.rateCardBadgeText}>Rate 5★</Text>
-                        <Ionicons name="chevron-forward" size={12} color="#F59E0B" />
+
+                    {/* Gold-Bordered Cream Service Banner Card */}
+                    <LinearGradient
+                        colors={['#FFFFFF', '#FFFBEB']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={s.serviceCard}
+                    >
+                        <LinearGradient colors={['#06143D', '#102A71']} style={s.serviceLeftSq}>
+                            <Ionicons name={visuals.leftIcon} size={22} color="#FFFFFF" />
+                        </LinearGradient>
+                        <View style={s.serviceGoldSep} />
+                        <View style={{ flex: 1 }}>
+                            <Text style={s.serviceTitle} numberOfLines={1}>{visuals.title}</Text>
+                            <Text style={s.serviceSub} numberOfLines={1}>{visuals.subtitle}</Text>
+                        </View>
+                        <View style={s.serviceRightIcon}>
+                            <Ionicons name={visuals.rightIcon} size={26} color={visuals.rightColor} />
+                        </View>
+                    </LinearGradient>
+
+                    {/* Crisp Floating White Details Card */}
+                    <View style={s.detailsCard}>
+                        {/* Amount Paid Row */}
+                        <View style={s.detailRow}>
+                            <View style={s.detailLeft}>
+                                <View style={s.detailIconPill}>
+                                    <Ionicons name="wallet-outline" size={15} color="#071A52" />
+                                </View>
+                                <Text style={s.detailLbl}>Amount Paid</Text>
+                            </View>
+                            <LinearGradient
+                                colors={['#FEF3C7', '#FDE047', '#F5B82E']}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 0 }}
+                                style={s.amountGoldPill}
+                            >
+                                <Text style={s.amountGoldTxt}>{formattedAmount}</Text>
+                            </LinearGradient>
+                        </View>
+
+                        {/* Reference ID Row */}
+                        <View style={s.detailRow}>
+                            <View style={s.detailLeft}>
+                                <View style={s.detailIconPill}>
+                                    <Ionicons name="receipt-outline" size={15} color="#071A52" />
+                                </View>
+                                <Text style={s.detailLbl}>Reference ID</Text>
+                            </View>
+                            <Text style={s.detailMonoVal} numberOfLines={1}>{refValue}</Text>
+                        </View>
+
+                        {/* Date & Time Row */}
+                        <View style={s.detailRow}>
+                            <View style={s.detailLeft}>
+                                <View style={s.detailIconPill}>
+                                    <Ionicons name="calendar-outline" size={15} color="#071A52" />
+                                </View>
+                                <Text style={s.detailLbl}>Date &amp; Time</Text>
+                            </View>
+                            <Text style={s.detailVal}>{formatMoniepointDate(completedAt)}</Text>
+                        </View>
+
+                        {/* Status Row */}
+                        <View style={[s.detailRow, { borderBottomWidth: 0, paddingBottom: 2 }]}>
+                            <View style={s.detailLeft}>
+                                <View style={s.detailIconPill}>
+                                    <Ionicons name="shield-checkmark-outline" size={15} color="#071A52" />
+                                </View>
+                                <Text style={s.detailLbl}>Status</Text>
+                            </View>
+                            <View style={s.statusGreenPill}>
+                                <Ionicons name="checkmark" size={13} color="#FFFFFF" />
+                                <Text style={s.statusGreenTxt}>Successful</Text>
+                            </View>
+                        </View>
                     </View>
-                </LinearGradient>
-            </TouchableOpacity>
+
+                    {/* Primary Navy & 24K Gold Download Receipt Capsule */}
+                    <TouchableOpacity
+                        onPress={() => setExportModalVisible(true)}
+                        activeOpacity={0.88}
+                        style={s.primaryCtaOuter}
+                    >
+                        <LinearGradient
+                            colors={['#041238', '#0C2569', '#041238']}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 0 }}
+                            style={s.primaryCtaGrad}
+                        >
+                            <Ionicons name="download-outline" size={20} color="#FCD34D" />
+                            <Text style={s.primaryCtaTxt}>Download Receipt (PDF / PNG)</Text>
+                            <View style={s.pdfMiniBadge}>
+                                <Text style={s.pdfMiniTxt}>PDF</Text>
+                            </View>
+                        </LinearGradient>
+                    </TouchableOpacity>
+
+                    {/* 2-Column Pill Actions: View in History | Share Receipt */}
+                    <View style={s.dualBtnRow}>
+                        <TouchableOpacity
+                            onPress={() => router.replace('/(app)/history')}
+                            activeOpacity={0.82}
+                            style={s.outlinePillBtn}
+                        >
+                            <Ionicons name="time-outline" size={16} color="#071A52" />
+                            <Text style={s.outlinePillTxt}>View in History</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            onPress={handleDirectShare}
+                            activeOpacity={0.82}
+                            style={s.outlinePillBtn}
+                        >
+                            <Ionicons name="share-social-outline" size={16} color="#071A52" />
+                            <Text style={s.outlinePillTxt}>Share Receipt</Text>
+                        </TouchableOpacity>
+                    </View>
+
+                    {/* Google Play 5-Star Luxury Rating Card */}
+                    <TouchableOpacity
+                        onPress={() => ratingService.triggerPrompt({ force: true, actionName: String(type || 'Payment Service') })}
+                        activeOpacity={0.88}
+                        style={s.rateCardOuter}
+                    >
+                        <LinearGradient
+                            colors={['#FFFFFF', '#FFFDF5']}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 0 }}
+                            style={s.rateCardInner}
+                        >
+                            <View style={s.playIconBox}>
+                                <Ionicons name="logo-google-playstore" size={26} color="#16A34A" />
+                            </View>
+                            <View style={s.rateDivider} />
+                            <View style={{ flex: 1 }}>
+                                <Text style={s.rateTitle}>Loving the instant delivery?</Text>
+                                <Text style={s.rateSub}>Rate ABU MAFHAL SUB on Google Play.</Text>
+                                <View style={s.starsRow}>
+                                    {[1, 2, 3, 4, 5].map((i) => (
+                                        <Ionicons key={i} name="star" size={13} color="#F59E0B" />
+                                    ))}
+                                </View>
+                            </View>
+                            <LinearGradient colors={['#FDE047', '#F59E0B']} style={s.ratePillBtn}>
+                                <Text style={s.ratePillTxt}>Rate 5★ →</Text>
+                            </LinearGradient>
+                        </LinearGradient>
+                    </TouchableOpacity>
+                </Animated.View>
+            </ScrollView>
+
+            {/* Bottom Decorative Royal Navy & Gold Curve Footer */}
+            <View pointerEvents="none" style={s.bottomWaveWrap}>
+                <Svg viewBox="0 0 390 28" preserveAspectRatio="none" style={{ width: '100%', height: 28 }}>
+                    <Defs>
+                        <SvgLinearGradient id="botGold" x1="0" y1="0" x2="1" y2="0">
+                            <Stop offset="0" stopColor="#F59E0B" />
+                            <Stop offset="0.5" stopColor="#FEF08A" />
+                            <Stop offset="1" stopColor="#D97706" />
+                        </SvgLinearGradient>
+                    </Defs>
+                    <Path d="M0,12 Q110,2 210,16 Q310,28 390,4 L390,28 L0,28 Z" fill="url(#botGold)" />
+                    <Path d="M0,18 Q120,8 220,20 Q320,28 390,12 L390,28 L0,28 Z" fill="#061646" />
+                </Svg>
+            </View>
 
             {/* DUAL FORMAT RECEIPT EXPORT MODAL */}
             <ReceiptExportModal
@@ -148,177 +473,464 @@ export default function SuccessScreen() {
 
             {/* IN-APP RATING MODAL */}
             <AppRatingModal />
-        </LinearGradient>
+        </View>
     );
 }
 
 const s = StyleSheet.create({
-    container: {
+    root: {
         flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 20,
+        backgroundColor: '#FFFFFF',
     },
-    iconOrb: {
-        width: 100,
-        height: 100,
-        borderRadius: 50,
-        backgroundColor: 'rgba(16, 185, 129, 0.15)',
-        borderWidth: 2,
-        borderColor: '#10B981',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: 20,
-    },
-    title: {
-        color: '#FFFFFF',
-        fontSize: 24,
-        fontWeight: '900',
-        marginBottom: 6,
-        letterSpacing: 0.2,
-    },
-    subtitle: {
-        color: '#94A3B8',
-        fontSize: 12,
-        textAlign: 'center',
-        marginBottom: 24,
-        lineHeight: 18,
-        maxWidth: 320,
-    },
-    receiptCard: {
+    topHeader: {
         width: '100%',
-        maxWidth: 380,
-        backgroundColor: 'rgba(255, 255, 255, 0.06)',
-        borderRadius: 16,
-        padding: 16,
-        borderWidth: 1,
-        borderColor: 'rgba(218, 165, 32, 0.35)',
-        marginBottom: 20,
+        paddingBottom: 38,
+        position: 'relative',
     },
-    cardRow: {
+    navRow: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
         alignItems: 'center',
-        paddingVertical: 10,
-        borderBottomWidth: 1,
-        borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+        justifyContent: 'space-between',
+        paddingHorizontal: 16,
+        marginBottom: 4,
     },
-    cardLabel: {
-        color: '#94A3B8',
-        fontSize: 12,
-        fontWeight: '600',
+    navGlassBtn: {
+        width: 38,
+        height: 38,
+        borderRadius: 12,
+        backgroundColor: 'rgba(255,255,255,0.10)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.22)',
+        alignItems: 'center',
+        justifyContent: 'center',
     },
-    cardAmount: {
-        color: '#FFD700',
+    brandCenter: {
+        alignItems: 'center',
+    },
+    wordmarkRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+    },
+    wordmarkAbu: {
+        color: '#FFFFFF',
         fontSize: 18,
         fontWeight: '900',
+        fontStyle: 'italic',
+        letterSpacing: 0.4,
     },
-    cardVal: {
-        color: '#FFFFFF',
-        fontSize: 13,
-        fontWeight: '800',
+    wordmarkSubPill: {
+        paddingHorizontal: 8,
+        paddingVertical: 1,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#FEF08A',
     },
-    cardRef: {
-        color: '#E2E8F0',
-        fontSize: 11,
-        fontWeight: '700',
-        fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    wordmarkSubTxt: {
+        color: '#041238',
+        fontSize: 14.5,
+        fontWeight: '900',
+        fontStyle: 'italic',
     },
-    pdfBtn: {
-        width: '100%',
-        maxWidth: 380,
-        height: 48,
-        backgroundColor: '#FFD700',
-        borderRadius: 12,
+    digitalRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        marginBottom: 10,
-        borderWidth: 1,
-        borderColor: '#DAA520',
+        gap: 7,
+        marginTop: 3,
     },
-    pdfBtnText: {
-        color: '#0F172A',
-        fontSize: 13,
+    goldDash: {
+        width: 22,
+        height: 1.5,
+        backgroundColor: '#F5B82E',
+    },
+    digitalTxt: {
+        color: '#E2E8F0',
+        fontSize: 8.5,
+        fontWeight: '800',
+        letterSpacing: 2.2,
+    },
+    headerWaveSvg: {
+        position: 'absolute',
+        bottom: -1,
+        left: 0,
+        right: 0,
+        width: '100%',
+        height: 40,
+    },
+    scroll: {
+        flex: 1,
+        backgroundColor: '#FFFFFF',
+    },
+    scrollContent: {
+        alignItems: 'center',
+        paddingHorizontal: 18,
+        paddingTop: 4,
+        maxWidth: 460,
+        width: '100%',
+        alignSelf: 'center',
+    },
+    heroStage: {
+        width: '100%',
+        height: 122,
+        alignItems: 'center',
+        justifyContent: 'center',
+        position: 'relative',
+        marginBottom: 4,
+    },
+    heroGlowRing: {
+        position: 'absolute',
+        width: 118,
+        height: 118,
+        borderRadius: 59,
+        backgroundColor: 'rgba(34, 197, 94, 0.08)',
+    },
+    confettiRibbon: {
+        position: 'absolute',
+        width: 14,
+        height: 6,
+        borderRadius: 3,
+    },
+    confettiDot: {
+        position: 'absolute',
+        width: 6,
+        height: 6,
+        borderRadius: 3,
+    },
+    emeraldOrb: {
+        width: 82,
+        height: 82,
+        borderRadius: 28,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 2.5,
+        borderColor: '#BBF7D0',
+        shadowColor: '#16A34A',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.35,
+        shadowRadius: 14,
+        elevation: 10,
+        overflow: 'hidden',
+    },
+    emeraldInnerGloss: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        height: '44%',
+        backgroundColor: 'rgba(255,255,255,0.22)',
+    },
+    goldPedestalOuter: {
+        width: 114,
+        height: 22,
+        borderRadius: 57,
+        padding: 3.5,
+        marginTop: -8,
+        alignItems: 'center',
+        justifyContent: 'center',
+        shadowColor: '#B45309',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.28,
+        shadowRadius: 6,
+        elevation: 4,
+    },
+    goldPedestalInner: {
+        width: '100%',
+        height: '100%',
+        borderRadius: 50,
+        backgroundColor: '#FFFBEB',
+    },
+    titleRow: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        justifyContent: 'center',
+        marginBottom: 8,
+    },
+    titleNavy: {
+        fontSize: 25,
+        fontWeight: '900',
+        fontStyle: 'italic',
+        color: '#071A52',
+        letterSpacing: -0.3,
+    },
+    titleGold: {
+        fontSize: 25,
+        fontWeight: '900',
+        fontStyle: 'italic',
+        color: '#C78008',
+        letterSpacing: -0.3,
+    },
+    titleGoldUnderline: {
+        height: 2.5,
+        borderRadius: 2,
+        marginTop: 1,
+    },
+    subRow: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        justifyContent: 'center',
+        gap: 6,
+        paddingHorizontal: 14,
+        marginBottom: 16,
+    },
+    subtitle: {
+        fontSize: 12.5,
+        color: '#334155',
+        textAlign: 'center',
+        lineHeight: 18,
+        fontWeight: '600',
+        flexShrink: 1,
+    },
+    subtitleBold: {
+        color: '#071A52',
+        fontWeight: '900',
+    },
+    serviceCard: {
+        width: '100%',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 11,
+        borderRadius: 18,
+        paddingVertical: 11,
+        paddingHorizontal: 12,
+        borderWidth: 1.4,
+        borderColor: '#F3C24C',
+        marginBottom: 12,
+        shadowColor: '#071A52',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.06,
+        shadowRadius: 10,
+        elevation: 3,
+    },
+    serviceLeftSq: {
+        width: 44,
+        height: 44,
+        borderRadius: 13,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    serviceGoldSep: {
+        width: 1.5,
+        height: 30,
+        backgroundColor: 'rgba(245, 184, 46, 0.55)',
+    },
+    serviceTitle: {
+        fontSize: 15,
+        fontWeight: '900',
+        color: '#071A52',
+    },
+    serviceSub: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: '#475569',
+        marginTop: 1,
+    },
+    serviceRightIcon: {
+        width: 42,
+        height: 42,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    detailsCard: {
+        width: '100%',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 20,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+        marginBottom: 14,
+        shadowColor: '#071A52',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.07,
+        shadowRadius: 12,
+        elevation: 4,
+    },
+    detailRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingVertical: 8.5,
+        borderBottomWidth: 1,
+        borderBottomColor: '#F1F5F9',
+        gap: 10,
+    },
+    detailLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 9,
+    },
+    detailIconPill: {
+        width: 28,
+        height: 28,
+        borderRadius: 8,
+        backgroundColor: '#EBF1FA',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    detailLbl: {
+        fontSize: 12.5,
+        fontWeight: '700',
+        color: '#1E293B',
+    },
+    amountGoldPill: {
+        paddingHorizontal: 16,
+        paddingVertical: 5,
+        borderRadius: 999,
+    },
+    amountGoldTxt: {
+        fontSize: 15,
+        fontWeight: '900',
+        color: '#071A52',
+    },
+    detailMonoVal: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: '#071A52',
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+        maxWidth: '54%',
+        textAlign: 'right',
+    },
+    detailVal: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: '#071A52',
+    },
+    statusGreenPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        backgroundColor: '#12A71E',
+        paddingHorizontal: 12,
+        paddingVertical: 4.5,
+        borderRadius: 999,
+    },
+    statusGreenTxt: {
+        color: '#FFFFFF',
+        fontSize: 11.5,
+        fontWeight: '900',
+    },
+    primaryCtaOuter: {
+        width: '100%',
+        borderRadius: 999,
+        overflow: 'hidden',
+        borderWidth: 2,
+        borderColor: '#F5B82E',
+        marginBottom: 10,
+        shadowColor: '#041238',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.22,
+        shadowRadius: 12,
+        elevation: 6,
+    },
+    primaryCtaGrad: {
+        height: 50,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: 18,
+    },
+    primaryCtaTxt: {
+        color: '#FFFFFF',
+        fontSize: 13.5,
         fontWeight: '900',
         letterSpacing: 0.2,
     },
-    homeBtn: {
-        width: '100%',
-        maxWidth: 380,
-        height: 46,
-        backgroundColor: 'rgba(255, 255, 255, 0.1)',
-        borderRadius: 12,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: 12,
+    pdfMiniBadge: {
+        backgroundColor: '#DC2626',
+        paddingHorizontal: 7,
+        paddingVertical: 3,
+        borderRadius: 6,
         borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.2)',
+        borderColor: '#FFFFFF',
     },
-    homeBtnText: {
+    pdfMiniTxt: {
         color: '#FFFFFF',
-        fontSize: 13,
-        fontWeight: '800',
+        fontSize: 9,
+        fontWeight: '900',
     },
-    historyBtn: {
-        paddingVertical: 8,
-    },
-    historyBtnText: {
-        color: '#DAA520',
-        fontSize: 12,
-        fontWeight: '800',
-    },
-    rateCard: {
+    dualBtnRow: {
         width: '100%',
-        maxWidth: 380,
-        borderRadius: 14,
-        overflow: 'hidden',
-        marginTop: 6,
-        borderWidth: 1,
-        borderColor: 'rgba(245, 158, 11, 0.35)',
+        flexDirection: 'row',
+        gap: 10,
+        marginBottom: 14,
     },
-    rateCardGradient: {
+    outlinePillBtn: {
+        flex: 1,
+        height: 44,
+        borderRadius: 999,
+        backgroundColor: '#F8FAFC',
+        borderWidth: 1.2,
+        borderColor: '#CBD5E1',
         flexDirection: 'row',
         alignItems: 'center',
-        paddingVertical: 10,
-        paddingHorizontal: 12,
+        justifyContent: 'center',
+        gap: 6,
     },
-    rateCardIconWrap: {
-        width: 32,
-        height: 32,
-        borderRadius: 16,
-        backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    outlinePillTxt: {
+        color: '#071A52',
+        fontSize: 12.5,
+        fontWeight: '800',
+    },
+    rateCardOuter: {
+        width: '100%',
+        borderRadius: 18,
+        overflow: 'hidden',
+        borderWidth: 1.2,
+        borderColor: '#F3C24C',
+        shadowColor: '#071A52',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.06,
+        shadowRadius: 8,
+        elevation: 3,
+    },
+    rateCardInner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 11,
+        paddingHorizontal: 12,
+        gap: 10,
+    },
+    playIconBox: {
+        width: 34,
+        height: 34,
         alignItems: 'center',
         justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: 'rgba(245, 158, 11, 0.3)',
     },
-    rateCardTitle: {
-        color: '#FFFFFF',
-        fontSize: 12,
-        fontWeight: '800',
-        letterSpacing: 0.1,
+    rateDivider: {
+        width: 1,
+        height: 34,
+        backgroundColor: 'rgba(245, 184, 46, 0.45)',
     },
-    rateCardSubtitle: {
-        color: '#94A3B8',
+    rateTitle: {
+        fontSize: 12.5,
+        fontWeight: '900',
+        color: '#071A52',
+    },
+    rateSub: {
         fontSize: 10,
+        fontWeight: '600',
+        color: '#475569',
         marginTop: 1,
     },
-    rateCardBadge: {
+    starsRow: {
         flexDirection: 'row',
-        alignItems: 'center',
-        gap: 3,
-        backgroundColor: 'rgba(245, 158, 11, 0.18)',
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderRadius: 10,
-        borderWidth: 1,
-        borderColor: 'rgba(245, 158, 11, 0.4)',
+        gap: 2,
+        marginTop: 4,
     },
-    rateCardBadgeText: {
-        color: '#F59E0B',
-        fontSize: 10.5,
-        fontWeight: '800',
+    ratePillBtn: {
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 999,
+    },
+    ratePillTxt: {
+        color: '#071A52',
+        fontSize: 11,
+        fontWeight: '900',
+    },
+    bottomWaveWrap: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
     },
 });
