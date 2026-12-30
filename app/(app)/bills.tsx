@@ -33,6 +33,8 @@ import SecurityModal from '../../components/SecurityModal';
 import TransactionConfirmationModal from '../../components/TransactionConfirmationModal';
 import DynamicBanners from '../../components/DynamicBanners';
 import BrandAlertModal, { AlertType, BrandAlertState } from '../../components/BrandAlertModal';
+import ReceiptExportModal from '../../components/ReceiptExportModal';
+import { ReceiptData } from '../../services/receiptGenerator';
 import ErrorBoundary from '../../components/ErrorBoundary';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -117,8 +119,10 @@ function BillsScreenContent() {
     const [receiptData, setReceiptData] = useState<{
         category: 'electricity' | 'tv';
         providerName: string;
+        providerLogo?: string;
         customerId: string;
         customerName: string;
+        customerAddress?: string;
         amount: number;
         meterType?: string;
         packageName?: string;
@@ -126,6 +130,7 @@ function BillsScreenContent() {
         units?: string;
         reference: string;
     } | null>(null);
+    const [exportReceipt, setExportReceipt] = useState<ReceiptData | null>(null);
 
     // Brand Alert Modal
     const [brandAlert, setBrandAlert] = useState<BrandAlertState>({
@@ -608,8 +613,10 @@ function BillsScreenContent() {
                 setReceiptData({
                     category,
                     providerName: provLabel,
+                    providerLogo: selectedProviderObj?.remoteLogo || (typeof selectedProviderObj?.logo === 'string' ? selectedProviderObj.logo : undefined),
                     customerId,
                     customerName: verifiedName || customerId,
+                    customerAddress: verifiedAddress || undefined,
                     amount: numAmount,
                     meterType: category === 'electricity' ? meterType.toUpperCase() : undefined,
                     packageName: category === 'tv' ? selectedPackage?.name : undefined,
@@ -2068,7 +2075,44 @@ function BillsScreenContent() {
                                 </View>
                             </View>
 
-                            <View style={{ flexDirection: 'row', gap: 8, marginTop: 16 }}>
+                            <TouchableOpacity
+                                onPress={() => {
+                                    setExportReceipt({
+                                        reference: receiptData.reference,
+                                        type: receiptData.category,
+                                        description: `${receiptData.providerName} • ${receiptData.customerName}`,
+                                        amount: receiptData.amount,
+                                        status: 'SUCCESSFUL',
+                                        date: new Date(),
+                                        providerName: receiptData.providerName,
+                                        providerLogo: receiptData.providerLogo,
+                                        customerName: receiptData.customerName,
+                                        customerAddress: receiptData.customerAddress,
+                                        meterNumber: receiptData.customerId,
+                                        meterType: receiptData.meterType,
+                                        packageName: receiptData.packageName,
+                                        token: receiptData.token,
+                                        units: receiptData.units,
+                                    });
+                                }}
+                                style={{
+                                    marginTop: 12,
+                                    backgroundColor: '#FFFBEB',
+                                    borderRadius: 13,
+                                    paddingVertical: 11,
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: 7,
+                                    borderWidth: 1.2,
+                                    borderColor: '#F59E0B',
+                                }}
+                            >
+                                <Ionicons name="download-outline" size={16} color="#B45309" />
+                                <Text style={{ fontSize: 12.5, fontWeight: '900', color: '#B45309' }}>Download / Share Official Receipt</Text>
+                            </TouchableOpacity>
+
+                            <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
                                 <TouchableOpacity
                                     onPress={() => {
                                         setReceiptData(null);
@@ -2092,6 +2136,12 @@ function BillsScreenContent() {
                     </View>
                 </Modal>
             )}
+
+            <ReceiptExportModal
+                visible={Boolean(exportReceipt)}
+                onClose={() => setExportReceipt(null)}
+                receiptData={exportReceipt}
+            />
 
             {/* ── PIXEL-EXACT GLIDING SPOTLIGHT CUTOUT + LUMINOUS 3D FROSTED LIGHT-GLASS GUIDE ── */}
             {showTour && BILLS_TOUR_STEPS[Math.min(tourStep, BILLS_TOUR_STEPS.length - 1)] && (() => {

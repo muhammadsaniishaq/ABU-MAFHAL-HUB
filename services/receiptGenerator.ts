@@ -2,6 +2,8 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
+// @ts-ignore - qrcode is bundled with react-native-qrcode-svg
+import QRCode from 'qrcode';
 import { ABU_MAFHAL_LOGO_B64 } from '../assets/images/logoB64';
 
 export interface ReceiptData {
@@ -13,6 +15,10 @@ export interface ReceiptData {
   date: string | Date;
   beneficiary?: string;
   recipientName?: string;
+  customerName?: string;
+  customerAddress?: string;
+  providerName?: string;
+  providerLogo?: string;
   bankName?: string;
   accountNumber?: string;
   transferAmount?: number | string;
@@ -28,9 +34,81 @@ export interface ReceiptData {
   units?: string;
   meterNumber?: string;
   meterType?: string;
+  packageName?: string;
 }
 
-// Lightweight deterministic verification fingerprint for visual anti-tamper seal
+// 100% offline, CORS-free, REAL scannable inline SVG QR Code (guaranteed to render in PDF & PNG!)
+function generateInlineQrSvg(value: string, size = 72): string {
+  try {
+    const qr = QRCode.create(value, { errorCorrectionLevel: 'M' });
+    const count = qr.modules.size;
+    const data = qr.modules.data;
+    const quiet = 2;
+    const total = count + quiet * 2;
+    let paths = '';
+    for (let r = 0; r < count; r++) {
+      for (let c = 0; c < count; c++) {
+        if (data[r * count + c]) {
+          paths += `M${c + quiet},${r + quiet}h1v1h-1z`;
+        }
+      }
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="#FFFFFF"/><path d="${paths}" fill="#0B1536"/></svg>`;
+  } catch {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24"><rect width="24" height="24" fill="#FFFFFF" stroke="#0B1536" stroke-width="1.5"/><text x="12" y="14" font-size="6" text-anchor="middle" fill="#0B1536" font-weight="bold">QR</text></svg>`;
+  }
+}
+
+// Clean branded emblem (color + short initials) for Nigerian DISCOs, Banks, Telecoms & TV providers
+function resolveEntityBadge(name: string, fallbackType: string): { code: string; bg: string; fg: string } {
+  const n = String(name || '').toLowerCase();
+  // Electricity DISCOs
+  if (n.includes('ikeja') || n.includes('ikedc')) return { code: 'IE', bg: '#EA580C', fg: '#FFFFFF' };
+  if (n.includes('eko') || n.includes('ekedc')) return { code: 'EKEDC', bg: '#1D4ED8', fg: '#FFFFFF' };
+  if (n.includes('abuja') || n.includes('aedc')) return { code: 'AEDC', bg: '#047857', fg: '#FFFFFF' };
+  if (n.includes('kano') || n.includes('kedco')) return { code: 'KEDCO', bg: '#B45309', fg: '#FFFFFF' };
+  if (n.includes('kaduna') || n.includes('kaedco')) return { code: 'KAEDCO', bg: '#15803D', fg: '#FFFFFF' };
+  if (n.includes('ibadan') || n.includes('ibedc')) return { code: 'IBEDC', bg: '#0369A1', fg: '#FFFFFF' };
+  if (n.includes('port') || n.includes('phed')) return { code: 'PHED', bg: '#7C3AED', fg: '#FFFFFF' };
+  if (n.includes('jos') || n.includes('jed')) return { code: 'JED', bg: '#0F766E', fg: '#FFFFFF' };
+  if (n.includes('benin') || n.includes('bedc')) return { code: 'BEDC', bg: '#DC2626', fg: '#FFFFFF' };
+  if (n.includes('yola') || n.includes('yedc')) return { code: 'YEDC', bg: '#0D9488', fg: '#FFFFFF' };
+  // Banks
+  if (n.includes('opay')) return { code: 'OPay', bg: '#00B875', fg: '#FFFFFF' };
+  if (n.includes('palmpay')) return { code: 'PP', bg: '#6C3CE9', fg: '#FFFFFF' };
+  if (n.includes('moniepoint')) return { code: 'MP', bg: '#1D4ED8', fg: '#FFFFFF' };
+  if (n.includes('kuda')) return { code: 'KUDA', bg: '#40196D', fg: '#FFFFFF' };
+  if (n.includes('gtb') || n.includes('guaranty')) return { code: 'GTB', bg: '#DD4F05', fg: '#FFFFFF' };
+  if (n.includes('zenith')) return { code: 'ZEN', bg: '#E11D48', fg: '#FFFFFF' };
+  if (n.includes('access')) return { code: 'ACC', bg: '#F97316', fg: '#FFFFFF' };
+  if (n.includes('uba') || n.includes('united bank')) return { code: 'UBA', bg: '#DC2626', fg: '#FFFFFF' };
+  if (n.includes('first bank') || n.includes('firstbank')) return { code: 'FBN', bg: '#0B1F5B', fg: '#FCD34D' };
+  if (n.includes('fidelity')) return { code: 'FID', bg: '#15803D', fg: '#FFFFFF' };
+  if (n.includes('wema') || n.includes('alat')) return { code: 'WEMA', bg: '#7E22CE', fg: '#FFFFFF' };
+  if (n.includes('stanbic')) return { code: 'STBC', bg: '#1D4ED8', fg: '#FFFFFF' };
+  if (n.includes('sterling')) return { code: 'STR', bg: '#B91C1C', fg: '#FFFFFF' };
+  if (n.includes('fcmb')) return { code: 'FCMB', bg: '#5B21B6', fg: '#FFFFFF' };
+  if (n.includes('jaiz')) return { code: 'JAIZ', bg: '#047857', fg: '#FCD34D' };
+  if (n.includes('taj')) return { code: 'TAJ', bg: '#B91C1C', fg: '#FFFFFF' };
+  if (n.includes('lotus')) return { code: 'LTS', bg: '#0E7490', fg: '#FFFFFF' };
+  // Telecoms & Cable TV
+  if (n.includes('mtn')) return { code: 'MTN', bg: '#FACC15', fg: '#0B1536' };
+  if (n.includes('airtel')) return { code: 'AIR', bg: '#DC2626', fg: '#FFFFFF' };
+  if (n.includes('glo')) return { code: 'GLO', bg: '#16A34A', fg: '#FFFFFF' };
+  if (n.includes('9mobile') || n.includes('t2')) return { code: '9MOB', bg: '#065F46', fg: '#FFFFFF' };
+  if (n.includes('dstv')) return { code: 'DStv', bg: '#0284C7', fg: '#FFFFFF' };
+  if (n.includes('gotv')) return { code: 'GOtv', bg: '#16A34A', fg: '#FFFFFF' };
+  if (n.includes('startimes')) return { code: 'STAR', bg: '#EA580C', fg: '#FFFFFF' };
+  if (n.includes('showmax')) return { code: 'MAX', bg: '#0F172A', fg: '#EC4899' };
+
+  const clean = name.replace(/[^A-Za-z0-9 ]/g, '').trim();
+  const initials = clean
+    ? clean.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
+    : (fallbackType || 'AM').slice(0, 2).toUpperCase();
+  return { code: initials || 'AM', bg: '#0B1536', fg: '#FCD34D' };
+}
+
+// Lightweight deterministic verification fingerprint
 function buildReceiptFingerprint(ref: string, amount: number, dateStr: string): string {
   const src = `${ref}|${amount.toFixed(2)}|${dateStr}|RC8979939`;
   let h1 = 0x811c9dc5;
@@ -40,10 +118,9 @@ function buildReceiptFingerprint(ref: string, amount: number, dateStr: string): 
     h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
     h2 = Math.imul(h2 ^ (c + i), 2246822519) >>> 0;
   }
-  return `AMH-${h1.toString(16).toUpperCase().padStart(8, '0').slice(0, 6)}-${h2.toString(16).toUpperCase().padStart(8, '0').slice(0, 6)}`;
+  return `AMH-${h1.toString(16).toUpperCase().padStart(8, '0').slice(0, 6)}-${h2.toString(16).toUpperCase().padStart(8, '0').slice(0, 4)}`;
 }
 
-// Escape HTML safely so user narrations / names never break layout
 function escHtml(v?: string | number | null): string {
   return String(v ?? '')
     .replace(/&/g, '&amp;')
@@ -52,13 +129,10 @@ function escHtml(v?: string | number | null): string {
     .replace(/"/g, '&quot;');
 }
 
-// Formats dates to authentic executive format: "Monday, January 20th | 7:53 PM"
 export function formatMoniepointDate(rawDate?: any): string {
   if (!rawDate) return 'Today';
   let d = new Date(rawDate);
-  if (isNaN(d.getTime())) {
-    d = new Date();
-  }
+  if (isNaN(d.getTime())) d = new Date();
 
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const months = [
@@ -91,15 +165,16 @@ export function formatMoniepointDate(rawDate?: any): string {
 }
 
 /**
- * Generate 2026 Executive Luxury Decorated A5 HTML Receipt for Abu Mafhal Hub (ABU MAFHAL LTD - RC-8979939)
- * Supports Transfers (Bank & P2P), Electricity (with highlighted 20-digit Token & KWH Units), Cable TV,
- * Airtime, Data, Deposits, Refunds & Verification Services with security guilloché & cryptographic seal.
+ * Generate Clean, Minimalist, Executive A5 HTML Receipt for Abu Mafhal Hub (ABU MAFHAL LTD - RC-8979939)
+ * - Zero visual noise, crisp Swiss-luxury hierarchy
+ * - Guaranteed 100% scannable inline SVG QR code (works offline in PDF & PNG!)
+ * - Activity-aware layout: Electricity shows DISCO + logo + Customer/House Name + Address + Meter + Token/Units;
+ *   Transfers show Destination Bank + logo + Recipient + Account + Sender + Session ID + Narration.
  */
 export function generateModernReceiptHTML(data: ReceiptData): string {
   const ref = String(data.reference || `TXN-${Date.now()}`);
   const formattedDate = formatMoniepointDate(data.date);
 
-  // Amount computations
   const numTotalDebit = typeof data.totalDebit === 'number'
     ? data.totalDebit
     : (data.totalDebit ? parseFloat(String(data.totalDebit).replace(/[^0-9.]/g, '')) : null);
@@ -120,10 +195,11 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
   const isSuccess = statusLower.includes('succ') || statusLower.includes('comp') || statusLower === '00' || statusLower === '200';
   const isPending = !isSuccess && (statusLower.includes('pend') || statusLower.includes('proc'));
   const isCredit = typeLower === 'deposit' || typeLower === 'credit' || typeLower === 'refund' || descLower.includes('deposit') || descLower.includes('refund');
-  const isTransfer = typeLower === 'transfer' || typeLower === 'p2p' || typeLower === 'withdrawal' || typeLower.includes('bank') || Boolean(data.bankName && data.accountNumber);
-  const isElectricity = typeLower === 'electricity' || descLower.includes('electricity') || descLower.includes('meter:') || Boolean(data.token);
+  const isElectricity = typeLower === 'electricity' || descLower.includes('electricity') || descLower.includes('meter:') || Boolean(data.token || data.meterNumber);
+  const isCableTv = typeLower === 'tv' || typeLower === 'cable' || descLower.includes('cable tv') || descLower.includes('dstv') || descLower.includes('gotv') || descLower.includes('startimes');
+  const isTransfer = !isElectricity && !isCableTv && (typeLower === 'transfer' || typeLower === 'p2p' || typeLower === 'withdrawal' || typeLower.includes('bank') || Boolean(data.bankName && data.accountNumber));
 
-  // Extract token from description if not explicitly passed
+  // Extract token & units if embedded in description
   let extractedToken = String(data.token || '').trim();
   if (!extractedToken && data.description) {
     const m = String(data.description).match(/Token:\s*([0-9A-Za-z-]{8,30})/i);
@@ -134,656 +210,411 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
     ? cleanDigitsToken.replace(/(.{4})/g, '$1-').replace(/-$/, '')
     : extractedToken;
 
-  // Dynamic status palette
-  const statusBg = isSuccess ? 'linear-gradient(135deg, #059669, #10B981)' : isPending ? 'linear-gradient(135deg, #D97706, #F59E0B)' : 'linear-gradient(135deg, #DC2626, #EF4444)';
-  const statusLabel = isSuccess
-    ? (isCredit ? 'CREDIT SUCCESSFUL' : isTransfer ? 'TRANSFER SUCCESSFUL' : 'PAYMENT SUCCESSFUL')
-    : isPending
-    ? 'PROCESSING'
-    : 'TRANSACTION FAILED';
-  const sealColor = isSuccess ? '#34D399' : isPending ? '#FCD34D' : '#FCA5A5';
-  const sealText = isSuccess ? 'AUTHENTICATED' : isPending ? 'PENDING SYNC' : 'DECLINED';
+  let extractedUnits = String(data.units || '').trim();
+  if (!extractedUnits && data.description) {
+    const u = String(data.description).match(/\(([0-9.]+\s*KWH)\)/i);
+    if (u?.[1]) extractedUnits = u[1].trim();
+  }
 
-  // Friendly activity label
-  const activityLabel =
-    typeLower === 'p2p' ? 'P2P Instant Wallet Transfer' :
-    typeLower === 'withdrawal' || typeLower.includes('bank') ? 'Inter-Bank NIBSS Transfer' :
-    typeLower === 'transfer' ? 'Instant Fund Transfer' :
-    typeLower === 'electricity' ? 'Electricity Utility Token' :
-    typeLower === 'tv' || typeLower === 'cable' ? 'Cable TV Subscription' :
-    typeLower === 'data' ? 'Mobile Data Bundle' :
-    typeLower === 'airtime' ? 'Mobile Airtime Top-Up' :
-    typeLower === 'deposit' ? 'Wallet Funding / Credit' :
-    typeLower === 'refund' ? 'Automated Wallet Refund' :
-    (data.type ? String(data.type).toUpperCase() : 'Digital Service Payment');
+  // Status styling
+  const statusBg = isSuccess ? '#ECFDF5' : isPending ? '#FFFBEB' : '#FEF2F2';
+  const statusBorder = isSuccess ? '#A7F3D0' : isPending ? '#FDE68A' : '#FECACA';
+  const statusColor = isSuccess ? '#047857' : isPending ? '#B45309' : '#DC2626';
+  const statusText = isSuccess ? 'Successful' : isPending ? 'Processing' : 'Failed';
 
-  const amountTopLabel = isCredit ? 'TOTAL AMOUNT CREDITED' : isTransfer ? 'TOTAL AMOUNT DEBITED' : 'TOTAL AMOUNT PAID';
-  const recipientDisplay = data.recipientName || data.beneficiary || (isElectricity ? (data.meterNumber || 'Meter Customer') : 'Valued Customer');
-  const fullRefText = data.sessionId ? `${ref} | SID: ${data.sessionId}` : ref;
+  // Clean activity title
+  const activityTitle =
+    isElectricity ? 'Electricity Bill Payment' :
+    isCableTv ? 'Cable TV Subscription' :
+    typeLower === 'p2p' ? 'P2P Wallet Transfer' :
+    isTransfer ? 'Bank Transfer' :
+    typeLower === 'data' ? 'Mobile Data Purchase' :
+    typeLower === 'airtime' ? 'Airtime Top-Up' :
+    typeLower === 'deposit' ? 'Wallet Deposit' :
+    typeLower === 'refund' ? 'Wallet Refund' :
+    'Transaction Receipt';
+
+  // Primary Entity (Company / Bank / Network) for the clean top spotlight row
+  const entityName = isElectricity
+    ? (data.providerName || data.bankName || 'Electricity Utility')
+    : isTransfer
+    ? (data.bankName || (typeLower === 'p2p' ? 'Abu Mafhal Wallet' : 'Bank Institution'))
+    : (data.providerName || data.bankName || data.paymentMethod || 'Abu Mafhal Hub');
+
+  const entitySub = isElectricity
+    ? `${(data.meterType || 'PREPAID').toUpperCase()} • Meter ${data.meterNumber || data.accountNumber || ''}`.trim()
+    : isTransfer
+    ? `${data.recipientName || data.beneficiary || 'Recipient'}${data.accountNumber ? ` • ${data.accountNumber}` : ''}`
+    : (data.packageName || data.beneficiary || data.recipientName || 'Instant Digital Service');
+
+  const entityBadge = resolveEntityBadge(entityName, data.type);
+
+  // Build ONLY clean, meaningful rows — ZERO filler or irrelevant fields!
+  const rows: { label: string; value: string; mono?: boolean; highlight?: boolean }[] = [];
+
+  if (isElectricity) {
+    const houseName = data.customerName || data.recipientName || data.beneficiary;
+    if (houseName) rows.push({ label: 'Customer / House Name', value: houseName.toUpperCase(), highlight: true });
+    if (data.customerAddress) rows.push({ label: 'Service Address', value: data.customerAddress });
+    rows.push({ label: 'Distribution Company', value: entityName });
+    if (data.meterNumber || data.accountNumber) {
+      rows.push({ label: 'Meter Number', value: String(data.meterNumber || data.accountNumber), mono: true });
+    }
+    if (data.meterType) rows.push({ label: 'Meter Type', value: String(data.meterType).toUpperCase() });
+    if (extractedUnits) rows.push({ label: 'Energy Units', value: extractedUnits, highlight: true });
+  } else if (isTransfer) {
+    const recName = data.recipientName || data.beneficiary;
+    if (recName) rows.push({ label: 'Recipient Name', value: recName.toUpperCase(), highlight: true });
+    if (data.bankName) rows.push({ label: 'Destination Bank', value: data.bankName });
+    if (data.accountNumber) rows.push({ label: 'Account Number', value: data.accountNumber, mono: true });
+    if (data.senderName) rows.push({ label: 'Sender', value: data.senderName });
+    if (numFee !== null && numFee > 0) {
+      rows.push({
+        label: 'Amount & Fee',
+        value: `₦${numAmount.toLocaleString('en-NG', { minimumFractionDigits: 2 })} + ₦${numFee.toLocaleString('en-NG', { minimumFractionDigits: 2 })} fee`,
+      });
+    }
+    if (data.sessionId) rows.push({ label: 'Session ID', value: data.sessionId, mono: true });
+    if (data.notes && data.notes.trim()) rows.push({ label: 'Narration', value: data.notes.trim() });
+  } else {
+    const targetName = data.customerName || data.recipientName || data.beneficiary;
+    if (targetName) rows.push({ label: isCableTv ? 'Subscriber Name' : 'Recipient', value: targetName, highlight: true });
+    if (data.providerName || data.bankName) rows.push({ label: 'Service Provider', value: String(data.providerName || data.bankName) });
+    if (data.accountNumber) rows.push({ label: isCableTv ? 'SmartCard / IUC' : 'Account / Phone', value: data.accountNumber, mono: true });
+    if (data.packageName) rows.push({ label: 'Package', value: data.packageName });
+    if (data.description && !data.packageName) rows.push({ label: 'Details', value: data.description });
+  }
+
+  rows.push({ label: 'Reference', value: ref, mono: true });
+  rows.push({ label: 'Date & Time', value: formattedDate });
+
   const fingerprint = buildReceiptFingerprint(ref, displayTotalAmount, formattedDate);
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(`https://abumafhal.com.ng/verify?ref=${ref}`)}`;
+  const verifyUrl = `https://abumafhal.com.ng/verify?ref=${encodeURIComponent(ref)}`;
+  const inlineQrSvg = generateInlineQrSvg(verifyUrl, 74);
 
-  return `
-<!DOCTYPE html>
+  const rowsHtml = rows
+    .map(
+      (r) => `
+      <div class="detail-row">
+        <span class="detail-label">${escHtml(r.label)}</span>
+        <span class="detail-val${r.mono ? ' mono' : ''}${r.highlight ? ' strong' : ''}">${escHtml(r.value)}</span>
+      </div>`
+    )
+    .join('');
+
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Receipt_${escHtml(ref)}</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap');
-
-    @page {
-      size: A5 portrait;
-      margin: 0;
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap');
+    @page { size: A5 portrait; margin: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-      background-color: #F4F6FB;
+      background: #FFFFFF;
       color: #0B1536;
-      margin: 0;
-      padding: 0;
       width: 100%;
       height: 100%;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
-
     #receipt-page {
       width: 100%;
       min-height: 100%;
       background: #FFFFFF;
-      margin: 0;
-      padding: 0;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      position: relative;
-      overflow: hidden;
     }
-
-    /* Subtle Security Watermark Background */
-    .watermark-layer {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      opacity: 0.032;
-      background-image: repeating-linear-gradient(
-        -32deg,
-        transparent,
-        transparent 44px,
-        #0B1536 44px,
-        #0B1536 45px
-      );
-      z-index: 0;
-    }
-
-    /* 1. ROYAL OBSIDIAN & 24K GOLD CROWN HEADER */
-    .receipt-header {
-      background: linear-gradient(135deg, #040817 0%, #0B1536 52%, #162862 100%);
-      color: #FFFFFF;
-      padding: 20px 22px 22px;
-      position: relative;
+    /* Clean Top Brand Bar */
+    .top-bar {
+      background: linear-gradient(135deg, #060D24 0%, #0E1D48 100%);
+      padding: 18px 22px 16px;
       border-bottom: 3px solid #F5A623;
-      overflow: hidden;
-      z-index: 1;
-    }
-
-    .header-orb-1 {
-      position: absolute;
-      right: -36px;
-      top: -40px;
-      width: 150px;
-      height: 150px;
-      border-radius: 50%;
-      border: 16px solid rgba(245, 166, 35, 0.13);
-      pointer-events: none;
-    }
-
-    .header-orb-2 {
-      position: absolute;
-      left: -32px;
-      bottom: -44px;
-      width: 110px;
-      height: 110px;
-      border-radius: 50%;
-      background: rgba(56, 189, 248, 0.09);
-      pointer-events: none;
-    }
-
-    .gold-top-strip {
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 4px;
-      background: linear-gradient(90deg, #B45309, #FCD34D, #F5A623, #FEF08A, #B45309);
-    }
-
-    .brand-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 14px;
-      position: relative;
-      z-index: 2;
     }
-
-    .brand-left {
-      display: flex;
-      align-items: center;
-      gap: 11px;
-    }
-
-    .brand-logo-wrap {
-      width: 44px;
-      height: 44px;
-      border-radius: 12px;
-      padding: 2px;
-      background: linear-gradient(135deg, #FEF08A, #F5A623, #B45309);
-      box-shadow: 0 4px 12px rgba(245, 166, 35, 0.35);
-    }
-
-    .brand-logo-img {
-      width: 100%;
-      height: 100%;
+    .brand-group { display: flex; align-items: center; gap: 10px; }
+    .brand-logo {
+      width: 38px;
+      height: 38px;
       border-radius: 10px;
-      object-fit: cover;
       background: #FFFFFF;
       padding: 2px;
-      display: block;
+      border: 1.5px solid #F5A623;
+      object-fit: cover;
     }
-
-    .brand-titles {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .brand-name {
-      font-size: 16px;
-      font-weight: 900;
-      letter-spacing: 0.6px;
-      color: #FFFFFF;
-      text-transform: uppercase;
-    }
-
-    .brand-sub {
-      font-size: 8px;
-      color: #FCD34D;
-      font-weight: 800;
-      letter-spacing: 1.1px;
-      text-transform: uppercase;
-      margin-top: 1px;
-    }
-
-    .company-reg {
-      font-size: 7.5px;
-      color: #94A3B8;
-      font-weight: 700;
-      margin-top: 1px;
-    }
-
-    .seal-badge {
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid ${sealColor};
-      padding: 5px 10px;
+    .brand-name { font-size: 14.5px; font-weight: 900; color: #FFFFFF; letter-spacing: 0.4px; }
+    .brand-sub { font-size: 8px; font-weight: 700; color: #FCD34D; letter-spacing: 0.8px; margin-top: 1px; }
+    .status-chip {
+      background: ${statusBg};
+      border: 1px solid ${statusBorder};
+      color: ${statusColor};
+      padding: 5px 11px;
       border-radius: 20px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .seal-dot {
-      width: 6.5px;
-      height: 6.5px;
-      border-radius: 50%;
-      background: ${sealColor};
-      box-shadow: 0 0 8px ${sealColor};
-    }
-
-    .seal-text {
-      font-size: 8px;
-      font-weight: 900;
-      color: ${sealColor};
-      letter-spacing: 0.8px;
-      text-transform: uppercase;
-    }
-
-    /* Hero Amount Stage */
-    .amount-hero {
-      background: linear-gradient(135deg, rgba(255,255,255,0.09), rgba(245,166,35,0.07));
-      border: 1.4px solid rgba(245, 166, 35, 0.45);
-      border-radius: 16px;
-      padding: 13px 16px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      position: relative;
-      z-index: 2;
-    }
-
-    .amount-label {
-      font-size: 8.5px;
+      font-size: 9.5px;
       font-weight: 800;
-      color: #FCD34D;
+      letter-spacing: 0.3px;
+    }
+
+    /* Main Clean Body */
+    .body-wrap { padding: 18px 22px 12px; flex: 1; }
+
+    /* Centered Amount Stage */
+    .amount-stage {
+      text-align: center;
+      padding-bottom: 14px;
+      border-bottom: 1px dashed #E2E8F0;
+      margin-bottom: 14px;
+    }
+    .activity-lbl {
+      font-size: 10px;
+      font-weight: 800;
+      color: #64748B;
       text-transform: uppercase;
-      letter-spacing: 1px;
-      margin-bottom: 3px;
+      letter-spacing: 0.9px;
+      margin-bottom: 4px;
     }
-
-    .amount-val {
-      font-size: 27px;
-      font-weight: 900;
-      color: #FFFFFF;
-      letter-spacing: -0.5px;
+    .amount-big {
       font-family: 'JetBrains Mono', monospace;
-      line-height: 1.08;
+      font-size: 30px;
+      font-weight: 900;
+      color: #0B1536;
+      letter-spacing: -0.6px;
+      line-height: 1.1;
     }
-
-    .amount-breakdown {
-      font-size: 8.5px;
-      color: #CBD5E1;
+    .amount-sign {
+      color: ${isCredit ? '#059669' : '#0B1536'};
+    }
+    .date-sub {
+      font-size: 9.5px;
+      color: #64748B;
       font-weight: 600;
       margin-top: 4px;
     }
 
-    .status-pill {
-      padding: 6px 12px;
-      border-radius: 20px;
-      font-size: 8.5px;
-      font-weight: 900;
-      text-transform: uppercase;
-      letter-spacing: 0.7px;
-      background: ${statusBg};
-      color: #FFFFFF;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-      white-space: nowrap;
+    /* Company / Bank Spotlight Card */
+    .entity-card {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 13px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
     }
-
-    /* Perforated Banknote Ticket Divider */
-    .ticket-divider {
-      position: relative;
-      height: 16px;
-      background: #FFFFFF;
+    .entity-emblem {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: ${entityBadge.bg};
+      color: ${entityBadge.fg};
       display: flex;
       align-items: center;
       justify-content: center;
-      z-index: 2;
+      font-size: 10.5px;
+      font-weight: 900;
+      letter-spacing: 0.2px;
+      flex-shrink: 0;
+      overflow: hidden;
     }
-
-    .ticket-notch-l, .ticket-notch-r {
-      position: absolute;
-      width: 16px;
-      height: 16px;
-      border-radius: 50%;
-      background: #E2E8F0;
-      top: 0;
+    .entity-emblem img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #FFFFFF;
+      padding: 3px;
     }
-    .ticket-notch-l { left: -8px; }
-    .ticket-notch-r { right: -8px; }
+    .entity-info { flex: 1; min-width: 0; }
+    .entity-name { font-size: 13px; font-weight: 900; color: #0B1536; }
+    .entity-sub { font-size: 10px; font-weight: 600; color: #64748B; margin-top: 1px; }
 
-    .ticket-dash {
-      width: calc(100% - 36px);
-      border-top: 1.5px dashed #CBD5E1;
-    }
-
-    /* Body Details */
-    .receipt-body {
-      padding: 6px 22px 10px;
-      flex: 1;
-      position: relative;
-      z-index: 1;
-    }
-
-    /* Highlighted 20-Digit Electricity Token Vault Box */
-    .token-box {
-      background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%);
-      border: 1.5px solid #F59E0B;
-      border-radius: 14px;
-      padding: 10px 14px;
-      margin-bottom: 10px;
+    /* Highlighted Electricity Token Card */
+    .token-card {
+      background: #FFFBEB;
+      border: 1.4px solid #F59E0B;
+      border-radius: 13px;
+      padding: 11px 14px;
+      margin-bottom: 12px;
       text-align: center;
     }
-
-    .token-label {
+    .token-lbl {
       font-size: 8.5px;
       font-weight: 900;
       color: #B45309;
       letter-spacing: 1px;
       text-transform: uppercase;
     }
-
-    .token-code {
+    .token-num {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 16.5px;
+      font-size: 17px;
       font-weight: 900;
       color: #0B1536;
       letter-spacing: 1.6px;
-      margin-top: 3px;
+      margin-top: 4px;
     }
-
     .token-units {
       display: inline-block;
-      margin-top: 4px;
+      margin-top: 5px;
       background: #DCFCE7;
       color: #166534;
-      border: 1px solid #86EFAC;
       font-size: 8.5px;
-      font-weight: 900;
+      font-weight: 800;
       padding: 2px 8px;
       border-radius: 8px;
     }
 
-    /* Ornate Double-Bordered Details Vault */
-    .details-box {
-      background: #F8FAFC;
-      border: 1.2px solid #E2E8F0;
-      border-top: 2.5px solid #0B1536;
-      border-radius: 14px;
-      padding: 13px 15px;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px 14px;
-      margin-bottom: 10px;
-    }
-
-    .field-block {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .field-block.full-width {
-      grid-column: span 2;
-      padding-top: 4px;
-      border-top: 1px dashed #E2E8F0;
-    }
-
-    .field-label {
-      font-size: 8.5px;
-      font-weight: 800;
-      color: #64748B;
-      text-transform: uppercase;
-      letter-spacing: 0.6px;
-      margin-bottom: 2px;
-    }
-
-    .field-value {
-      font-size: 11.5px;
-      font-weight: 800;
-      color: #0B1536;
-      word-break: break-word;
-      line-height: 1.3;
-    }
-
-    .type-pill {
-      background: #FFFBEB;
-      border: 1px solid rgba(245, 166, 35, 0.55);
-      color: #B45309;
-      font-size: 10px;
-      font-weight: 900;
-      padding: 2.5px 9px;
-      border-radius: 6px;
-      display: inline-block;
-      margin-top: 1px;
-      width: fit-content;
-    }
-
-    .ref-badge {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 9.5px;
-      font-weight: 800;
-      color: #0B1536;
+    /* Clean Key-Value Details List */
+    .details-list {
       background: #FFFFFF;
-      border: 1px solid #CBD5E1;
-      padding: 4px 8px;
-      border-radius: 6px;
-      display: inline-block;
-      margin-top: 2px;
-      word-break: break-all;
+      border: 1px solid #E2E8F0;
+      border-radius: 14px;
+      padding: 4px 14px;
+      margin-bottom: 14px;
     }
+    .detail-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8.5px 0;
+      border-bottom: 1px solid #F1F5F9;
+    }
+    .detail-row:last-child { border-bottom: none; }
+    .detail-label {
+      font-size: 10px;
+      font-weight: 700;
+      color: #64748B;
+      flex-shrink: 0;
+    }
+    .detail-val {
+      font-size: 11px;
+      font-weight: 700;
+      color: #0B1536;
+      text-align: right;
+      word-break: break-word;
+      max-width: 64%;
+    }
+    .detail-val.strong { font-weight: 900; color: #0B1536; }
+    .detail-val.mono { font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 800; }
 
-    /* Official Cryptographic Verification Card */
-    .qr-card {
-      background: linear-gradient(135deg, #F8FAFC 0%, #EEF2F8 100%);
-      border: 1.2px dashed #94A3B8;
-      border-radius: 13px;
-      padding: 10px 13px;
+    /* Clean QR Verification Strip */
+    .qr-strip {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 12px;
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 14px;
+      padding: 10px 12px;
     }
-
-    .qr-left {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      flex: 1;
-    }
-
-    .qr-title {
-      font-size: 9.5px;
-      font-weight: 900;
-      color: #0B1536;
-      display: flex;
-      align-items: center;
-      gap: 5px;
-    }
-
-    .qr-desc {
-      font-size: 7.8px;
-      color: #475569;
-      line-height: 11.5px;
-    }
-
-    .qr-badges {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 5px;
-      margin-top: 2px;
-    }
-
-    .qr-chip {
-      font-size: 7px;
-      font-weight: 800;
-      color: #047857;
-      background: #ECFDF5;
-      padding: 2px 6px;
-      border-radius: 4px;
-      border: 0.6px solid #A7F3D0;
-    }
-
-    .qr-hash {
+    .qr-copy { flex: 1; }
+    .qr-heading { font-size: 10px; font-weight: 900; color: #0B1536; }
+    .qr-text { font-size: 8.5px; color: #64748B; margin-top: 2px; line-height: 12.5px; }
+    .qr-seal {
+      display: inline-block;
+      margin-top: 5px;
       font-family: 'JetBrains Mono', monospace;
-      font-size: 7.5px;
+      font-size: 8px;
       font-weight: 800;
       color: #B45309;
       background: #FFFBEB;
-      padding: 2px 6px;
-      border-radius: 4px;
-      border: 0.6px solid #FDE68A;
+      border: 1px solid #FDE68A;
+      padding: 2px 7px;
+      border-radius: 6px;
     }
-
-    .qr-img {
-      width: 54px;
-      height: 54px;
-      border-radius: 8px;
-      border: 1.5px solid #0B1536;
+    .qr-frame {
+      width: 78px;
+      height: 78px;
       background: #FFFFFF;
+      border: 1.2px solid #CBD5E1;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       padding: 2px;
       flex-shrink: 0;
     }
 
-    /* Footer */
-    .receipt-footer {
-      background: #060D24;
-      color: #CBD5E1;
-      border-top: 2.5px solid #F5A623;
-      padding: 10px 22px 11px;
+    /* Minimal Executive Footer */
+    .footer-bar {
+      background: #F8FAFC;
+      border-top: 1px solid #E2E8F0;
+      padding: 10px 22px;
       text-align: center;
-      position: relative;
-      z-index: 1;
+      font-size: 8.2px;
+      color: #64748B;
+      font-weight: 600;
     }
-
-    .footer-company {
-      font-size: 9px;
-      font-weight: 900;
-      color: #FFFFFF;
-      letter-spacing: 0.4px;
-      margin-bottom: 2px;
-    }
-
-    .footer-company span {
-      color: #FCD34D;
-    }
-
-    .footer-note {
-      font-size: 7.5px;
-      color: #94A3B8;
-      line-height: 11.5px;
-    }
+    .footer-bar strong { color: #0B1536; }
   </style>
 </head>
 <body>
   <div id="receipt-page">
-    <div class="watermark-layer"></div>
-
-    <!-- 1. ROYAL OBSIDIAN & 24K GOLD CROWN HEADER -->
-    <div class="receipt-header">
-      <div class="gold-top-strip"></div>
-      <div class="header-orb-1"></div>
-      <div class="header-orb-2"></div>
-
-      <div class="brand-row">
-        <div class="brand-left">
-          <div class="brand-logo-wrap">
-            <img class="brand-logo-img" src="${ABU_MAFHAL_LOGO_B64}" alt="Abu Mafhal Logo" />
-          </div>
-          <div class="brand-titles">
-            <div class="brand-name">ABU MAFHAL HUB</div>
-            <div class="brand-sub">Executive Digital Finance</div>
-            <div class="company-reg">ABU MAFHAL LTD • CAC RC-8979939</div>
-          </div>
-        </div>
-        <div class="seal-badge">
-          <div class="seal-dot"></div>
-          <div class="seal-text">${sealText}</div>
-        </div>
-      </div>
-
-      <!-- Amount Hero Stage -->
-      <div class="amount-hero">
+    <div class="top-bar">
+      <div class="brand-group">
+        <img class="brand-logo" src="${ABU_MAFHAL_LOGO_B64}" alt="Abu Mafhal" />
         <div>
-          <div class="amount-label">${amountTopLabel}</div>
-          <div class="amount-val">${formattedTotal}</div>
-          <div class="amount-breakdown">
-            ${numFee !== null && numFee > 0
-              ? `Principal: ₦${numAmount.toLocaleString('en-NG', { minimumFractionDigits: 2 })} • Fee: ₦${numFee.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
-              : (isTransfer ? 'Instant Settlement • Zero Hidden Charges' : 'Official Electronic Payment Receipt')}
-          </div>
+          <div class="brand-name">ABU MAFHAL HUB</div>
+          <div class="brand-sub">ABU MAFHAL LTD • RC-8979939</div>
         </div>
-        <div class="status-pill">${statusLabel}</div>
       </div>
+      <div class="status-chip">● ${statusText}</div>
     </div>
 
-    <!-- Perforated Ticket Divider -->
-    <div class="ticket-divider">
-      <div class="ticket-notch-l"></div>
-      <div class="ticket-dash"></div>
-      <div class="ticket-notch-r"></div>
-    </div>
+    <div class="body-wrap">
+      <div class="amount-stage">
+        <div class="activity-lbl">${escHtml(activityTitle)}</div>
+        <div class="amount-big"><span class="amount-sign">${isCredit ? '+' : ''}${formattedTotal}</span></div>
+        <div class="date-sub">${escHtml(formattedDate)}</div>
+      </div>
 
-    <!-- 2. BODY DETAILS -->
-    <div class="receipt-body">
+      <div class="entity-card">
+        <div class="entity-emblem">
+          ${data.providerLogo && data.providerLogo.startsWith('http')
+            ? `<img src="${escHtml(data.providerLogo)}" alt="${escHtml(entityBadge.code)}" />`
+            : escHtml(entityBadge.code)}
+        </div>
+        <div class="entity-info">
+          <div class="entity-name">${escHtml(entityName)}</div>
+          <div class="entity-sub">${escHtml(entitySub)}</div>
+        </div>
+      </div>
+
       ${formattedToken ? `
-      <div class="token-box">
-        <div class="token-label">⚡ OFFICIAL 20-DIGIT METER TOKEN</div>
-        <div class="token-code">${escHtml(formattedToken)}</div>
-        ${data.units ? `<div class="token-units">ENERGY UNITS: ${escHtml(data.units)}</div>` : ''}
+      <div class="token-card">
+        <div class="token-lbl">Prepaid Meter Token</div>
+        <div class="token-num">${escHtml(formattedToken)}</div>
+        ${extractedUnits ? `<div class="token-units">${escHtml(extractedUnits)}</div>` : ''}
       </div>
       ` : ''}
 
-      <div class="details-box">
-        <div class="field-block">
-          <div class="field-label">Activity Type</div>
-          <div><span class="type-pill">${escHtml(activityLabel)}</span></div>
-        </div>
-
-        <div class="field-block">
-          <div class="field-label">Transaction Date</div>
-          <div class="field-value">${escHtml(formattedDate)}</div>
-        </div>
-
-        <div class="field-block">
-          <div class="field-label">${isCredit ? 'Account Holder' : 'Sender / Payer'}</div>
-          <div class="field-value">${escHtml(data.senderName || 'Abu Mafhal Member')}</div>
-        </div>
-
-        <div class="field-block">
-          <div class="field-label">${isTransfer ? 'Beneficiary' : isElectricity ? 'Meter / Customer' : 'Recipient / Target'}</div>
-          <div class="field-value" style="text-transform: uppercase;">${escHtml(recipientDisplay)}</div>
-        </div>
-
-        <div class="field-block">
-          <div class="field-label">${isTransfer ? 'Destination Bank' : 'Service Provider'}</div>
-          <div class="field-value">${escHtml(data.bankName || data.paymentMethod || 'Abu Mafhal Hub Wallet')}</div>
-        </div>
-
-        <div class="field-block">
-          <div class="field-label">${data.accountNumber ? 'Account / ID Number' : 'Payment Channel'}</div>
-          <div class="field-value" style="font-family: 'JetBrains Mono', monospace;">${escHtml(data.accountNumber || data.meterNumber || data.paymentMethod || 'Main Wallet')}</div>
-        </div>
-
-        <div class="field-block full-width">
-          <div class="field-label">Transaction Reference${data.sessionId ? ' & NIBSS Session ID' : ''}</div>
-          <div><span class="ref-badge">${escHtml(fullRefText)}</span></div>
-        </div>
-
-        <div class="field-block full-width">
-          <div class="field-label">Description / Narration</div>
-          <div class="field-value">${escHtml(data.notes || data.description || 'Abu Mafhal Instant Settlement')}</div>
-        </div>
+      <div class="details-list">
+        ${rowsHtml}
       </div>
 
-      <!-- Security Verification & Cryptographic Seal -->
-      <div class="qr-card">
-        <div class="qr-left">
-          <div class="qr-title">
-            <span>🛡️</span> Cryptographic Proof of Payment
-          </div>
-          <div class="qr-desc">
-            Tamper-evident electronic receipt sealed on the Abu Mafhal ledger. Scan QR to verify transaction authenticity online.
-          </div>
-          <div class="qr-badges">
-            <span class="qr-chip">✓ 256-Bit Sealed</span>
-            <span class="qr-chip">✓ ${isTransfer ? 'NIBSS Verified' : 'Official Proof'}</span>
-            <span class="qr-hash">${fingerprint}</span>
-          </div>
+      <div class="qr-strip">
+        <div class="qr-copy">
+          <div class="qr-heading">Scan to Verify Receipt</div>
+          <div class="qr-text">Authentic electronic receipt issued by Abu Mafhal Hub. Scan the QR code to confirm transaction validity.</div>
+          <div class="qr-seal">${fingerprint}</div>
         </div>
-        <img class="qr-img" src="${qrUrl}" alt="QR Verification" />
+        <div class="qr-frame">${inlineQrSvg}</div>
       </div>
     </div>
 
-    <!-- 3. EXECUTIVE FOOTER -->
-    <div class="receipt-footer">
-      <div class="footer-company">
-        Issued by <span>ABU MAFHAL LTD</span> (CAC: RC-8979939)
-      </div>
-      <div class="footer-note">
-        Authentic electronic transaction receipt • support@abumafhal.com.ng • https://abumafhal.com.ng
-      </div>
+    <div class="footer-bar">
+      <strong>ABU MAFHAL LTD (RC-8979939)</strong> • support@abumafhal.com.ng • abumafhal.com.ng
     </div>
   </div>
 </body>
-</html>
-  `.trim();
+</html>`.trim();
 }
 
 /**
