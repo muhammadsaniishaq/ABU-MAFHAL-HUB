@@ -5,6 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { triggerGlobalConfetti } from './CelebrationConfetti';
 import Animated, {
     useSharedValue,
     useAnimatedStyle,
@@ -82,9 +83,15 @@ export default function ModernTabBar({ state, descriptors, navigation }: any) {
                 {orderedRoutes.map(({ route, index }) => {
                     const isFocused = state.index === index;
 
-                    const onPress = () => {
+                    const onPress = (e?: any) => {
                         if (Platform.OS !== 'web') {
                             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                        }
+                        // Fire festive 3D fireworks right from the tapped Bottom Bar button when Celebration Mode is active!
+                        if (e?.nativeEvent?.pageX && e?.nativeEvent?.pageY) {
+                            triggerGlobalConfetti(e.nativeEvent.pageX, e.nativeEvent.pageY);
+                        } else {
+                            triggerGlobalConfetti();
                         }
                         const event = navigation.emit({
                             type: 'tabPress',
@@ -135,7 +142,7 @@ export default function ModernTabBar({ state, descriptors, navigation }: any) {
     );
 }
 
-function TransferHeroButton({ isFocused, onPress }: { isFocused: boolean; onPress: () => void }) {
+function TransferHeroButton({ isFocused, onPress }: { isFocused: boolean; onPress: (e?: any) => void }) {
     const scale = useSharedValue(1);
     const lift = useSharedValue(0);
 
@@ -192,7 +199,7 @@ function TabItem({
     label,
 }: {
     isFocused: boolean;
-    onPress: () => void;
+    onPress: (e?: any) => void;
     icon: string;
     label: string;
 }) {
