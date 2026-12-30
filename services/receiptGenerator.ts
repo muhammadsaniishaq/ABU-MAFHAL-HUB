@@ -42,6 +42,8 @@ export interface ReceiptData {
   quantity?: string | number;
   cardType?: string;
   cardLast4?: string;
+  serviceName?: string;
+  businessType?: string;
 }
 
 // 100% offline, CORS-free, REAL scannable inline SVG QR Code (guaranteed to render in PDF & PNG!)
@@ -169,10 +171,13 @@ function renderBrandLogoHtml(name: string, cat: string, providerLogo?: string): 
     return `<svg width="72" height="34" viewBox="0 0 72 34" xmlns="http://www.w3.org/2000/svg"><rect width="72" height="34" rx="7" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.2"/><text x="36" y="20" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="12.5" fill="#166534">NIBSS</text><text x="36" y="29" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="700" font-size="6" fill="#92400E">VERIFIED</text></svg>`;
   }
   if (cat === 'cac' || n.includes('cac')) {
-    return `<svg width="70" height="34" viewBox="0 0 70 34" xmlns="http://www.w3.org/2000/svg"><rect width="70" height="34" rx="7" fill="#ECFDF5" stroke="#16A34A" stroke-width="1.2"/><text x="35" y="19.5" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="13" fill="#15803D">CAC</text><text x="35" y="29" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="700" font-size="6" fill="#065F46">NIGERIA</text></svg>`;
+    return `<svg width="112" height="36" viewBox="0 0 112 36" xmlns="http://www.w3.org/2000/svg"><circle cx="18" cy="18" r="15.5" fill="#FFFFFF" stroke="#15803D" stroke-width="1.8"/><path d="M9 21.5h18c-1.8 4.2-5 6.8-9 6.8s-7.2-2.6-9-6.8z" fill="#15803D"/><circle cx="18" cy="13.5" r="4.5" fill="#FDE68A" stroke="#15803D" stroke-width="1"/><text x="18" y="25.8" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="6.5" fill="#FFFFFF">CAC</text><text x="38" y="13" font-family="Poppins,sans-serif" font-weight="800" font-size="6.5" fill="#065F46">CORPORATE</text><text x="38" y="20.5" font-family="Poppins,sans-serif" font-weight="800" font-size="6.5" fill="#065F46">AFFAIRS</text><text x="38" y="28" font-family="Poppins,sans-serif" font-weight="800" font-size="6.2" fill="#15803D">COMMISSION</text></svg>`;
   }
   if (cat === 'tin' || n.includes('firs')) {
     return `<svg width="70" height="34" viewBox="0 0 70 34" xmlns="http://www.w3.org/2000/svg"><rect width="70" height="34" rx="7" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.2"/><text x="35" y="20" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="13" fill="#B91C1C">FIRS</text><text x="35" y="29" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="700" font-size="6" fill="#7F1D1D">TAX ID</text></svg>`;
+  }
+  if (cat === 'bill') {
+    return `<svg width="46" height="38" viewBox="0 0 46 38" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="7" width="22" height="25" rx="3.5" fill="#F1F5F9" stroke="#071A52" stroke-width="1.8" transform="rotate(-7 14 19)"/><rect x="9" y="4" width="23" height="26" rx="3.5" fill="#FFFFFF" stroke="#071A52" stroke-width="1.8" transform="rotate(-3 20 17)"/><line x1="14" y1="12" x2="26" y2="11.5" stroke="#071A52" stroke-width="1.8" stroke-linecap="round"/><line x1="14.5" y1="17" x2="25" y2="16.5" stroke="#071A52" stroke-width="1.6" stroke-linecap="round"/><line x1="15" y1="22" x2="21" y2="21.7" stroke="#071A52" stroke-width="1.6" stroke-linecap="round"/><circle cx="34" cy="25" r="9" fill="#16A34A" stroke="#FFFFFF" stroke-width="2"/><path d="M30.2 25.2L32.8 27.8L38 22.4" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   }
   const badge = resolveEntityBadge(name, cat);
   return `<div class="svc-brand-badge" style="background:${badge.bg};color:${badge.fg};${badge.pill ? 'border-radius:999px;' : ''}">${escHtml(badge.code)}</div>`;
@@ -338,7 +343,7 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
     card: { title: 'Card Transaction', sub: 'Payment with Virtual / Bank Card', doneMsg: 'Your card payment has been processed successfully.', totalLabel: 'Total Paid' },
     social: { title: 'Social Boost', sub: 'Followers • Likes • Views • Comments', doneMsg: 'Your social boost order has been placed successfully.', totalLabel: 'Total Paid' },
     deposit: { title: typeLower === 'refund' ? 'Wallet Refund' : 'Wallet Funding', sub: 'Instant Wallet Credit', doneMsg: 'Your wallet credit has been completed successfully.', totalLabel: 'Total Credited' },
-    bill: { title: 'Bill Payment', sub: data.providerName || 'Utility / Digital Service', doneMsg: 'Your bill payment has been completed successfully.', totalLabel: 'Total Paid' },
+    bill: { title: 'Bill Payment', sub: data.providerName || 'Utility / External Bill', doneMsg: 'Your bill payment has been completed successfully.', totalLabel: 'Total Paid' },
   };
   const meta = serviceMeta[cat] || serviceMeta.bill;
 
@@ -389,6 +394,12 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
     if (cat === 'data' && (data.packageName || data.description)) {
       rows.push({ icon: 'plan', label: 'Data Plan', value: String(data.packageName || data.description), pill: 'gold' });
     }
+  } else if (cat === 'cac') {
+    rows.push({ icon: 'user', label: 'Service', value: String(data.serviceName || 'CAC Business Registration') });
+    rows.push({ icon: 'bank', label: 'Business Type', value: String(data.businessType || data.description || 'Limited Liability Company (LTD)') });
+    rows.push({ icon: 'doc', label: 'Package', value: String(data.packageName || 'CAC Registration & Documents') });
+    const applicant = data.customerName || data.recipientName;
+    if (applicant) rows.push({ icon: 'user', label: 'Customer Name', value: String(applicant) });
   } else if (cat === 'nin' || cat === 'bvn' || cat === 'tin') {
     const holder = data.customerName || data.recipientName || data.senderName;
     if (holder) rows.push({ icon: 'user', label: 'Full Name', value: holder });
@@ -402,6 +413,14 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
     if (data.packageName) rows.push({ icon: 'plan', label: 'Data Plan', value: data.packageName, pill: 'gold' });
     if (data.iccid || data.accountNumber) rows.push({ icon: 'card', label: cat === 'esim' ? 'eSIM (ICCID)' : 'SIM Serial (ICCID)', value: String(data.iccid || data.accountNumber), pill: 'gold' });
     if (data.customerName || data.recipientName) rows.push({ icon: 'user', label: 'Customer Name', value: String(data.customerName || data.recipientName) });
+  } else if (cat === 'bill') {
+    const biller = data.providerName || data.serviceName || data.packageName || data.description;
+    if (biller) rows.push({ icon: 'doc', label: 'Biller / Service', value: String(biller) });
+    if (data.meterNumber || data.accountNumber) {
+      rows.push({ icon: 'meter', warm: true, label: 'Account / Meter Number', value: String(data.meterNumber || data.accountNumber), pill: 'gold' });
+    }
+    const cust = data.customerName || data.recipientName || data.beneficiary;
+    if (cust) rows.push({ icon: 'user', label: 'Customer Name', value: String(cust) });
   } else {
     const target = data.customerName || data.recipientName || data.beneficiary;
     if (target) rows.push({ icon: 'user', label: 'Customer Name', value: target });
@@ -1051,7 +1070,15 @@ export async function downloadReceiptAsPDF(data: ReceiptData): Promise<string | 
         }, 400);
       }
       return fileUri;
-    } else {
+    } else if (cat === 'bill') {
+    const biller = data.providerName || data.serviceName || data.packageName || data.description;
+    if (biller) rows.push({ icon: 'doc', label: 'Biller / Service', value: String(biller) });
+    if (data.meterNumber || data.accountNumber) {
+      rows.push({ icon: 'meter', warm: true, label: 'Account / Meter Number', value: String(data.meterNumber || data.accountNumber), pill: 'gold' });
+    }
+    const cust = data.customerName || data.recipientName || data.beneficiary;
+    if (cust) rows.push({ icon: 'user', label: 'Customer Name', value: String(cust) });
+  } else {
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(fileUri, {
           UTI: 'com.adobe.pdf',
@@ -1112,7 +1139,15 @@ export async function downloadReceiptAsPNG(data: ReceiptData): Promise<string | 
 
         if ((window as any).html2canvas) {
           generatePng();
-        } else {
+        } else if (cat === 'bill') {
+    const biller = data.providerName || data.serviceName || data.packageName || data.description;
+    if (biller) rows.push({ icon: 'doc', label: 'Biller / Service', value: String(biller) });
+    if (data.meterNumber || data.accountNumber) {
+      rows.push({ icon: 'meter', warm: true, label: 'Account / Meter Number', value: String(data.meterNumber || data.accountNumber), pill: 'gold' });
+    }
+    const cust = data.customerName || data.recipientName || data.beneficiary;
+    if (cust) rows.push({ icon: 'user', label: 'Customer Name', value: String(cust) });
+  } else {
           const script = document.createElement('script');
           script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
           script.onload = generatePng;
@@ -1120,7 +1155,15 @@ export async function downloadReceiptAsPNG(data: ReceiptData): Promise<string | 
           document.head.appendChild(script);
         }
       });
-    } else {
+    } else if (cat === 'bill') {
+    const biller = data.providerName || data.serviceName || data.packageName || data.description;
+    if (biller) rows.push({ icon: 'doc', label: 'Biller / Service', value: String(biller) });
+    if (data.meterNumber || data.accountNumber) {
+      rows.push({ icon: 'meter', warm: true, label: 'Account / Meter Number', value: String(data.meterNumber || data.accountNumber), pill: 'gold' });
+    }
+    const cust = data.customerName || data.recipientName || data.beneficiary;
+    if (cust) rows.push({ icon: 'user', label: 'Customer Name', value: String(cust) });
+  } else {
       // For native image export fallback
       const fileUri = await generateReceiptPdfFile(data);
       if (fileUri && await Sharing.isAvailableAsync()) {

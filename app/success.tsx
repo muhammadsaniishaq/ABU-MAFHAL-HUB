@@ -75,7 +75,7 @@ export default function SuccessScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const params = useLocalSearchParams();
-    const { amount, type, id, reference, description, providerName, customerName, accountNumber, token, units } = params;
+    const { amount, type, id, reference, description, providerName, customerName, customerPhone, packageName, accountNumber, token, units } = params;
 
     const [exportModalVisible, setExportModalVisible] = useState(false);
     const [sharingNow, setSharingNow] = useState(false);
@@ -144,6 +144,8 @@ export default function SuccessScreen() {
         paymentMethod: 'Wallet Balance',
         providerName: providerName ? String(providerName) : undefined,
         customerName: customerName ? String(customerName) : undefined,
+        customerPhone: customerPhone ? String(customerPhone) : undefined,
+        packageName: packageName ? String(packageName) : undefined,
         accountNumber: accountNumber ? String(accountNumber) : undefined,
         token: token ? String(token) : undefined,
         units: units ? String(units) : undefined,
@@ -311,7 +313,9 @@ export default function SuccessScreen() {
                         <View style={s.serviceGoldSep} />
                         <View style={{ flex: 1 }}>
                             <Text style={s.serviceTitle} numberOfLines={1}>{visuals.title}</Text>
-                            <Text style={s.serviceSub} numberOfLines={1}>{visuals.subtitle}</Text>
+                            <Text style={s.serviceSub} numberOfLines={1}>
+                                {providerName ? String(providerName) : visuals.subtitle}
+                            </Text>
                         </View>
                         <View style={s.serviceRightIcon}>
                             <Ionicons name={visuals.rightIcon} size={26} color={visuals.rightColor} />
@@ -337,6 +341,32 @@ export default function SuccessScreen() {
                                 <Text style={s.amountGoldTxt}>{formattedAmount}</Text>
                             </LinearGradient>
                         </View>
+
+                        {/* Phone Number Row (when available) */}
+                        {customerPhone ? (
+                            <View style={s.detailRow}>
+                                <View style={s.detailLeft}>
+                                    <View style={s.detailIconPill}>
+                                        <Ionicons name="call-outline" size={15} color="#071A52" />
+                                    </View>
+                                    <Text style={s.detailLbl}>Phone Number</Text>
+                                </View>
+                                <Text style={s.detailVal}>{String(customerPhone)}</Text>
+                            </View>
+                        ) : null}
+
+                        {/* Plan / Package Row (when available) */}
+                        {packageName ? (
+                            <View style={s.detailRow}>
+                                <View style={s.detailLeft}>
+                                    <View style={s.detailIconPill}>
+                                        <Ionicons name="layers-outline" size={15} color="#071A52" />
+                                    </View>
+                                    <Text style={s.detailLbl}>Plan</Text>
+                                </View>
+                                <Text style={s.detailVal} numberOfLines={1}>{String(packageName)}</Text>
+                            </View>
+                        ) : null}
 
                         {/* Reference ID Row */}
                         <View style={s.detailRow}>

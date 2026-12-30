@@ -1075,12 +1075,19 @@ function AirtimeScreenContent() {
                 // Refresh wallet balance
                 fetchData();
 
+                const netLabel = activeNetwork
+                    ? `${String(activeNetwork).toUpperCase()} Nigeria`
+                    : 'Mobile Network';
+
                 router.replace({
                     pathname: '/success',
                     params: {
                         amount: `₦${formatCurrency(netPayable)}`,
                         type: 'Airtime Recharge',
                         reference: (result as any).reference || (result as any).refNo || '',
+                        providerName: netLabel,
+                        customerPhone: phoneNumber,
+                        description: `${netLabel} Airtime Top-Up`,
                     },
                 });
             } else {

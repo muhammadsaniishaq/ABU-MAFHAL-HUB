@@ -1312,6 +1312,13 @@ export default function HistoryScreen() {
                                                 units: selectedTx.metadata?.units,
                                                 meterNumber: selectedTx.metadata?.meter_number,
                                                 meterType: selectedTx.metadata?.meter_type,
+                                                providerName: selectedTx.metadata?.network
+                                                    ? `${String(selectedTx.metadata.network).toUpperCase()} Nigeria`
+                                                    : (selectedTx.metadata?.provider || selectedTx.metadata?.disco),
+                                                customerPhone: selectedTx.metadata?.phone,
+                                                packageName: selectedTx.metadata?.plan_name || selectedTx.metadata?.package || selectedTx.metadata?.service_name,
+                                                serviceName: selectedTx.metadata?.service_name,
+                                                businessType: selectedTx.metadata?.registration_type,
                                                 beneficiary:
                                                     selectedTx.metadata?.account_name ||
                                                     selectedTx.metadata?.customer_name ||

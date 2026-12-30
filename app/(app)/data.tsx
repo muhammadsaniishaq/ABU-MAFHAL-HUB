@@ -1882,12 +1882,23 @@ function DataScreenContent() {
                     { route: "/(app)/history" }
                 );
 
+                const netLabel = network
+                    ? `${String(network).toUpperCase()} Nigeria`
+                    : 'Mobile Network';
+                const planDisplay = selectedPlan?.validity
+                    ? `${selectedPlan.name} (${selectedPlan.validity})`
+                    : String(selectedPlan.name || planNameString || 'Data Bundle');
+
                 router.replace({
                     pathname: '/success',
                     params: {
                         amount: `₦${selectedPlan.price}`,
                         type: isGift ? `Data Gift (${recipientName || phoneNumber})` : (autoRenew ? `Data (${renewalFrequency} Auto-Renew)` : 'Data Bundle'),
-                        reference: result.reference
+                        reference: result.reference,
+                        providerName: netLabel,
+                        customerPhone: phoneNumber,
+                        packageName: planDisplay,
+                        description: planDisplay,
                     }
                 });
             }
