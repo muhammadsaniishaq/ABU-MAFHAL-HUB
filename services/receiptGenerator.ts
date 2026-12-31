@@ -180,6 +180,31 @@ const OFFICIAL_BANK_LOGO_MAP: Array<[string[], string]> = [
 ];
 
 /**
+ * Reliably extracts & formats recipient phone number from ReceiptData
+ * (checks customerPhone, beneficiary, accountNumber, and falls back to regex inside description/notes)
+ */
+export function extractPhoneFromReceipt(data?: Partial<ReceiptData> | null): string | null {
+  if (!data) return null;
+  const phoneRegex = /(?:\+?234|0)[789][01]\d{8}/;
+  const direct = String(data.customerPhone || '').trim();
+  if (direct) {
+    const dig = direct.replace(/\D/g, '');
+    return dig.length === 11 ? `${dig.slice(0, 4)} ${dig.slice(4, 7)} ${dig.slice(7)}` : direct;
+  }
+  const candidates = [data.beneficiary, data.accountNumber, data.description, data.notes];
+  for (const c of candidates) {
+    if (!c) continue;
+    const match = String(c).replace(/[\s-]/g, '').match(phoneRegex);
+    if (match?.[0]) {
+      const dig = match[0].replace(/\D/g, '');
+      const local11 = dig.startsWith('234') && dig.length === 13 ? `0${dig.slice(3)}` : dig;
+      return local11.length === 11 ? `${local11.slice(0, 4)} ${local11.slice(4, 7)} ${local11.slice(7)}` : match[0];
+    }
+  }
+  return null;
+}
+
+/**
  * Resolves the REAL official image logo (offline base64 PNG or verified CDN PNG)
  * for Telecoms (MTN, Airtel, Glo, 9mobile), all 10 Electricity DISCOs, Cable TV, Exams, and Nigerian Banks.
  */
@@ -515,8 +540,9 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
     if (subName) rows.push({ icon: 'user', label: 'Customer Name', value: subName });
     if (data.packageName) rows.push({ icon: 'plan', label: 'Plan / Bouquet', value: data.packageName });
   } else if (cat === 'airtime' || cat === 'data') {
-    if (data.customerPhone || data.beneficiary || data.accountNumber) {
-      rows.push({ icon: 'phone', label: 'Phone Number', value: String(data.customerPhone || data.beneficiary || data.accountNumber) });
+    const resolvedPhone = extractPhoneFromReceipt(data) || data.beneficiary || data.accountNumber;
+    if (resolvedPhone) {
+      rows.push({ icon: 'phone', label: 'Phone Number', value: String(resolvedPhone), pill: 'gold' });
     }
     if (cat === 'data' && (data.packageName || data.description)) {
       rows.push({ icon: 'plan', label: 'Data Plan', value: String(data.packageName || data.description), pill: 'gold' });

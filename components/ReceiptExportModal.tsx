@@ -26,6 +26,7 @@ import {
   downloadReceiptAsPNGDirect,
   formatMoniepointDate,
   resolveOfficialBrandLogoUri,
+  extractPhoneFromReceipt,
 } from '../services/receiptGenerator';
 
 interface Props {
@@ -85,7 +86,8 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
   const brandLookupName = [receiptData.providerName, receiptData.bankName, receiptData.packageName, receiptData.description, receiptData.type].filter(Boolean).join(' ');
   const officialBrandLogoUri = resolveOfficialBrandLogoUri(brandLookupName, typeLower, receiptData.providerLogo);
   const bankLogoUri = receiptData.bankName ? resolveOfficialBrandLogoUri(receiptData.bankName, 'bank', receiptData.providerLogo) : null;
-  const customerValue = receiptData.customerName || receiptData.recipientName || receiptData.beneficiary || receiptData.description || 'Member';
+  const resolvedPhone = extractPhoneFromReceipt(receiptData);
+  const customerValue = receiptData.customerName || receiptData.recipientName || resolvedPhone || receiptData.beneficiary || receiptData.description || 'Member';
   const verifyUrl = `https://abumafhal.com.ng/verify?ref=${encodeURIComponent(String(receiptData.reference || ''))}`;
 
   const notifySaved = (fileName: string, mimeType: 'application/pdf' | 'image/png', cacheUri?: string | null) => {
@@ -303,10 +305,12 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
                     </View>
                   ) : null}
 
-                  {receiptData.customerPhone ? (
+                  {resolvedPhone ? (
                     <View style={s.miniRow}>
                       <Text style={s.miniLbl}>Phone Number</Text>
-                      <Text style={s.miniVal}>{receiptData.customerPhone}</Text>
+                      <View style={s.goldPillVal}>
+                        <Text style={s.goldPillTxt}>{resolvedPhone}</Text>
+                      </View>
                     </View>
                   ) : null}
 

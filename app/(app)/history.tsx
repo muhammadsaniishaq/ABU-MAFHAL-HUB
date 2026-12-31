@@ -1318,7 +1318,12 @@ export default function HistoryScreen() {
                                                 providerName: selectedTx.metadata?.network
                                                     ? `${String(selectedTx.metadata.network).toUpperCase()} Nigeria`
                                                     : (selectedTx.metadata?.provider || selectedTx.metadata?.disco),
-                                                customerPhone: selectedTx.metadata?.phone,
+                                                customerPhone:
+                                                    selectedTx.metadata?.phone ||
+                                                    selectedTx.metadata?.phone_number ||
+                                                    selectedTx.metadata?.mobile_number ||
+                                                    selectedTx.metadata?.recipient_phone ||
+                                                    (String(selectedTx.description || '').replace(/[\s-]/g, '').match(/(?:\+?234|0)[789][01]\d{8}/)?.[0]),
                                                 packageName: selectedTx.metadata?.plan_name || selectedTx.metadata?.package || selectedTx.metadata?.service_name,
                                                 serviceName: selectedTx.metadata?.service_name,
                                                 businessType: selectedTx.metadata?.registration_type,
