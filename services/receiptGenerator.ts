@@ -180,6 +180,55 @@ const OFFICIAL_BANK_LOGO_MAP: Array<[string[], string]> = [
 ];
 
 /**
+ * Detects the exact single Social Boost platform ordered (TikTok, Instagram, Facebook, YouTube, X, Telegram, WhatsApp, etc.)
+ */
+export function detectSocialPlatform(raw?: string): { id: string; label: string; color: string; bg: string } | null {
+  const s = String(raw || '').toLowerCase();
+  if (s.includes('tiktok') || s.includes('tik tok')) return { id: 'tiktok', label: 'TikTok', color: '#22D3EE', bg: '#0F172A' };
+  if (s.includes('instagram') || /\big\b/.test(s)) return { id: 'instagram', label: 'Instagram', color: '#FFFFFF', bg: '#E1306C' };
+  if (s.includes('facebook') || /\bfb\b/.test(s)) return { id: 'facebook', label: 'Facebook', color: '#FFFFFF', bg: '#1877F2' };
+  if (s.includes('youtube') || /\byt\b/.test(s)) return { id: 'youtube', label: 'YouTube', color: '#FFFFFF', bg: '#FF0000' };
+  if (s.includes('twitter') || /\bx\b/.test(s) || s.includes('x.com')) return { id: 'x', label: 'X (Twitter)', color: '#FFFFFF', bg: '#0F172A' };
+  if (s.includes('telegram') || s.includes('t.me')) return { id: 'telegram', label: 'Telegram', color: '#FFFFFF', bg: '#229ED9' };
+  if (s.includes('whatsapp')) return { id: 'whatsapp', label: 'WhatsApp', color: '#FFFFFF', bg: '#25D366' };
+  if (s.includes('snapchat')) return { id: 'snapchat', label: 'Snapchat', color: '#0F172A', bg: '#FFFC00' };
+  if (s.includes('spotify')) return { id: 'spotify', label: 'Spotify', color: '#FFFFFF', bg: '#1DB954' };
+  if (s.includes('linkedin')) return { id: 'linkedin', label: 'LinkedIn', color: '#FFFFFF', bg: '#0A66C2' };
+  if (s.includes('threads')) return { id: 'threads', label: 'Threads', color: '#FFFFFF', bg: '#0F172A' };
+  return null;
+}
+
+/**
+ * Extracts & formats Social Boost order quantity (from quantity field or description fallback)
+ */
+export function extractSocialQuantity(data?: Partial<ReceiptData> | null): string | null {
+  if (!data) return null;
+  if (data.quantity !== undefined && data.quantity !== null && String(data.quantity).trim() !== '') {
+    const raw = String(data.quantity).trim();
+    const num = Number(raw.replace(/[^0-9]/g, ''));
+    return !isNaN(num) && num > 0 && /^\d[\d,]*$/.test(raw) ? num.toLocaleString() : raw;
+  }
+  const text = `${data.description || ''} ${data.serviceName || ''} ${data.packageName || ''}`;
+  const qtyLabelMatch = text.match(/(?:qty|quantity|count)[:\s=]+([\d,]+)/i);
+  if (qtyLabelMatch?.[1]) {
+    const n = Number(qtyLabelMatch[1].replace(/,/g, ''));
+    return !isNaN(n) && n > 0 ? n.toLocaleString() : qtyLabelMatch[1];
+  }
+  const unitMatch = text.match(/\b([\d,]+)\s*(followers?|likes?|views?|comments?|subscribers?|members?|shares?|retweets?|plays?|streams?)\b/i);
+  if (unitMatch?.[1] && unitMatch?.[2]) {
+    const n = Number(unitMatch[1].replace(/,/g, ''));
+    const unit = unitMatch[2].charAt(0).toUpperCase() + unitMatch[2].slice(1).toLowerCase();
+    return `${!isNaN(n) && n > 0 ? n.toLocaleString() : unitMatch[1]} ${unit}`;
+  }
+  const multMatch = text.match(/[×x]\s*([\d,]+)/i);
+  if (multMatch?.[1]) {
+    const n = Number(multMatch[1].replace(/,/g, ''));
+    return !isNaN(n) && n > 0 ? n.toLocaleString() : multMatch[1];
+  }
+  return null;
+}
+
+/**
  * Reliably extracts Meter / Account / SmartCard number from ReceiptData
  * (checks meterNumber, accountNumber, and falls back to regex inside description)
  */
@@ -321,7 +370,32 @@ function renderBrandLogoHtml(name: string, cat: string, providerLogo?: string): 
     return `<svg width="96" height="34" viewBox="0 0 96 34" xmlns="http://www.w3.org/2000/svg"><circle cx="18" cy="17" r="12.5" fill="none" stroke="#071A52" stroke-width="1.8"/><ellipse cx="18" cy="17" rx="6" ry="12.5" fill="none" stroke="#071A52" stroke-width="1.4"/><line x1="6" y1="13" x2="30" y2="13" stroke="#071A52" stroke-width="1.3"/><line x1="6" y1="21" x2="30" y2="21" stroke="#071A52" stroke-width="1.3"/><path d="M5 24C14 27 25 22 33 11" fill="none" stroke="#F59E0B" stroke-width="2" stroke-linecap="round"/><text x="64" y="21" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="14" fill="#071A52">eSIM</text><path d="M44 26Q64 29 84 25" fill="none" stroke="#F59E0B" stroke-width="2" stroke-linecap="round"/></svg>`;
   }
   if (cat === 'social') {
-    return `<svg width="108" height="28" viewBox="0 0 108 28" xmlns="http://www.w3.org/2000/svg"><rect x="1" y="4" width="20" height="20" rx="5.5" fill="#0F172A"/><text x="11" y="18" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="11" fill="#22D3EE">♪</text><rect x="23" y="4" width="20" height="20" rx="5.5" fill="#E1306C"/><circle cx="33" cy="14" r="4.2" fill="none" stroke="#FFFFFF" stroke-width="1.6"/><circle cx="37.5" cy="9.5" r="1" fill="#FFFFFF"/><rect x="45" y="4" width="20" height="20" rx="5.5" fill="#1877F2"/><text x="55" y="19" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="13" fill="#FFFFFF">f</text><rect x="67" y="4" width="20" height="20" rx="5.5" fill="#FF0000"/><polygon points="75,10 75,18 81.5,14" fill="#FFFFFF"/><rect x="89" y="4" width="18" height="20" rx="5.5" fill="#0F172A"/><text x="98" y="18" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="11" fill="#FFFFFF">𝕏</text></svg>`;
+    const sp = detectSocialPlatform(name);
+    if (sp?.id === 'tiktok') {
+      return `<svg width="88" height="34" viewBox="0 0 88 34" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="4" width="26" height="26" rx="7" fill="#0F172A"/><text x="15" y="22.5" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="15" fill="#22D3EE">♪</text><text x="34" y="21.5" font-family="Poppins,sans-serif" font-weight="900" font-size="12.5" fill="#0F172A">TikTok</text></svg>`;
+    }
+    if (sp?.id === 'instagram') {
+      return `<svg width="102" height="34" viewBox="0 0 102 34" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="4" width="26" height="26" rx="7" fill="#E1306C"/><circle cx="15" cy="17" r="5.5" fill="none" stroke="#FFFFFF" stroke-width="2"/><circle cx="21" cy="11" r="1.4" fill="#FFFFFF"/><text x="33" y="21.5" font-family="Poppins,sans-serif" font-weight="900" font-size="11.5" fill="#BE185D">Instagram</text></svg>`;
+    }
+    if (sp?.id === 'facebook') {
+      return `<svg width="100" height="34" viewBox="0 0 100 34" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="4" width="26" height="26" rx="7" fill="#1877F2"/><text x="15" y="23.5" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="17" fill="#FFFFFF">f</text><text x="33" y="21.5" font-family="Poppins,sans-serif" font-weight="900" font-size="11.5" fill="#1D4ED8">Facebook</text></svg>`;
+    }
+    if (sp?.id === 'youtube') {
+      return `<svg width="96" height="34" viewBox="0 0 96 34" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="6" width="28" height="22" rx="6" fill="#FF0000"/><polygon points="13,12 13,22 21,17" fill="#FFFFFF"/><text x="35" y="21.5" font-family="Poppins,sans-serif" font-weight="900" font-size="11.5" fill="#DC2626">YouTube</text></svg>`;
+    }
+    if (sp?.id === 'x') {
+      return `<svg width="78" height="34" viewBox="0 0 78 34" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="4" width="26" height="26" rx="7" fill="#0F172A"/><text x="15" y="22.5" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="14" fill="#FFFFFF">𝕏</text><text x="34" y="21.5" font-family="Poppins,sans-serif" font-weight="900" font-size="11" fill="#0F172A">Twitter</text></svg>`;
+    }
+    if (sp?.id === 'telegram') {
+      return `<svg width="98" height="34" viewBox="0 0 98 34" xmlns="http://www.w3.org/2000/svg"><circle cx="15" cy="17" r="13" fill="#229ED9"/><polygon points="9,17 21,11 18,23 14,19" fill="#FFFFFF"/><text x="33" y="21.5" font-family="Poppins,sans-serif" font-weight="900" font-size="11.5" fill="#0284C7">Telegram</text></svg>`;
+    }
+    if (sp?.id === 'whatsapp') {
+      return `<svg width="102" height="34" viewBox="0 0 102 34" xmlns="http://www.w3.org/2000/svg"><circle cx="15" cy="17" r="13" fill="#25D366"/><text x="15" y="21.5" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="12" fill="#FFFFFF">WA</text><text x="33" y="21.5" font-family="Poppins,sans-serif" font-weight="900" font-size="11.5" fill="#15803D">WhatsApp</text></svg>`;
+    }
+    if (sp) {
+      return `<div class="svc-brand-badge" style="background:${sp.bg};color:${sp.color};border-radius:8px;">${escHtml(sp.label)}</div>`;
+    }
+    return `<div class="svc-brand-badge" style="background:#DB2777;color:#FFFFFF;border-radius:8px;">BOOST</div>`;
   }
   if (cat === 'education') {
     return `<svg width="98" height="36" viewBox="0 0 98 36" xmlns="http://www.w3.org/2000/svg"><circle cx="17" cy="18" r="14" fill="#166534" stroke="#BBF7D0" stroke-width="1.5"/><text x="17" y="21" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="6.8" fill="#FFFFFF">JAMB</text><circle cx="49" cy="18" r="14" fill="#1E3A8A" stroke="#FACC15" stroke-width="2"/><text x="49" y="21" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="6.8" fill="#FDE047">WAEC</text><circle cx="81" cy="18" r="14" fill="#15803D" stroke="#FFFFFF" stroke-width="1.5"/><text x="81" y="21" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="6.8" fill="#FFFFFF">NECO</text></svg>`;
@@ -655,12 +729,13 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
     if (stu) rows.push({ icon: 'user', label: 'Customer Name', value: String(stu) });
     if (data.accountNumber) rows.push({ icon: 'id', label: 'Matric / Registration No.', value: String(data.accountNumber), pill: 'gold' });
   } else if (cat === 'social') {
-    if (data.platform || data.providerName) rows.push({ icon: 'signal', label: 'Platform', value: String(data.platform || data.providerName) });
+    const detectedSocial = detectSocialPlatform([data.platform, data.providerName, data.serviceName, data.packageName, data.description].filter(Boolean).join(' '));
+    const platLabel = data.platform || detectedSocial?.label || data.providerName;
+    if (platLabel) rows.push({ icon: 'signal', label: 'Platform', value: String(platLabel) });
     rows.push({ icon: 'plan', label: 'Service', value: String(data.serviceName || data.packageName || data.description || 'Social Boost Order') });
-    if (data.quantity !== undefined && data.quantity !== null && String(data.quantity).trim() !== '') {
-      const qNum = Number(String(data.quantity).replace(/[^0-9]/g, ''));
-      const qLabel = !isNaN(qNum) && qNum > 0 && /^\d+$/.test(String(data.quantity).trim()) ? qNum.toLocaleString() : String(data.quantity);
-      rows.push({ icon: 'user', label: 'Quantity', value: qLabel, pill: 'gold' });
+    const qtyLabel = extractSocialQuantity(data);
+    if (qtyLabel) {
+      rows.push({ icon: 'user', label: 'Quantity', value: qtyLabel, pill: 'gold' });
     }
     const handle = data.beneficiary || data.accountNumber || data.customerName;
     if (handle) rows.push({ icon: 'user', label: 'Account / Username', value: String(handle) });
@@ -1220,7 +1295,7 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
               <div class="svc-sub">${escHtml(meta.sub)}</div>
             </div>
             <div class="svc-divider"></div>
-            ${renderBrandLogoHtml(cat === 'transfer' ? String(data.bankName || '') : [data.providerName, data.bankName, data.packageName, data.description, entityName].filter(Boolean).join(' '), cat, data.providerLogo)}
+            ${renderBrandLogoHtml(cat === 'transfer' ? String(data.bankName || '') : [data.platform, data.providerName, data.bankName, data.packageName, data.serviceName, data.description, entityName].filter(Boolean).join(' '), cat, data.providerLogo)}
           </div>
 
           <!-- Icon-Led Details Table -->

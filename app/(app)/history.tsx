@@ -1395,7 +1395,7 @@ export default function HistoryScreen() {
                                                 serviceName: m.service_name,
                                                 businessType: m.registration_type,
                                                 platform: m.platform,
-                                                quantity: m.quantity,
+                                                quantity: m.quantity ?? m.qty ?? m.count,
                                                 iccid: m.iccid || m.sim_serial,
                                                 country: m.country,
                                                 cardType: m.card_type || m.brand,

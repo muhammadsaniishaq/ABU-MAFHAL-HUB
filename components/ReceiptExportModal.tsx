@@ -28,6 +28,8 @@ import {
   resolveOfficialBrandLogoUri,
   extractPhoneFromReceipt,
   extractMeterOrAccountFromReceipt,
+  detectSocialPlatform,
+  extractSocialQuantity,
 } from '../services/receiptGenerator';
 
 interface Props {
@@ -85,11 +87,28 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
   const isTin = typeLower.includes('tin') || descLower.includes('firs');
   const isData = typeLower === 'data' || descLower.includes('data');
   const isAirtime = typeLower === 'airtime' || descLower.includes('airtime');
+  const isSocial = typeLower.includes('social') || typeLower.includes('boost') || typeLower.includes('smm') || descLower.includes('boost') || descLower.includes('followers') || descLower.includes('tiktok') || descLower.includes('instagram') || descLower.includes('youtube');
+  const socialPlatform = isSocial
+    ? detectSocialPlatform([receiptData.platform, receiptData.providerName, receiptData.serviceName, receiptData.packageName, receiptData.description].filter(Boolean).join(' '))
+    : null;
+  const socialQty = isSocial ? extractSocialQuantity(receiptData) : null;
+  const socialIconName: keyof typeof Ionicons.glyphMap =
+    socialPlatform?.id === 'tiktok' ? 'logo-tiktok' :
+    socialPlatform?.id === 'instagram' ? 'logo-instagram' :
+    socialPlatform?.id === 'facebook' ? 'logo-facebook' :
+    socialPlatform?.id === 'youtube' ? 'logo-youtube' :
+    socialPlatform?.id === 'x' ? 'logo-twitter' :
+    socialPlatform?.id === 'whatsapp' ? 'logo-whatsapp' :
+    socialPlatform?.id === 'snapchat' ? 'logo-snapchat' :
+    socialPlatform?.id === 'linkedin' ? 'logo-linkedin' :
+    socialPlatform?.id === 'telegram' ? 'paper-plane' : 'rocket';
 
   const entityName = isData
     ? 'Data Purchase'
     : isAirtime
     ? 'Airtime Purchase'
+    : isSocial
+    ? (socialPlatform ? `${socialPlatform.label} Boost` : 'Social Boost')
     : isTransfer
     ? (typeLower === 'p2p' ? 'Wallet Transfer' : 'Bank Transfer')
     : (receiptData.providerName || receiptData.bankName || receiptData.paymentMethod || (isCac ? 'CAC Registration' : isNin ? 'NIN Verification' : isBvn ? 'BVN Verification' : isTin ? 'TIN Registration' : 'Digital Services'));
@@ -263,7 +282,11 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
                   end={{ x: 1, y: 0 }}
                   style={s.serviceBanner}
                 >
-                  {officialBrandLogoUri ? (
+                  {isSocial && socialPlatform ? (
+                    <View style={{ width: 50, height: 50, borderRadius: 12, backgroundColor: socialPlatform.bg, alignItems: 'center', justifyContent: 'center' }}>
+                      <Ionicons name={socialIconName} size={26} color={socialPlatform.color} />
+                    </View>
+                  ) : officialBrandLogoUri ? (
                     <View style={{ width: 50, height: 50, borderRadius: 12, backgroundColor: '#FFFFFF', borderWidth: 1.2, borderColor: '#E2E8F0', padding: 4, alignItems: 'center', justifyContent: 'center' }}>
                       <Image source={{ uri: officialBrandLogoUri }} style={{ width: 42, height: 42 }} resizeMode="contain" />
                     </View>
@@ -335,6 +358,22 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
                       <Text style={s.miniLbl}>Phone Number</Text>
                       <View style={s.goldPillVal}>
                         <Text style={s.goldPillTxt}>{resolvedPhone}</Text>
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {isSocial && (receiptData.platform || socialPlatform?.label) ? (
+                    <View style={s.miniRow}>
+                      <Text style={s.miniLbl}>Platform</Text>
+                      <Text style={s.miniVal} numberOfLines={1}>{receiptData.platform || socialPlatform?.label}</Text>
+                    </View>
+                  ) : null}
+
+                  {isSocial && socialQty ? (
+                    <View style={s.miniRow}>
+                      <Text style={s.miniLbl}>Quantity</Text>
+                      <View style={s.goldPillVal}>
+                        <Text style={s.goldPillTxt}>{socialQty}</Text>
                       </View>
                     </View>
                   ) : null}
