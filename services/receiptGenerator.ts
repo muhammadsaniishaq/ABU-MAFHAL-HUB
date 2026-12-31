@@ -228,6 +228,15 @@ export function resolveOfficialBrandLogoUri(name?: string, cat?: string, explici
     return explicitLogo;
   }
   const n = String(name || '').toLowerCase();
+  const c = String(cat || '').toLowerCase();
+
+  // For Bank Transfers / Banks: ONLY match Nigerian Banks (NEVER fall into Electricity DISCOs/PHEDC!)
+  if (c === 'transfer' || c === 'bank' || c === 'withdrawal') {
+    for (const [keywords, url] of OFFICIAL_BANK_LOGO_MAP) {
+      if (keywords.some((kw) => n.includes(kw))) return url;
+    }
+    return null;
+  }
 
   // 1. Telecom Networks (Airtime, Data, Recharge PIN, Airtime to Cash, Buy SIM)
   if (n.includes('mtn')) return NETWORK_LOGOS_B64.mtn || null;
@@ -236,15 +245,15 @@ export function resolveOfficialBrandLogoUri(name?: string, cat?: string, explici
   if (n.includes('9mobile') || n.includes('etisalat') || /\bt2\b/.test(n)) return NETWORK_LOGOS_B64['9mobile'] || null;
   if (n.includes('smile')) return BRAND_LOGOS_B64.smile || null;
 
-  // 2. All 10 Nigerian Electricity DISCOs
+  // 2. All 10 Nigerian Electricity DISCOs (strict keywords so unrelated words never match PHEDC/JED/EKO!)
   if (n.includes('ikeja') || n.includes('ikedc')) return BRAND_LOGOS_B64.ikeja || null;
-  if (n.includes('eko') || n.includes('ekedc')) return BRAND_LOGOS_B64.eko || null;
+  if (/\beko\b/.test(n) || n.includes('ekedc')) return BRAND_LOGOS_B64.eko || null;
   if (n.includes('abuja') || n.includes('aedc')) return BRAND_LOGOS_B64.abuja || null;
   if (n.includes('kano') || n.includes('kedco')) return BRAND_LOGOS_B64.kano || null;
   if (n.includes('kaduna') || n.includes('kaedco')) return BRAND_LOGOS_B64.kaduna || null;
   if (n.includes('ibadan') || n.includes('ibedc')) return BRAND_LOGOS_B64.ibadan || null;
-  if (n.includes('jos') || n.includes('jed')) return BRAND_LOGOS_B64.jos || null;
-  if (n.includes('port') || n.includes('phed')) return BRAND_LOGOS_B64.phed || null;
+  if (/\bjos\b/.test(n) || n.includes('joss') || n.includes('jedc') || /\bjed\b/.test(n)) return BRAND_LOGOS_B64.jos || null;
+  if (n.includes('port harcourt') || n.includes('phed')) return BRAND_LOGOS_B64.phed || null;
   if (n.includes('benin') || n.includes('bedc')) return BRAND_LOGOS_B64.benin || null;
   if (n.includes('yola') || n.includes('yedc')) return BRAND_LOGOS_B64.yola || null;
 
@@ -260,7 +269,7 @@ export function resolveOfficialBrandLogoUri(name?: string, cat?: string, explici
   if (n.includes('neco')) return BRAND_LOGOS_B64.neco || null;
   if (n.includes('nabteb')) return BRAND_LOGOS_B64.nabteb || null;
 
-  // 5. Nigerian Banks (Bank Transfer)
+  // 5. Nigerian Banks (fallback)
   for (const [keywords, url] of OFFICIAL_BANK_LOGO_MAP) {
     if (keywords.some((kw) => n.includes(kw))) return url;
   }
@@ -417,9 +426,12 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
   const numTotalDebit = typeof data.totalDebit === 'number'
     ? data.totalDebit
     : (data.totalDebit ? parseFloat(String(data.totalDebit).replace(/[^0-9.]/g, '')) : null);
-  const numAmount = typeof data.amount === 'number'
+  const numTransferAmt = typeof data.transferAmount === 'number'
+    ? data.transferAmount
+    : (data.transferAmount ? parseFloat(String(data.transferAmount).replace(/[^0-9.]/g, '')) : null);
+  const numAmount = numTransferAmt ?? (typeof data.amount === 'number'
     ? data.amount
-    : parseFloat(String(data.amount).replace(/[^0-9.]/g, '')) || 0;
+    : parseFloat(String(data.amount).replace(/[^0-9.]/g, '')) || 0);
   const numFee = typeof data.fee === 'number'
     ? data.fee
     : (data.fee !== undefined && data.fee !== null ? parseFloat(String(data.fee).replace(/[^0-9.]/g, '')) : 0);
@@ -1208,7 +1220,7 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
               <div class="svc-sub">${escHtml(meta.sub)}</div>
             </div>
             <div class="svc-divider"></div>
-            ${renderBrandLogoHtml([data.providerName, data.bankName, data.packageName, data.description, entityName].filter(Boolean).join(' '), cat, data.providerLogo)}
+            ${renderBrandLogoHtml(cat === 'transfer' ? String(data.bankName || '') : [data.providerName, data.bankName, data.packageName, data.description, entityName].filter(Boolean).join(' '), cat, data.providerLogo)}
           </div>
 
           <!-- Icon-Led Details Table -->

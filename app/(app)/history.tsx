@@ -198,19 +198,38 @@ const buildLightMetadata = (rawMeta: any) => {
         'service_type',
         'identifier',
         'phone',
+        'phone_number',
+        'mobile_number',
+        'recipient_phone',
         'account_number',
+        'accountNumber',
         'link',
         'quantity',
         'service_name',
         'registration_type',
         'bank_name',
+        'bankName',
+        'recipient_bank',
+        'destination_bank',
+        'bank_code',
         'account_name',
+        'accountName',
+        'recipient_name',
+        'recipient',
         'fee',
+        'transfer_fee',
+        'service_fee',
+        'transfer_amount',
         'total_debit',
         'flw_reference',
         'paystack_code',
         'session_id',
         'provider',
+        'provider_logo',
+        'logo',
+        'network',
+        'plan_name',
+        'package',
         'token',
         'units',
         'meter_number',
@@ -218,6 +237,16 @@ const buildLightMetadata = (rawMeta: any) => {
         'disco',
         'smartcard',
         'customer_name',
+        'customer_address',
+        'address',
+        'platform',
+        'iccid',
+        'sim_serial',
+        'country',
+        'card_type',
+        'brand',
+        'last4',
+        'card_last4',
     ];
     for (const k of safeKeys) {
         const val = rawMeta[k];
@@ -1294,55 +1323,89 @@ export default function HistoryScreen() {
                                 <View style={s.modalActionsCol}>
                                     <TouchableOpacity
                                         onPress={() => {
+                                            const m = selectedTx.metadata || {};
+                                            const txTypeLower = String(selectedTx.type || selectedTx.category || '').toLowerCase();
+                                            const descText = String(selectedTx.description || '');
+                                            const parsedBankName =
+                                                m.bank_name ||
+                                                m.bankName ||
+                                                m.recipient_bank ||
+                                                m.destination_bank ||
+                                                (txTypeLower === 'transfer' || txTypeLower === 'withdrawal'
+                                                    ? (descText.match(/\(([^()0-9]{2,40})\)/)?.[1]?.trim() || m.provider)
+                                                    : undefined);
+                                            const parsedAcctNum =
+                                                m.account_number ||
+                                                m.accountNumber ||
+                                                m.meter_number ||
+                                                m.smartcard ||
+                                                (txTypeLower === 'transfer' || txTypeLower === 'withdrawal'
+                                                    ? descText.match(/\b(\d{10})\b/)?.[1]
+                                                    : undefined);
+                                            const parsedRecipient =
+                                                m.account_name ||
+                                                m.accountName ||
+                                                m.recipient_name ||
+                                                m.recipient ||
+                                                m.customer_name ||
+                                                (txTypeLower === 'transfer' || txTypeLower === 'withdrawal'
+                                                    ? descText
+                                                          .replace(/^(Bank\s+)?Transfer\s+(to|from)\s+/i, '')
+                                                          .split(/\s*[-•(]/)[0]
+                                                          .trim()
+                                                    : undefined);
+                                            const parsedFee = m.fee ?? m.transfer_fee ?? m.service_fee ?? 0;
+
                                             setExportReceiptData({
                                                 reference: selectedTx.reference || selectedTx.id,
                                                 type: selectedTx.type || selectedTx.category || 'Transaction',
                                                 description: selectedTx.description,
-                                                amount: selectedTx.rawAmount,
-                                                fee: selectedTx.metadata?.fee,
-                                                totalDebit: selectedTx.metadata?.total_debit,
+                                                amount: m.transfer_amount ?? selectedTx.rawAmount,
+                                                transferAmount: m.transfer_amount,
+                                                fee: parsedFee,
+                                                totalDebit: m.total_debit ?? (m.transfer_amount ? Number(m.transfer_amount) + Number(parsedFee || 0) : undefined),
                                                 status: selectedTx.statusNormalized || selectedTx.status || 'SUCCESSFUL',
                                                 date: toSafeDate(selectedTx.created_at),
                                                 paymentMethod: selectedTx.payment_method || 'Wallet Balance',
-                                                bankName: selectedTx.metadata?.bank_name || (String(selectedTx.type || '').toLowerCase() === 'transfer' ? selectedTx.metadata?.provider : undefined),
-                                                accountNumber: selectedTx.metadata?.account_number || selectedTx.metadata?.meter_number || selectedTx.metadata?.smartcard,
-                                                recipientName: selectedTx.metadata?.account_name || selectedTx.metadata?.customer_name,
-                                                customerName: selectedTx.metadata?.customer_name || selectedTx.metadata?.account_name,
-                                                customerAddress: selectedTx.metadata?.customer_address || selectedTx.metadata?.address,
-                                                providerLogo: selectedTx.metadata?.provider_logo || selectedTx.metadata?.logo,
-                                                sessionId: selectedTx.metadata?.session_id,
-                                                token: selectedTx.metadata?.token,
-                                                units: selectedTx.metadata?.units,
-                                                meterNumber: selectedTx.metadata?.meter_number,
-                                                meterType: selectedTx.metadata?.meter_type,
-                                                providerName: selectedTx.metadata?.network
-                                                    ? `${String(selectedTx.metadata.network).toUpperCase()} Nigeria`
-                                                    : (String(selectedTx.type || '').toLowerCase() === 'data' || String(selectedTx.type || '').toLowerCase() === 'airtime'
+                                                bankName: parsedBankName,
+                                                accountNumber: parsedAcctNum,
+                                                recipientName: parsedRecipient,
+                                                customerName: m.customer_name || parsedRecipient,
+                                                customerAddress: m.customer_address || m.address,
+                                                providerLogo: m.provider_logo || m.logo,
+                                                sessionId: m.session_id || m.flw_reference || m.paystack_code,
+                                                token: m.token,
+                                                units: m.units,
+                                                meterNumber: m.meter_number,
+                                                meterType: m.meter_type,
+                                                providerName: m.network
+                                                    ? `${String(m.network).toUpperCase()} Nigeria`
+                                                    : (txTypeLower === 'data' || txTypeLower === 'airtime'
                                                         ? undefined
-                                                        : (selectedTx.metadata?.disco || selectedTx.metadata?.provider)),
+                                                        : (txTypeLower === 'transfer' || txTypeLower === 'withdrawal'
+                                                            ? parsedBankName
+                                                            : (m.disco || m.provider))),
                                                 customerPhone:
-                                                    selectedTx.metadata?.phone ||
-                                                    selectedTx.metadata?.phone_number ||
-                                                    selectedTx.metadata?.mobile_number ||
-                                                    selectedTx.metadata?.recipient_phone ||
-                                                    (String(selectedTx.description || '').replace(/[\s-]/g, '').match(/(?:\+?234|0)[789][01]\d{8}/)?.[0]),
-                                                packageName: selectedTx.metadata?.plan_name || selectedTx.metadata?.package || selectedTx.metadata?.service_name,
-                                                serviceName: selectedTx.metadata?.service_name,
-                                                businessType: selectedTx.metadata?.registration_type,
-                                                platform: selectedTx.metadata?.platform,
-                                                quantity: selectedTx.metadata?.quantity,
-                                                iccid: selectedTx.metadata?.iccid || selectedTx.metadata?.sim_serial,
-                                                country: selectedTx.metadata?.country,
-                                                cardType: selectedTx.metadata?.card_type || selectedTx.metadata?.brand,
-                                                cardLast4: selectedTx.metadata?.last4 || selectedTx.metadata?.card_last4,
+                                                    m.phone ||
+                                                    m.phone_number ||
+                                                    m.mobile_number ||
+                                                    m.recipient_phone ||
+                                                    (descText.replace(/[\s-]/g, '').match(/(?:\+?234|0)[789][01]\d{8}/)?.[0]),
+                                                packageName: m.plan_name || m.package || m.service_name,
+                                                serviceName: m.service_name,
+                                                businessType: m.registration_type,
+                                                platform: m.platform,
+                                                quantity: m.quantity,
+                                                iccid: m.iccid || m.sim_serial,
+                                                country: m.country,
+                                                cardType: m.card_type || m.brand,
+                                                cardLast4: m.last4 || m.card_last4,
                                                 beneficiary:
-                                                    selectedTx.metadata?.account_name ||
-                                                    selectedTx.metadata?.customer_name ||
-                                                    selectedTx.metadata?.identifier ||
-                                                    selectedTx.metadata?.phone ||
-                                                    selectedTx.metadata?.account_number ||
-                                                    selectedTx.metadata?.meter_number ||
-                                                    selectedTx.metadata?.link,
+                                                    parsedRecipient ||
+                                                    m.identifier ||
+                                                    m.phone ||
+                                                    parsedAcctNum ||
+                                                    m.link,
                                             });
                                             setExportModalVisible(true);
                                         }}

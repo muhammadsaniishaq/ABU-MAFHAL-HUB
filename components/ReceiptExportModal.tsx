@@ -58,9 +58,12 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
 
   if (!receiptData) return null;
 
-  const numAmount = typeof receiptData.amount === 'number'
+  const numTransferAmt = typeof receiptData.transferAmount === 'number'
+    ? receiptData.transferAmount
+    : (receiptData.transferAmount ? parseFloat(String(receiptData.transferAmount).replace(/[^0-9.]/g, '')) : null);
+  const numAmount = numTransferAmt ?? (typeof receiptData.amount === 'number'
     ? receiptData.amount
-    : parseFloat(String(receiptData.amount || '0').replace(/[^0-9.]/g, '')) || 0;
+    : parseFloat(String(receiptData.amount || '0').replace(/[^0-9.]/g, '')) || 0);
   const numFee = typeof receiptData.fee === 'number'
     ? receiptData.fee
     : (receiptData.fee !== undefined && receiptData.fee !== null ? parseFloat(String(receiptData.fee).replace(/[^0-9.]/g, '')) : 0);
@@ -87,9 +90,13 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
     ? 'Data Purchase'
     : isAirtime
     ? 'Airtime Purchase'
+    : isTransfer
+    ? (typeLower === 'p2p' ? 'Wallet Transfer' : 'Bank Transfer')
     : (receiptData.providerName || receiptData.bankName || receiptData.paymentMethod || (isCac ? 'CAC Registration' : isNin ? 'NIN Verification' : isBvn ? 'BVN Verification' : isTin ? 'TIN Registration' : 'Digital Services'));
-  const brandLookupName = [receiptData.providerName, receiptData.bankName, receiptData.packageName, receiptData.description, receiptData.type].filter(Boolean).join(' ');
-  const officialBrandLogoUri = resolveOfficialBrandLogoUri(brandLookupName, typeLower, receiptData.providerLogo);
+  const brandLookupName = isTransfer
+    ? String(receiptData.bankName || '')
+    : [receiptData.providerName, receiptData.bankName, receiptData.packageName, receiptData.description, receiptData.type].filter(Boolean).join(' ');
+  const officialBrandLogoUri = resolveOfficialBrandLogoUri(brandLookupName, isTransfer ? 'transfer' : typeLower, receiptData.providerLogo);
   const bankLogoUri = receiptData.bankName ? resolveOfficialBrandLogoUri(receiptData.bankName, 'bank', receiptData.providerLogo) : null;
   const resolvedPhone = extractPhoneFromReceipt(receiptData);
   const resolvedMeterOrAcct = extractMeterOrAccountFromReceipt(receiptData);
@@ -370,6 +377,19 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
                       </View>
                     </View>
                   ) : null}
+
+                  <View style={s.miniRow}>
+                    <Text style={s.miniLbl}>Amount</Text>
+                    <Text style={s.miniVal}>
+                      ₦{numAmount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </Text>
+                  </View>
+                  <View style={s.miniRow}>
+                    <Text style={s.miniLbl}>{isTransfer ? 'Transfer Fee' : 'Service Fee'}</Text>
+                    <Text style={s.miniVal}>
+                      ₦{(numFee > 0 ? numFee : 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </Text>
+                  </View>
                 </View>
 
                 {/* Signature Navy & Gold Total Capsule */}
