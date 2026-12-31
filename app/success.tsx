@@ -16,7 +16,7 @@ import { useRouter, useLocalSearchParams, Stack } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Path, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
+import Svg, { Path, Defs, LinearGradient as SvgLinearGradient, Stop, Circle, Rect, Text as SvgText } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { trackGooglePurchaseConversion } from '../services/googleAds';
@@ -71,6 +71,85 @@ function resolveServiceVisuals(rawType: string, rawDesc: string): {
     };
 }
 
+// 14-piece real bursting 24K Gold Brass ribbons & colorful confetti particles
+const BRASS_CONFETTI = [
+    { id: 'r1', dx: -82, dy: -22, rot: '-38deg', w: 22, h: 8, color: '#F59E0B', kind: 'ribbon' },
+    { id: 'r2', dx: -64, dy: -46, rot: '42deg', w: 16, h: 6, color: '#2563EB', kind: 'ribbon' },
+    { id: 'r3', dx: -92, dy: 14, rot: '26deg', w: 24, h: 8, color: '#FBBF24', kind: 'ribbon' },
+    { id: 'r4', dx: -52, dy: 30, rot: '-22deg', w: 9, h: 9, color: '#D97706', kind: 'dot' },
+    { id: 'r5', dx: -74, dy: -2, rot: '55deg', w: 7, h: 7, color: '#FDE047', kind: 'dot' },
+    { id: 'r6', dx: 80, dy: -26, rot: '35deg', w: 20, h: 8, color: '#F59E0B', kind: 'ribbon' },
+    { id: 'r7', dx: 92, dy: 10, rot: '-42deg', w: 24, h: 8, color: '#D97706', kind: 'ribbon' },
+    { id: 'r8', dx: 62, dy: -44, rot: '-28deg', w: 14, h: 6, color: '#10B981', kind: 'ribbon' },
+    { id: 'r9', dx: 68, dy: 28, rot: '18deg', w: 8, h: 8, color: '#3B82F6', kind: 'dot' },
+    { id: 'r10', dx: 54, dy: -8, rot: '48deg', w: 7, h: 7, color: '#FDE047', kind: 'dot' },
+    { id: 'r11', dx: -34, dy: -54, rot: '-18deg', w: 12, h: 5, color: '#FDE047', kind: 'ribbon' },
+    { id: 'r12', dx: 36, dy: -52, rot: '22deg', w: 12, h: 5, color: '#F59E0B', kind: 'ribbon' },
+    { id: 'r13', dx: -102, dy: -36, rot: '15deg', w: 6, h: 6, color: '#16A34A', kind: 'dot' },
+    { id: 'r14', dx: 102, dy: -34, rot: '-15deg', w: 6, h: 6, color: '#EF4444', kind: 'dot' },
+];
+
+// Authentic 4-color Google Play Store SVG logo
+function GooglePlayColorIcon() {
+    return (
+        <Svg width={28} height={28} viewBox="0 0 24 24">
+            <Path d="M3.6 2.3C3.2 2.7 3 3.3 3 4.1v15.8c0 .8.2 1.4.6 1.8l.1.1 9-9v-.2l-9-9-.1.1z" fill="#00A0FF" />
+            <Path d="M15.7 15.8l-3-3v-.2l3-3 .1.1 3.6 2c1 .6 1 1.5 0 2.1l-3.6 2-.1 0z" fill="#FFC107" />
+            <Path d="M15.8 15.7L12.7 12.6 3.6 21.7c.4.4 1.1.5 1.9 0l10.3-6z" fill="#FF3D00" />
+            <Path d="M15.8 8.3L5.5 2.3c-.8-.5-1.5-.4-1.9 0l9.1 9.1 3.1-3.1z" fill="#00E676" />
+        </Svg>
+    );
+}
+
+// Realistic folded-corner White + Red PDF document SVG icon
+function PdfDocumentBadgeIcon() {
+    return (
+        <Svg width={26} height={30} viewBox="0 0 28 32">
+            <Path d="M4 2h13l7 7v19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="1" />
+            <Path d="M17 2v6a1 1 0 0 0 1 1h6z" fill="#E2E8F0" />
+            <Rect x="1" y="16" width="26" height="10" rx="2.5" fill="#DC2626" />
+            <SvgText x="14" y="23.5" textAnchor="middle" fill="#FFFFFF" fontSize="8" fontWeight="900">PDF</SvgText>
+        </Svg>
+    );
+}
+
+// 3D Scalloped Emerald Seal SVG matching the exact ABUMAFHAL SUB mockup
+function ScallopedEmeraldSeal() {
+    return (
+        <Svg width={84} height={84} viewBox="0 0 100 100">
+            <Defs>
+                <SvgLinearGradient id="sealBg" x1="0.15" y1="0" x2="0.85" y2="1">
+                    <Stop offset="0" stopColor="#4ADE80" />
+                    <Stop offset="0.48" stopColor="#16A34A" />
+                    <Stop offset="1" stopColor="#15803D" />
+                </SvgLinearGradient>
+                <SvgLinearGradient id="sealGloss" x1="0.5" y1="0" x2="0.5" y2="1">
+                    <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0.42" />
+                    <Stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
+                </SvgLinearGradient>
+            </Defs>
+            {/* Outer 8-lobe scalloped emerald rosette */}
+            <Path
+                d="M50 6 C57 6 61 11 68 12 C75 13 80 17 83 24 C86 30 85 37 89 43 C93 49 93 56 89 62 C85 68 86 75 83 81 C80 88 74 91 67 91 C60 91 56 96 50 96 C44 96 40 91 33 91 C26 91 20 88 17 81 C14 75 15 68 11 62 C7 56 7 49 11 43 C15 37 14 30 17 24 C20 17 25 13 32 12 C39 11 43 6 50 6 Z"
+                fill="url(#sealBg)"
+                stroke="#BBF7D0"
+                strokeWidth="2.5"
+            />
+            {/* Top 3D specular gloss */}
+            <Circle cx="50" cy="36" r="24" fill="url(#sealGloss)" />
+            {/* Bold white checkmark */}
+            <Path
+                d="M32 52 L44.5 64.5 L69 38.5"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth="9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+            />
+        </Svg>
+    );
+}
+
 export default function SuccessScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
@@ -81,11 +160,13 @@ export default function SuccessScreen() {
     const [sharingNow, setSharingNow] = useState(false);
     const [completedAt] = useState(() => new Date());
 
-    // 3D Spring & Floating Animations
+    // 3D Spring, Bursting Brass Confetti & Floating Animations
     const badgeScale = useRef(new Animated.Value(0.3)).current;
     const badgeFloat = useRef(new Animated.Value(0)).current;
+    const burstAnim = useRef(new Animated.Value(0)).current;
+    const confettiDrift = useRef(new Animated.Value(0)).current;
     const contentFade = useRef(new Animated.Value(0)).current;
-    const contentSlide = useRef(new Animated.Value(18)).current;
+    const contentSlide = useRef(new Animated.Value(16)).current;
 
     useEffect(() => {
         const numericAmount = amount ? Number(String(amount).replace(/[^0-9.-]+/g, '')) : 0;
@@ -98,9 +179,10 @@ export default function SuccessScreen() {
 
         const useNative = Platform.OS !== 'web';
         Animated.parallel([
-            Animated.spring(badgeScale, { toValue: 1, friction: 5.5, tension: 85, useNativeDriver: useNative }),
-            Animated.timing(contentFade, { toValue: 1, duration: 380, useNativeDriver: useNative }),
-            Animated.spring(contentSlide, { toValue: 0, friction: 7, tension: 65, useNativeDriver: useNative }),
+            Animated.spring(badgeScale, { toValue: 1, friction: 5.2, tension: 88, useNativeDriver: useNative }),
+            Animated.spring(burstAnim, { toValue: 1, friction: 5.8, tension: 55, useNativeDriver: useNative }),
+            Animated.timing(contentFade, { toValue: 1, duration: 360, useNativeDriver: useNative }),
+            Animated.spring(contentSlide, { toValue: 0, friction: 7, tension: 68, useNativeDriver: useNative }),
         ]).start();
 
         if (Platform.OS !== 'web') {
@@ -110,10 +192,20 @@ export default function SuccessScreen() {
                     Animated.timing(badgeFloat, { toValue: 0, duration: 1500, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
                 ])
             );
+            const driftLoop = Animated.loop(
+                Animated.sequence([
+                    Animated.timing(confettiDrift, { toValue: 1, duration: 1800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+                    Animated.timing(confettiDrift, { toValue: 0, duration: 1800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+                ])
+            );
             floatLoop.start();
-            return () => floatLoop.stop();
+            driftLoop.start();
+            return () => {
+                floatLoop.stop();
+                driftLoop.stop();
+            };
         }
-    }, [amount, id, reference, type, badgeScale, badgeFloat, contentFade, contentSlide]);
+    }, [amount, id, reference, type, badgeScale, badgeFloat, burstAnim, confettiDrift, contentFade, contentSlide]);
 
     // Prevent hardware back from returning to the payment form
     useEffect(() => {
@@ -244,30 +336,50 @@ export default function SuccessScreen() {
                 showsVerticalScrollIndicator={false}
                 bounces={false}
             >
-                {/* 3D Emerald Checkmark on 24K Gold Pedestal + Confetti Ribbons */}
+                {/* 3D Scalloped Emerald Seal on 24K Gold Pedestal + Real Bursting Brass Confetti */}
                 <View style={s.heroStage}>
-                    {/* Floating Decorative Confetti Ribbons */}
-                    <View pointerEvents="none" style={[s.confettiRibbon, { left: '19%', top: 14, backgroundColor: '#2563EB', transform: [{ rotate: '42deg' }] }]} />
-                    <View pointerEvents="none" style={[s.confettiRibbon, { left: '14%', top: 44, width: 22, height: 8, backgroundColor: '#F59E0B', transform: [{ rotate: '28deg' }] }]} />
-                    <View pointerEvents="none" style={[s.confettiDot, { left: '16%', top: 76, backgroundColor: '#F59E0B' }]} />
-                    <View pointerEvents="none" style={[s.confettiRibbon, { right: '18%', top: 20, width: 16, height: 7, backgroundColor: '#F59E0B', transform: [{ rotate: '-35deg' }] }]} />
-                    <View pointerEvents="none" style={[s.confettiRibbon, { right: '15%', top: 54, width: 22, height: 8, backgroundColor: '#D97706', transform: [{ rotate: '-45deg' }] }]} />
-                    <View pointerEvents="none" style={[s.confettiDot, { right: '20%', top: 78, backgroundColor: '#3B82F6' }]} />
+                    {/* Real Bursting 24K Gold Brass Ribbons & Colorful Confetti */}
+                    {BRASS_CONFETTI.map((p, idx) => {
+                        const tx = burstAnim.interpolate({ inputRange: [0, 1], outputRange: [0, p.dx] });
+                        const ty = burstAnim.interpolate({ inputRange: [0, 1], outputRange: [0, p.dy] });
+                        const driftY = confettiDrift.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0, idx % 2 === 0 ? -5 : 5],
+                        });
+                        const op = burstAnim.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0, 1, 0.95] });
+                        const sc = burstAnim.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0.2, 1.15, 1] });
+                        return (
+                            <Animated.View
+                                key={p.id}
+                                pointerEvents="none"
+                                style={{
+                                    position: 'absolute',
+                                    width: p.w,
+                                    height: p.h,
+                                    borderRadius: p.kind === 'dot' ? p.w / 2 : 4,
+                                    backgroundColor: p.color,
+                                    opacity: op,
+                                    shadowColor: p.color,
+                                    shadowOffset: { width: 0, height: 2 },
+                                    shadowOpacity: 0.4,
+                                    shadowRadius: 4,
+                                    transform: [
+                                        { translateX: tx },
+                                        { translateY: Animated.add(ty, driftY) },
+                                        { scale: sc },
+                                        { rotate: p.rot },
+                                    ],
+                                }}
+                            />
+                        );
+                    })}
 
-                    {/* Soft Radial Glow Halo */}
+                    {/* Soft Radial Emerald Glow Halo */}
                     <View pointerEvents="none" style={s.heroGlowRing} />
 
-                    {/* Floating 3D Emerald Checkmark Badge */}
+                    {/* Floating 3D Scalloped Emerald Checkmark Seal */}
                     <Animated.View style={{ transform: [{ scale: badgeScale }, { translateY: badgeFloat }], zIndex: 3 }}>
-                        <LinearGradient
-                            colors={['#4ADE80', '#16A34A', '#15803D']}
-                            start={{ x: 0.2, y: 0 }}
-                            end={{ x: 0.8, y: 1 }}
-                            style={s.emeraldOrb}
-                        >
-                            <View style={s.emeraldInnerGloss} />
-                            <Ionicons name="checkmark" size={50} color="#FFFFFF" />
-                        </LinearGradient>
+                        <ScallopedEmeraldSeal />
                     </Animated.View>
 
                     {/* 24K Gold 3D Pedestal Ring */}
@@ -419,9 +531,7 @@ export default function SuccessScreen() {
                         >
                             <Ionicons name="download-outline" size={20} color="#FCD34D" />
                             <Text style={s.primaryCtaTxt}>Download Receipt (PDF / PNG)</Text>
-                            <View style={s.pdfMiniBadge}>
-                                <Text style={s.pdfMiniTxt}>PDF</Text>
-                            </View>
+                            <PdfDocumentBadgeIcon />
                         </LinearGradient>
                     </TouchableOpacity>
 
@@ -459,7 +569,7 @@ export default function SuccessScreen() {
                             style={s.rateCardInner}
                         >
                             <View style={s.playIconBox}>
-                                <Ionicons name="logo-google-playstore" size={26} color="#16A34A" />
+                                <GooglePlayColorIcon />
                             </View>
                             <View style={s.rateDivider} />
                             <View style={{ flex: 1 }}>
@@ -601,18 +711,18 @@ const s = StyleSheet.create({
     },
     heroStage: {
         width: '100%',
-        height: 122,
+        height: 112,
         alignItems: 'center',
         justifyContent: 'center',
         position: 'relative',
-        marginBottom: 4,
+        marginBottom: 2,
     },
     heroGlowRing: {
         position: 'absolute',
-        width: 118,
-        height: 118,
-        borderRadius: 59,
-        backgroundColor: 'rgba(34, 197, 94, 0.08)',
+        width: 116,
+        height: 116,
+        borderRadius: 58,
+        backgroundColor: 'rgba(34, 197, 94, 0.10)',
     },
     confettiRibbon: {
         position: 'absolute',
