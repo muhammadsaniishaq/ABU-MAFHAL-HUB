@@ -25,6 +25,7 @@ import {
   downloadReceiptAsPDFDirect,
   downloadReceiptAsPNGDirect,
   formatMoniepointDate,
+  resolveOfficialBrandLogoUri,
 } from '../services/receiptGenerator';
 
 interface Props {
@@ -69,10 +70,21 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
   const isSuccess = statusLower.includes('succ') || statusLower.includes('comp') || statusLower === '00';
   const isPending = !isSuccess && (statusLower.includes('pend') || statusLower.includes('proc'));
   const typeLower = String(receiptData.type || '').toLowerCase();
+  const descLower = String(receiptData.description || '').toLowerCase();
   const isTransfer = typeLower.includes('transfer') || typeLower === 'p2p' || typeLower === 'withdrawal' || Boolean(receiptData.bankName && receiptData.accountNumber);
-  const isElectricity = typeLower === 'electricity' || Boolean(receiptData.token || receiptData.meterNumber);
+  const isElectricity = typeLower === 'electricity' || descLower.includes('electricity') || Boolean(receiptData.token || receiptData.meterNumber);
+  const isTv = typeLower === 'tv' || typeLower === 'cable' || descLower.includes('dstv') || descLower.includes('gotv') || descLower.includes('startimes');
+  const isCac = typeLower.includes('cac') || descLower.includes('cac ');
+  const isNin = typeLower.includes('nin') || descLower.includes('nin ');
+  const isBvn = typeLower.includes('bvn') || descLower.includes('bvn ');
+  const isTin = typeLower.includes('tin') || descLower.includes('firs');
+  const isData = typeLower === 'data' || descLower.includes('data');
+  const isAirtime = typeLower === 'airtime' || descLower.includes('airtime');
 
-  const entityName = receiptData.providerName || receiptData.bankName || receiptData.paymentMethod || 'Digital Services';
+  const entityName = receiptData.providerName || receiptData.bankName || receiptData.paymentMethod || (isCac ? 'CAC Registration' : isNin ? 'NIN Verification' : isBvn ? 'BVN Verification' : isTin ? 'TIN Registration' : 'Digital Services');
+  const brandLookupName = [receiptData.providerName, receiptData.bankName, receiptData.packageName, receiptData.description, receiptData.type].filter(Boolean).join(' ');
+  const officialBrandLogoUri = resolveOfficialBrandLogoUri(brandLookupName, typeLower, receiptData.providerLogo);
+  const bankLogoUri = receiptData.bankName ? resolveOfficialBrandLogoUri(receiptData.bankName, 'bank', receiptData.providerLogo) : null;
   const customerValue = receiptData.customerName || receiptData.recipientName || receiptData.beneficiary || receiptData.description || 'Member';
   const verifyUrl = `https://abumafhal.com.ng/verify?ref=${encodeURIComponent(String(receiptData.reference || ''))}`;
 
@@ -217,20 +229,26 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
                   </Text>
                 </View>
 
-                {/* Gold-Bordered Cream Service Banner */}
+                {/* Gold-Bordered Cream Service Banner with REAL Official Brand Logo */}
                 <LinearGradient
                   colors={['#FFFFFF', '#FFFBEB']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                   style={s.serviceBanner}
                 >
-                  <View style={s.svcIconSq}>
-                    <Ionicons
-                      name={isElectricity ? 'flash' : isTransfer ? 'business' : 'receipt'}
-                      size={18}
-                      color={isElectricity ? '#FCD34D' : '#FFFFFF'}
-                    />
-                  </View>
+                  {officialBrandLogoUri ? (
+                    <View style={[s.svcIconSq, { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', padding: 3 }]}>
+                      <Image source={{ uri: officialBrandLogoUri }} style={{ width: 32, height: 32 }} resizeMode="contain" />
+                    </View>
+                  ) : (
+                    <View style={s.svcIconSq}>
+                      <Ionicons
+                        name={isElectricity ? 'flash' : isTransfer ? 'business' : isTv ? 'tv' : isCac ? 'business' : isNin || isBvn ? 'finger-print' : isData ? 'wifi' : isAirtime ? 'call' : 'receipt'}
+                        size={18}
+                        color={isElectricity ? '#FCD34D' : '#FFFFFF'}
+                      />
+                    </View>
+                  )}
                   <View style={s.svcDivider} />
                   <View style={{ flex: 1 }}>
                     <Text style={s.svcTitle} numberOfLines={1}>{entityName}</Text>
@@ -241,7 +259,7 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
                   </View>
                 </LinearGradient>
 
-                {/* Compact Clean Key Rows */}
+                {/* Complete Verified Receipt Rows */}
                 <View style={s.miniRows}>
                   <View style={s.miniRow}>
                     <Text style={s.miniLbl}>Transaction ID</Text>
@@ -251,17 +269,80 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
                     <Text style={s.miniLbl}>Date &amp; Time</Text>
                     <Text style={s.miniVal}>{formatMoniepointDate(receiptData.date)}</Text>
                   </View>
+
+                  {isTransfer && receiptData.bankName ? (
+                    <View style={s.miniRow}>
+                      <Text style={s.miniLbl}>Bank Name</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '62%' }}>
+                        {bankLogoUri ? (
+                          <Image source={{ uri: bankLogoUri }} style={{ width: 16, height: 16, borderRadius: 4 }} resizeMode="contain" />
+                        ) : null}
+                        <Text style={s.miniVal} numberOfLines={1}>{receiptData.bankName}</Text>
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {isElectricity && receiptData.providerName ? (
+                    <View style={s.miniRow}>
+                      <Text style={s.miniLbl}>Company</Text>
+                      <Text style={s.miniVal} numberOfLines={1}>{receiptData.providerName}</Text>
+                    </View>
+                  ) : null}
+
+                  {(receiptData.customerName || receiptData.recipientName) ? (
+                    <View style={s.miniRow}>
+                      <Text style={s.miniLbl}>{isTransfer ? 'Account Name' : isElectricity ? 'Customer / House' : 'Customer Name'}</Text>
+                      <Text style={s.miniVal} numberOfLines={1}>{receiptData.customerName || receiptData.recipientName}</Text>
+                    </View>
+                  ) : null}
+
+                  {receiptData.customerAddress ? (
+                    <View style={s.miniRow}>
+                      <Text style={s.miniLbl}>Address</Text>
+                      <Text style={s.miniVal} numberOfLines={2}>{receiptData.customerAddress}</Text>
+                    </View>
+                  ) : null}
+
+                  {receiptData.customerPhone ? (
+                    <View style={s.miniRow}>
+                      <Text style={s.miniLbl}>Phone Number</Text>
+                      <Text style={s.miniVal}>{receiptData.customerPhone}</Text>
+                    </View>
+                  ) : null}
+
+                  {receiptData.packageName ? (
+                    <View style={s.miniRow}>
+                      <Text style={s.miniLbl}>{isData ? 'Data Plan' : isTv ? 'Bouquet' : 'Package'}</Text>
+                      <Text style={s.miniVal} numberOfLines={1}>{receiptData.packageName}</Text>
+                    </View>
+                  ) : null}
+
+                  {isCac && receiptData.businessType ? (
+                    <View style={s.miniRow}>
+                      <Text style={s.miniLbl}>Business Type</Text>
+                      <Text style={s.miniVal} numberOfLines={1}>{receiptData.businessType}</Text>
+                    </View>
+                  ) : null}
+
                   {receiptData.accountNumber || receiptData.meterNumber ? (
                     <View style={s.miniRow}>
-                      <Text style={s.miniLbl}>{isElectricity ? 'Meter Number' : 'Account Number'}</Text>
+                      <Text style={s.miniLbl}>{isElectricity ? 'Meter Number' : isTv ? 'SmartCard No.' : 'Account Number'}</Text>
                       <View style={s.goldPillVal}>
                         <Text style={s.goldPillTxt}>{receiptData.meterNumber || receiptData.accountNumber}</Text>
                       </View>
                     </View>
                   ) : null}
+
+                  {receiptData.units ? (
+                    <View style={s.miniRow}>
+                      <Text style={s.miniLbl}>Energy Units</Text>
+                      <Text style={[s.miniVal, { color: '#15803D' }]}>{receiptData.units}</Text>
+                    </View>
+                  ) : null}
+
                   {receiptData.token ? (
                     <View style={s.miniRow}>
-                      <Text style={s.miniLbl}>Token / PIN</Text>
+                      <Text style={s.miniLbl}>{isElectricity ? 'Meter Token' : 'PIN'}</Text>
                       <View style={s.goldPillVal}>
                         <Text style={s.goldPillTxt}>{receiptData.token}</Text>
                       </View>

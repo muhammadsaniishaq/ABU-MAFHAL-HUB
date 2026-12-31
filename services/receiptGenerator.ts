@@ -7,6 +7,8 @@ import { Platform } from 'react-native';
 import QRCode from 'qrcode';
 import { ABU_MAFHAL_LOGO_B64 } from '../assets/images/logoB64';
 import { ABU_MAFHAL_WORDMARK_B64 } from '../assets/images/abumafhalWordmarkB64';
+import { NETWORK_LOGOS_B64 } from '../assets/images/networkLogosB64';
+import { BRAND_LOGOS_B64 } from '../assets/images/brandLogosB64';
 
 export interface ReceiptData {
   reference: string;
@@ -144,10 +146,93 @@ function serviceHeroIconSvg(cat: string): string {
   }
 }
 
-// Authentic crisp inline SVG brand logos matching the uploaded ABUMAFHAL SUB receipt templates
+// Real official Nigerian Bank logo URLs (same verified registry used in Transfer Hub)
+const OFFICIAL_BANK_LOGO_MAP: Array<[string[], string]> = [
+  [['opay', 'paycom'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/paycom.png'],
+  [['palmpay'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/palmpay.png'],
+  [['moniepoint'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/moniepoint-mfb-ng.png'],
+  [['kuda'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/kuda-bank.png'],
+  [['guaranty', 'gtbank', 'gtb'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/guaranty-trust-bank.png'],
+  [['zenith'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/zenith-bank.png'],
+  [['diamond'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/access-bank-diamond.png'],
+  [['access'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/access-bank.png'],
+  [['first bank', 'firstbank', 'fbn'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/first-bank-of-nigeria.png'],
+  [['united bank', 'uba'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/united-bank-for-africa.png'],
+  [['sterling'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/sterling-bank.png'],
+  [['alat'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/alat-by-wema.png'],
+  [['wema'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/wema-bank.png'],
+  [['fidelity'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/fidelity-bank.png'],
+  [['fcmb', 'first city'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/first-city-monument-bank.png'],
+  [['union bank', 'union'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/union-bank-of-nigeria.png'],
+  [['stanbic'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/stanbic-ibtc-bank.png'],
+  [['polaris'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/polaris-bank.png'],
+  [['taj'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/taj-bank.png'],
+  [['ecobank'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/ecobank-nigeria.png'],
+  [['keystone'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/keystone-bank.png'],
+  [['lotus'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/lotus-bank.png'],
+  [['jaiz'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/jaiz-bank.png'],
+  [['globus'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/globus-bank.png'],
+  [['paga'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/paga.png'],
+  [['unity'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/unity-bank.png'],
+  [['providus'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/providus-bank.png'],
+  [['heritage'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/heritage-bank.png'],
+  [['standard chartered'], 'https://raw.githubusercontent.com/ichtrojan/nigerian-banks/master/logos/standard-chartered-bank.png'],
+];
+
+/**
+ * Resolves the REAL official image logo (offline base64 PNG or verified CDN PNG)
+ * for Telecoms (MTN, Airtel, Glo, 9mobile), all 10 Electricity DISCOs, Cable TV, Exams, and Nigerian Banks.
+ */
+export function resolveOfficialBrandLogoUri(name?: string, cat?: string, explicitLogo?: string): string | null {
+  if (explicitLogo && (explicitLogo.startsWith('http') || explicitLogo.startsWith('data:image'))) {
+    return explicitLogo;
+  }
+  const n = String(name || '').toLowerCase();
+
+  // 1. Telecom Networks (Airtime, Data, Recharge PIN, Airtime to Cash, Buy SIM)
+  if (n.includes('mtn')) return NETWORK_LOGOS_B64.mtn || null;
+  if (n.includes('airtel')) return NETWORK_LOGOS_B64.airtel || null;
+  if (n.includes('glo')) return NETWORK_LOGOS_B64.glo || null;
+  if (n.includes('9mobile') || n.includes('etisalat') || /\bt2\b/.test(n)) return NETWORK_LOGOS_B64['9mobile'] || null;
+  if (n.includes('smile')) return BRAND_LOGOS_B64.smile || null;
+
+  // 2. All 10 Nigerian Electricity DISCOs
+  if (n.includes('ikeja') || n.includes('ikedc')) return BRAND_LOGOS_B64.ikeja || null;
+  if (n.includes('eko') || n.includes('ekedc')) return BRAND_LOGOS_B64.eko || null;
+  if (n.includes('abuja') || n.includes('aedc')) return BRAND_LOGOS_B64.abuja || null;
+  if (n.includes('kano') || n.includes('kedco')) return BRAND_LOGOS_B64.kano || null;
+  if (n.includes('kaduna') || n.includes('kaedco')) return BRAND_LOGOS_B64.kaduna || null;
+  if (n.includes('ibadan') || n.includes('ibedc')) return BRAND_LOGOS_B64.ibadan || null;
+  if (n.includes('jos') || n.includes('jed')) return BRAND_LOGOS_B64.jos || null;
+  if (n.includes('port') || n.includes('phed')) return BRAND_LOGOS_B64.phed || null;
+  if (n.includes('benin') || n.includes('bedc')) return BRAND_LOGOS_B64.benin || null;
+  if (n.includes('yola') || n.includes('yedc')) return BRAND_LOGOS_B64.yola || null;
+
+  // 3. Cable TV
+  if (n.includes('dstv')) return BRAND_LOGOS_B64.dstv || null;
+  if (n.includes('gotv')) return BRAND_LOGOS_B64.gotv || null;
+  if (n.includes('startimes')) return BRAND_LOGOS_B64.startimes || null;
+  if (n.includes('showmax')) return BRAND_LOGOS_B64.showmax || null;
+
+  // 4. Examination Bodies
+  if (n.includes('jamb')) return BRAND_LOGOS_B64.jamb || null;
+  if (n.includes('waec')) return BRAND_LOGOS_B64.waec || null;
+  if (n.includes('neco')) return BRAND_LOGOS_B64.neco || null;
+  if (n.includes('nabteb')) return BRAND_LOGOS_B64.nabteb || null;
+
+  // 5. Nigerian Banks (Bank Transfer)
+  for (const [keywords, url] of OFFICIAL_BANK_LOGO_MAP) {
+    if (keywords.some((kw) => n.includes(kw))) return url;
+  }
+
+  return null;
+}
+
+// Authentic official image logos (with crisp SVG agency/fallback emblems) for ABUMAFHAL SUB receipts
 function renderBrandLogoHtml(name: string, cat: string, providerLogo?: string): string {
-  if (providerLogo && providerLogo.startsWith('http')) {
-    return `<div class="svc-brand-img-wrap"><img src="${escHtml(providerLogo)}" alt="${escHtml(name)}" /></div>`;
+  const realLogoUri = resolveOfficialBrandLogoUri(name, cat, providerLogo);
+  if (realLogoUri) {
+    return `<div class="svc-brand-img-wrap"><img src="${escHtml(realLogoUri)}" alt="${escHtml(name)}" /></div>`;
   }
   const n = String(name || '').toLowerCase();
   if (n.includes('mtn')) {
@@ -383,14 +468,17 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
   const entityBadge = resolveEntityBadge(entityName, cat);
 
   // Build exact clean rows per service type
-  type RowItem = { icon: string; warm?: boolean; label: string; value: string; pill?: 'gold' | 'green'; bankChip?: { code: string; bg: string; fg: string } };
+  type RowItem = { icon: string; warm?: boolean; label: string; value: string; pill?: 'gold' | 'green'; bankChip?: { code: string; bg: string; fg: string }; bankLogoUri?: string | null };
   const rows: RowItem[] = [
     { icon: 'id', label: 'Transaction ID', value: ref },
     { icon: 'date', label: 'Date & Time', value: formattedDate },
   ];
 
   if (cat === 'transfer') {
-    if (data.bankName) rows.push({ icon: 'bank', label: 'Bank Name', value: data.bankName, bankChip: resolveEntityBadge(data.bankName, 'bank') });
+    if (data.bankName) {
+      const bankLogoUri = resolveOfficialBrandLogoUri(data.bankName, 'bank', data.providerLogo);
+      rows.push({ icon: 'bank', label: 'Bank Name', value: data.bankName, bankChip: resolveEntityBadge(data.bankName, 'bank'), bankLogoUri });
+    }
     const rec = data.recipientName || data.beneficiary;
     if (rec) rows.push({ icon: 'user', label: 'Account Name', value: rec });
     if (data.accountNumber) {
@@ -562,7 +650,7 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
           <span class="row-lbl">${escHtml(r.label)}</span>
         </div>
         <div class="row-right">
-          ${r.bankChip ? `<span class="bank-mini" style="background:${r.bankChip.bg};color:${r.bankChip.fg};">${escHtml(r.bankChip.code)}</span>` : ''}
+          ${r.bankLogoUri ? `<img src="${escHtml(r.bankLogoUri)}" alt="" style="width:18px;height:18px;border-radius:5px;object-fit:contain;background:#FFFFFF;border:1px solid #E2E8F0;padding:1px;" />` : (r.bankChip ? `<span class="bank-mini" style="background:${r.bankChip.bg};color:${r.bankChip.fg};">${escHtml(r.bankChip.code)}</span>` : '')}
           <span class="row-val${r.pill === 'gold' ? ' pill-gold' : r.pill === 'green' ? ' pill-green' : ''}">${escHtml(r.value)}</span>
         </div>
       </div>`
@@ -1058,7 +1146,7 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
               <div class="svc-sub">${escHtml(meta.sub)}</div>
             </div>
             <div class="svc-divider"></div>
-            ${renderBrandLogoHtml(entityName, cat, data.providerLogo)}
+            ${renderBrandLogoHtml([data.providerName, data.bankName, data.packageName, data.description, entityName].filter(Boolean).join(' '), cat, data.providerLogo)}
           </div>
 
           <!-- Icon-Led Details Table -->
@@ -1206,13 +1294,13 @@ export async function saveBase64DirectlyToPhone(
             return { savedDirect: true, uri: savedUri, fileName, cacheUri: localCacheUri };
           } catch {
             // Permission may have been revoked; prompt once below
-            await AsyncStorage.removeItem(DOWNLOAD_DIR_KEY).catch(() => {});
+            await AsyncStorage.removeItem(DOWNLOAD_DIR_KEY).catch(() => { });
           }
         }
 
         const permissions = await SAF.requestDirectoryPermissionsAsync();
         if (permissions?.granted && permissions?.directoryUri) {
-          await AsyncStorage.setItem(DOWNLOAD_DIR_KEY, permissions.directoryUri).catch(() => {});
+          await AsyncStorage.setItem(DOWNLOAD_DIR_KEY, permissions.directoryUri).catch(() => { });
           const savedUri = await writeToSafDir(permissions.directoryUri);
           return { savedDirect: true, uri: savedUri, fileName, cacheUri: localCacheUri };
         }
