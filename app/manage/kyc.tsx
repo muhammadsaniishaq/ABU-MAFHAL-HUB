@@ -58,6 +58,7 @@ export default function KYCManagerScreen() {
     
     // Filter & Search States
     const [sectionMode, setSectionMode] = useState<'kyc' | 'transfer_requests'>('kyc');
+    const [showControlsPanel, setShowControlsPanel] = useState(false);
     const [activeTab, setActiveTab] = useState<'pending' | 'history'>('pending');
     const [filterType, setFilterType] = useState<string>('all');
     const [searchQuery, setSearchQuery] = useState('');
@@ -574,91 +575,144 @@ export default function KYCManagerScreen() {
                     </View>
                 )}
 
-                {/* Compact Royal Navy Header */}
-                <LinearGradient 
-                    colors={['#0F172A', '#1C2541', '#0B132B']} 
-                    style={{ paddingTop: insets.top + 8, paddingBottom: 14, paddingHorizontal: 14, borderBottomLeftRadius: 18, borderBottomRightRadius: 18, borderBottomWidth: 1.5, borderColor: L.goldDk }}
+                {/* 2026 Royal Navy & 24K Gold Executive Header */}
+                <LinearGradient
+                    colors={['#041036', '#0A1C4E', '#132968']}
+                    style={{
+                        paddingTop: Math.max(insets.top + 10, 18),
+                        paddingBottom: 14,
+                        paddingHorizontal: 16,
+                        borderBottomWidth: 1.5,
+                        borderColor: 'rgba(245, 184, 46, 0.45)',
+                    }}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
                 >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <TouchableOpacity onPress={() => router.back()} style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: L.gold, alignItems: 'center', justifyContent: 'center' }}>
-                            <Ionicons name="arrow-back" size={16} color={L.gold} />
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                        <TouchableOpacity
+                            onPress={() => router.back()}
+                            style={{
+                                width: 38,
+                                height: 38,
+                                borderRadius: 12,
+                                backgroundColor: 'rgba(255,255,255,0.10)',
+                                borderWidth: 1,
+                                borderColor: 'rgba(245, 184, 46, 0.55)',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                            }}
+                        >
+                            <Ionicons name="arrow-back" size={18} color="#FDE047" />
                         </TouchableOpacity>
-                        
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                            <View style={{ backgroundColor: 'rgba(255,215,0,0.15)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, borderWidth: 1, borderColor: L.goldDk, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                                <Ionicons name="shield-checkmark-sharp" size={12} color={L.gold} />
-                                <Text style={{ color: L.gold, fontWeight: '900', fontSize: 9, textTransform: 'uppercase' }}>KYC Manager</Text>
+
+                        <View style={{ alignItems: 'center', flex: 1, paddingHorizontal: 8 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                                <Ionicons name="shield-checkmark" size={14} color="#FDE047" />
+                                <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '900', letterSpacing: 0.2 }}>
+                                    {sectionMode === 'kyc' ? 'KYC & Compliance Hub' : 'Transfer Access Queue'}
+                                </Text>
                             </View>
-                            <TouchableOpacity onPress={fetchKYCData} style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' }}>
-                                <Ionicons name="refresh" size={14} color="#FFFFFF" />
-                            </TouchableOpacity>
+                            <Text style={{ color: '#CBD5E1', fontSize: 10.5, marginTop: 2 }} numberOfLines={1}>
+                                {sectionMode === 'kyc'
+                                    ? 'Verify identities, BVN, NIN & tier upgrades'
+                                    : 'Audit user activity, approve 24h lock or unlock instantly'}
+                            </Text>
                         </View>
+
+                        <TouchableOpacity
+                            onPress={fetchKYCData}
+                            style={{
+                                width: 38,
+                                height: 38,
+                                borderRadius: 12,
+                                backgroundColor: 'rgba(255,255,255,0.10)',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                borderWidth: 1,
+                                borderColor: 'rgba(255,255,255,0.20)',
+                            }}
+                        >
+                            <Ionicons name="refresh" size={17} color="#FFFFFF" />
+                        </TouchableOpacity>
                     </View>
 
-                    <Text style={{ color: L.gold, fontSize: 13, fontWeight: '900', letterSpacing: -0.2, marginBottom: 1 }}>
-                        {sectionMode === 'kyc' ? 'COMPLIANCE & KYC QUEUE' : 'TRANSFER ACTIVATION QUEUE'}
-                    </Text>
-                    <Text style={{ color: '#CBD5E1', fontSize: 9, marginBottom: 8 }}>
-                        {sectionMode === 'kyc' ? 'Review user identities, BVN, NIN, utility bills & tier upgrades.' : 'Approve transfer access with mandatory 24-hour maturation cooldown.'}
-                    </Text>
-
-                    {/* Mode Switcher: Identity KYC vs Transfer Activation Queue */}
-                    <View style={{ flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 10, padding: 3, marginBottom: sectionMode === 'kyc' ? 8 : 2, borderWidth: 1, borderColor: 'rgba(245, 166, 35, 0.3)' }}>
+                    {/* Sleek Segmented Mode Switcher */}
+                    <View
+                        style={{
+                            flexDirection: 'row',
+                            backgroundColor: 'rgba(255,255,255,0.09)',
+                            borderRadius: 13,
+                            padding: 4,
+                            marginBottom: sectionMode === 'kyc' ? 10 : 0,
+                            borderWidth: 1,
+                            borderColor: 'rgba(245, 184, 46, 0.35)',
+                        }}
+                    >
                         <TouchableOpacity
                             onPress={() => setSectionMode('kyc')}
+                            activeOpacity={0.85}
                             style={{
                                 flex: 1,
-                                paddingVertical: 5,
-                                borderRadius: 7,
+                                paddingVertical: 8,
+                                borderRadius: 10,
                                 backgroundColor: sectionMode === 'kyc' ? L.gold : 'transparent',
                                 alignItems: 'center',
                                 flexDirection: 'row',
                                 justifyContent: 'center',
-                                gap: 4
+                                gap: 6,
                             }}
                         >
-                            <Ionicons name="documents" size={11} color={sectionMode === 'kyc' ? '#0F172A' : '#CBD5E1'} />
-                            <Text style={{ fontSize: 9, fontWeight: '900', color: sectionMode === 'kyc' ? '#0F172A' : '#CBD5E1', textTransform: 'uppercase' }}>
+                            <Ionicons name="id-card" size={14} color={sectionMode === 'kyc' ? '#041036' : '#CBD5E1'} />
+                            <Text style={{ fontSize: 11, fontWeight: '900', color: sectionMode === 'kyc' ? '#041036' : '#E2E8F0' }}>
                                 Identity KYC
                             </Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity
                             onPress={() => setSectionMode('transfer_requests')}
+                            activeOpacity={0.85}
                             style={{
                                 flex: 1,
-                                paddingVertical: 5,
-                                borderRadius: 7,
+                                paddingVertical: 8,
+                                borderRadius: 10,
                                 backgroundColor: sectionMode === 'transfer_requests' ? L.gold : 'transparent',
                                 alignItems: 'center',
                                 flexDirection: 'row',
                                 justifyContent: 'center',
-                                gap: 4
+                                gap: 6,
                             }}
                         >
-                            <Ionicons name="shield-checkmark" size={11} color={sectionMode === 'transfer_requests' ? '#0F172A' : '#CBD5E1'} />
-                            <Text style={{ fontSize: 9, fontWeight: '900', color: sectionMode === 'transfer_requests' ? '#0F172A' : '#CBD5E1', textTransform: 'uppercase' }}>
-                                Transfer Queue (24h)
+                            <Ionicons name="shield-checkmark" size={14} color={sectionMode === 'transfer_requests' ? '#041036' : '#CBD5E1'} />
+                            <Text style={{ fontSize: 11, fontWeight: '900', color: sectionMode === 'transfer_requests' ? '#041036' : '#E2E8F0' }}>
+                                Transfer Queue
                             </Text>
                         </TouchableOpacity>
                     </View>
 
                     {sectionMode === 'kyc' && (
-                        /* Search Input Bar */
-                        <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 8, borderWidth: 1, borderColor: 'rgba(255,215,0,0.3)', paddingHorizontal: 8, height: 32 }}>
-                            <Ionicons name="search-outline" size={12} color={L.gold} />
+                        <View
+                            style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                backgroundColor: 'rgba(255,255,255,0.10)',
+                                borderRadius: 11,
+                                borderWidth: 1,
+                                borderColor: 'rgba(245, 184, 46, 0.35)',
+                                paddingHorizontal: 11,
+                                height: 38,
+                            }}
+                        >
+                            <Ionicons name="search" size={15} color="#FDE047" />
                             <TextInput
                                 value={searchQuery}
                                 onChangeText={setSearchQuery}
                                 placeholder="Search user name, email, BVN or NIN..."
                                 placeholderTextColor="#94A3B8"
-                                style={{ flex: 1, marginLeft: 6, color: '#FFFFFF', fontWeight: '600', fontSize: 10 }}
+                                style={{ flex: 1, marginLeft: 8, color: '#FFFFFF', fontWeight: '600', fontSize: 12 }}
                             />
                             {searchQuery.length > 0 && (
                                 <TouchableOpacity onPress={() => setSearchQuery('')}>
-                                    <Ionicons name="close-circle" size={12} color="#94A3B8" />
+                                    <Ionicons name="close-circle" size={16} color="#94A3B8" />
                                 </TouchableOpacity>
                             )}
                         </View>
@@ -669,8 +723,44 @@ export default function KYCManagerScreen() {
                     <AdminTransferQueue onShowToast={(msg) => showToast(msg)} />
                 ) : (
                     <>
-                {/* Master Automation & Virtual Account Control Bar */}
-                <View style={{ backgroundColor: '#0F172A', paddingVertical: 6, paddingHorizontal: 10, borderBottomWidth: 1, borderColor: L.goldDk }}>
+                {/* Collapsible Automation & Fee Control Bar (Clean & Uncluttered!) */}
+                <View style={{ backgroundColor: '#07143A', borderBottomWidth: 1, borderColor: 'rgba(245, 184, 46, 0.35)' }}>
+                    <TouchableOpacity
+                        onPress={() => setShowControlsPanel((v) => !v)}
+                        activeOpacity={0.85}
+                        style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            paddingVertical: 9,
+                            paddingHorizontal: 14,
+                        }}
+                    >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
+                            <Ionicons name="options" size={14} color="#FDE047" />
+                            <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }} numberOfLines={1}>
+                                Automation &amp; Fee Controls •{' '}
+                                <Text style={{ color: autoKycEnabled ? '#34D399' : '#94A3B8' }}>
+                                    Auto-KYC {autoKycEnabled ? 'ON' : 'OFF'}
+                                </Text>
+                                {' • '}
+                                <Text style={{ color: '#FDE047' }}>
+                                    Fee ₦{(Number(kycFeeInput) || kycFee).toLocaleString()}
+                                </Text>
+                            </Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                            <Text style={{ color: '#FDE047', fontSize: 10, fontWeight: '800' }}>
+                                {showControlsPanel ? 'Hide' : 'Manage'}
+                            </Text>
+                            <Ionicons name={showControlsPanel ? 'chevron-up' : 'chevron-down'} size={14} color="#FDE047" />
+                        </View>
+                    </TouchableOpacity>
+                </View>
+
+                {showControlsPanel && (
+                /* Master Automation & Virtual Account Control Bar */
+                <View style={{ backgroundColor: '#0F172A', paddingVertical: 8, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: L.goldDk }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                             <Ionicons name="hardware-chip-outline" size={12} color={L.gold} />
@@ -927,27 +1017,28 @@ export default function KYCManagerScreen() {
                         </View>
                     </View>
                 </View>
+                )}
 
-                {/* Metrics Summary Strip */}
-                <View style={{ backgroundColor: L.card, paddingVertical: 6, paddingHorizontal: 10, borderBottomWidth: 1, borderColor: L.inputBorder, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' }}>
+                {/* Modern Metrics Summary Strip */}
+                <View style={{ backgroundColor: L.card, paddingVertical: 10, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: L.inputBorder, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' }}>
                     <View style={{ alignItems: 'center', flex: 1 }}>
-                        <Text style={{ color: L.textMuted, fontSize: 7, fontWeight: '900', textTransform: 'uppercase' }}>Pending</Text>
-                        <Text style={{ color: pendingCount > 0 ? L.rose : L.navyHeader, fontSize: 11, fontWeight: '900' }}>{pendingCount}</Text>
+                        <Text style={{ color: L.textMuted, fontSize: 8.5, fontWeight: '800', textTransform: 'uppercase' }}>Pending</Text>
+                        <Text style={{ color: pendingCount > 0 ? L.rose : L.navyHeader, fontSize: 15, fontWeight: '900', marginTop: 1 }}>{pendingCount}</Text>
                     </View>
-                    <View style={{ width: 1, height: 18, backgroundColor: L.inputBorder }} />
+                    <View style={{ width: 1, height: 22, backgroundColor: L.inputBorder }} />
                     <View style={{ alignItems: 'center', flex: 1 }}>
-                        <Text style={{ color: L.textMuted, fontSize: 7, fontWeight: '900', textTransform: 'uppercase' }}>Approved Today</Text>
-                        <Text style={{ color: L.emerald, fontSize: 11, fontWeight: '900' }}>{approvedToday}</Text>
+                        <Text style={{ color: L.textMuted, fontSize: 8.5, fontWeight: '800', textTransform: 'uppercase' }}>Today</Text>
+                        <Text style={{ color: L.emerald, fontSize: 15, fontWeight: '900', marginTop: 1 }}>{approvedToday}</Text>
                     </View>
-                    <View style={{ width: 1, height: 18, backgroundColor: L.inputBorder }} />
+                    <View style={{ width: 1, height: 22, backgroundColor: L.inputBorder }} />
                     <View style={{ alignItems: 'center', flex: 1 }}>
-                        <Text style={{ color: L.textMuted, fontSize: 7, fontWeight: '900', textTransform: 'uppercase' }}>Total Approved</Text>
-                        <Text style={{ color: L.navyHeader, fontSize: 11, fontWeight: '900' }}>{totalApprovedCount}</Text>
+                        <Text style={{ color: L.textMuted, fontSize: 8.5, fontWeight: '800', textTransform: 'uppercase' }}>Approved</Text>
+                        <Text style={{ color: L.navyHeader, fontSize: 15, fontWeight: '900', marginTop: 1 }}>{totalApprovedCount}</Text>
                     </View>
-                    <View style={{ width: 1, height: 18, backgroundColor: L.inputBorder }} />
+                    <View style={{ width: 1, height: 22, backgroundColor: L.inputBorder }} />
                     <View style={{ alignItems: 'center', flex: 1 }}>
-                        <Text style={{ color: L.textMuted, fontSize: 7, fontWeight: '900', textTransform: 'uppercase' }}>Total Rejected</Text>
-                        <Text style={{ color: L.rose, fontSize: 11, fontWeight: '900' }}>{totalRejectedCount}</Text>
+                        <Text style={{ color: L.textMuted, fontSize: 8.5, fontWeight: '800', textTransform: 'uppercase' }}>Rejected</Text>
+                        <Text style={{ color: L.rose, fontSize: 15, fontWeight: '900', marginTop: 1 }}>{totalRejectedCount}</Text>
                     </View>
                 </View>
 

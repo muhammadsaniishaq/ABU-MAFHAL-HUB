@@ -100,6 +100,7 @@ export default function AdminTransferQueue({ onShowToast }: AdminTransferQueuePr
     // Cross-Platform Action Modals (Works 100% on Android, iOS & Web!)
     const [approveTarget, setApproveTarget] = useState<any | null>(null);
     const [approvalMode, setApprovalMode] = useState<'24h' | 'instant'>('24h');
+    const [unlockNowTarget, setUnlockNowTarget] = useState<any | null>(null);
     const [revokeTarget, setRevokeTarget] = useState<any | null>(null);
     const [rejectTarget, setRejectTarget] = useState<any | null>(null);
     const [rejectionReason, setRejectionReason] = useState('');
@@ -441,6 +442,60 @@ export default function AdminTransferQueue({ onShowToast }: AdminTransferQueuePr
         }
     };
 
+    // ── CONVERT 24H COOLDOWN TO INSTANT UNLOCK ──
+    const executeInstantUnlock = async () => {
+        if (!unlockNowTarget || isActionProcessing) return;
+        const item = unlockNowTarget;
+        if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+
+        try {
+            setIsActionProcessing(true);
+            const now = new Date();
+
+            const { error: profErr } = await supabase
+                .from('profiles')
+                .update({
+                    kyc_tier: Math.max(Number(item.profiles?.kyc_tier || 1), 3),
+                    transfer_status: 'approved',
+                    transfer_approved: true,
+                    transfer_unlock_at: now.toISOString(),
+                    transfer_rejection_reason: null,
+                })
+                .eq('id', item.user_id);
+
+            if (profErr) throw profErr;
+
+            await supabase
+                .from('transfer_activation_requests')
+                .update({
+                    status: 'approved',
+                    admin_notes: '24-hour cooldown bypassed — unlocked instantly by Admin.',
+                    updated_at: now.toISOString(),
+                })
+                .eq('id', item.id);
+
+            await supabase
+                .from('notifications')
+                .insert({
+                    user_id: item.user_id,
+                    title: '⚡ Transfer Access Unlocked Immediately!',
+                    body: 'Your 24-hour security cooldown has been lifted by compliance. You can now send Bank & Wallet transfers immediately.',
+                    data: { type: 'transfer_unlocked_instantly', unlock_at: now.toISOString() },
+                })
+                .then(() => {}, () => {});
+
+            if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+            notify(`⚡ Unlocked instantly for ${item.full_name || item.profiles?.full_name || 'user'}!`, 'success');
+            setUnlockNowTarget(null);
+            setSelectedRequest(null);
+            await fetchRequests();
+        } catch (e: any) {
+            notify(`Instant unlock failed: ${e?.message || 'Unable to unlock.'}`, 'error');
+        } finally {
+            setIsActionProcessing(false);
+        }
+    };
+
     // ── GUARANTEED CROSS-PLATFORM REVOKE HANDLER ──
     const executeRevoke = async () => {
         if (!revokeTarget || isActionProcessing) return;
@@ -685,6 +740,19 @@ export default function AdminTransferQueue({ onShowToast }: AdminTransferQueuePr
                                     </LinearGradient>
                                 </TouchableOpacity>
                             </>
+                        )}
+
+                        {classification === 'cooldown' && (
+                            <TouchableOpacity
+                                onPress={() => setUnlockNowTarget(item)}
+                                activeOpacity={0.85}
+                                style={s.approveBtnOuter}
+                            >
+                                <LinearGradient colors={['#059669', '#047857']} style={s.approveBtnGrad}>
+                                    <Ionicons name="flash" size={12} color="#FEF08A" />
+                                    <Text style={[s.approveBtnTxt, { color: '#FFFFFF' }]}>Unlock Now</Text>
+                                </LinearGradient>
+                            </TouchableOpacity>
                         )}
 
                         {(classification === 'cooldown' || classification === 'unlocked') && (
@@ -1133,7 +1201,26 @@ export default function AdminTransferQueue({ onShowToast }: AdminTransferQueuePr
                                             </LinearGradient>
                                         </TouchableOpacity>
                                     </>
-                                ) : selectedClass === 'cooldown' || selectedClass === 'unlocked' ? (
+                                ) : selectedClass === 'cooldown' ? (
+                                    <>
+                                        <TouchableOpacity
+                                            onPress={() => setRevokeTarget(selectedRequest)}
+                                            style={s.footerDeclineBtn}
+                                        >
+                                            <Ionicons name="lock-closed" size={15} color={L.rose} />
+                                            <Text style={s.footerDeclineTxt}>Revoke</Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            onPress={() => setUnlockNowTarget(selectedRequest)}
+                                            style={s.footerApproveOuter}
+                                        >
+                                            <LinearGradient colors={['#059669', '#047857']} style={s.footerApproveGrad}>
+                                                <Ionicons name="flash" size={16} color="#FEF08A" />
+                                                <Text style={[s.footerApproveTxt, { color: '#FFFFFF' }]}>Unlock Instantly Now</Text>
+                                            </LinearGradient>
+                                        </TouchableOpacity>
+                                    </>
+                                ) : selectedClass === 'unlocked' ? (
                                     <TouchableOpacity
                                         onPress={() => setRevokeTarget(selectedRequest)}
                                         style={[s.footerDeclineBtn, { flex: 1 }]}
@@ -1331,6 +1418,62 @@ export default function AdminTransferQueue({ onShowToast }: AdminTransferQueuePr
                                                 <Text style={s.confirmApproveTxt}>Confirm Decline</Text>
                                             )}
                                         </View>
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+                        </View>
+                    )}
+                </View>
+            </Modal>
+
+            {/* ── CROSS-PLATFORM INSTANT UNLOCK (BYPASS 24H LOCK) MODAL ── */}
+            <Modal
+                visible={Boolean(unlockNowTarget)}
+                transparent
+                animationType="fade"
+                onRequestClose={() => !isActionProcessing && setUnlockNowTarget(null)}
+            >
+                <View style={s.modalBackdrop}>
+                    <Pressable style={StyleSheet.absoluteFill} onPress={() => !isActionProcessing && setUnlockNowTarget(null)} />
+                    {unlockNowTarget && (
+                        <View style={s.confirmCard}>
+                            <LinearGradient colors={['#047857', '#059669']} style={s.confirmHeader}>
+                                <Ionicons name="flash" size={20} color="#FEF08A" />
+                                <Text style={s.confirmHeaderTitle}>Unlock Transfers Instantly?</Text>
+                            </LinearGradient>
+
+                            <View style={{ padding: 16 }}>
+                                <Text style={s.confirmBody}>
+                                    Bypass the remaining 24-hour security cooldown and unlock Bank &amp; Wallet Transfers immediately for{' '}
+                                    <Text style={{ fontWeight: '900', color: L.navyHeader }}>
+                                        {unlockNowTarget.full_name || unlockNowTarget.profiles?.full_name}
+                                    </Text>
+                                    ?
+                                </Text>
+
+                                <View style={s.confirmBtnRow}>
+                                    <TouchableOpacity
+                                        onPress={() => setUnlockNowTarget(null)}
+                                        disabled={isActionProcessing}
+                                        style={s.cancelModalBtn}
+                                    >
+                                        <Text style={s.cancelModalTxt}>Keep 24h Lock</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        onPress={executeInstantUnlock}
+                                        disabled={isActionProcessing}
+                                        style={s.confirmApproveOuter}
+                                    >
+                                        <LinearGradient colors={['#059669', '#047857']} style={s.confirmApproveGrad}>
+                                            {isActionProcessing ? (
+                                                <ActivityIndicator size="small" color="#FFFFFF" />
+                                            ) : (
+                                                <>
+                                                    <Ionicons name="flash" size={15} color="#FEF08A" />
+                                                    <Text style={s.confirmApproveTxt}>Unlock Now</Text>
+                                                </>
+                                            )}
+                                        </LinearGradient>
                                     </TouchableOpacity>
                                 </View>
                             </View>
