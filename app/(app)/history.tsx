@@ -1303,8 +1303,8 @@ export default function HistoryScreen() {
                                                 totalDebit: selectedTx.metadata?.total_debit,
                                                 status: selectedTx.statusNormalized || selectedTx.status || 'SUCCESSFUL',
                                                 date: toSafeDate(selectedTx.created_at),
-                                                paymentMethod: selectedTx.payment_method || selectedTx.metadata?.provider || 'Wallet Balance',
-                                                bankName: selectedTx.metadata?.bank_name || selectedTx.metadata?.provider,
+                                                paymentMethod: selectedTx.payment_method || 'Wallet Balance',
+                                                bankName: selectedTx.metadata?.bank_name || (String(selectedTx.type || '').toLowerCase() === 'transfer' ? selectedTx.metadata?.provider : undefined),
                                                 accountNumber: selectedTx.metadata?.account_number || selectedTx.metadata?.meter_number || selectedTx.metadata?.smartcard,
                                                 recipientName: selectedTx.metadata?.account_name || selectedTx.metadata?.customer_name,
                                                 customerName: selectedTx.metadata?.customer_name || selectedTx.metadata?.account_name,
@@ -1317,7 +1317,9 @@ export default function HistoryScreen() {
                                                 meterType: selectedTx.metadata?.meter_type,
                                                 providerName: selectedTx.metadata?.network
                                                     ? `${String(selectedTx.metadata.network).toUpperCase()} Nigeria`
-                                                    : (selectedTx.metadata?.provider || selectedTx.metadata?.disco),
+                                                    : (String(selectedTx.type || '').toLowerCase() === 'data' || String(selectedTx.type || '').toLowerCase() === 'airtime'
+                                                        ? undefined
+                                                        : (selectedTx.metadata?.disco || selectedTx.metadata?.provider)),
                                                 customerPhone:
                                                     selectedTx.metadata?.phone ||
                                                     selectedTx.metadata?.phone_number ||

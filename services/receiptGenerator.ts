@@ -459,10 +459,21 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
     if (u?.[1]) extractedUnits = u[1].trim();
   }
 
+  // Helper: returns ONLY clean public telecom network name (never leaks internal VTU provider names on Data/Airtime receipts)
+  const cleanTelcoNetworkLabel = (raw?: string, fallback = 'Mobile Data Bundle'): string => {
+    const s = String(raw || '').toLowerCase();
+    if (s.includes('mtn')) return 'MTN Nigeria';
+    if (s.includes('airtel')) return 'Airtel Nigeria';
+    if (s.includes('glo')) return 'Glo Nigeria';
+    if (s.includes('9mobile') || s.includes('etisalat') || /\bt2\b/.test(s)) return '9mobile Nigeria';
+    if (s.includes('smile')) return 'Smile Nigeria';
+    return fallback;
+  };
+
   // Service metadata matching the exact 17 reference templates
   const serviceMeta: Record<string, { title: string; sub: string; doneMsg: string; totalLabel: string }> = {
-    airtime: { title: 'Airtime Purchase', sub: data.providerName || 'Mobile Airtime Top-Up', doneMsg: 'Your airtime purchase has been completed successfully.', totalLabel: 'Total Paid' },
-    data: { title: 'Data Purchase', sub: data.providerName || 'Mobile Data Bundle', doneMsg: 'Your data purchase has been completed successfully.', totalLabel: 'Total Paid' },
+    airtime: { title: 'Airtime Purchase', sub: cleanTelcoNetworkLabel(`${data.providerName || ''} ${data.description || ''}`, 'Mobile Airtime Top-Up'), doneMsg: 'Your airtime purchase has been completed successfully.', totalLabel: 'Total Paid' },
+    data: { title: 'Data Purchase', sub: cleanTelcoNetworkLabel(`${data.providerName || ''} ${data.description || ''}`, 'Mobile Data Bundle'), doneMsg: 'Your data purchase has been completed successfully.', totalLabel: 'Total Paid' },
     transfer: { title: typeLower === 'p2p' ? 'Wallet Transfer' : 'Bank Transfer', sub: typeLower === 'p2p' ? 'Instant Member Transfer' : 'Transfer Money to Bank', doneMsg: 'Your money transfer to bank has been completed successfully.', totalLabel: 'Total Sent' },
     electricity: { title: 'Electricity Bill', sub: data.providerName || 'Utility / DISCO Payment', doneMsg: 'Your electricity bill payment has been completed successfully.', totalLabel: 'Total Paid' },
     tv: { title: 'Cable TV Payment', sub: 'Subscription / Renewal', doneMsg: 'Your Cable TV subscription has been paid successfully.', totalLabel: 'Total Paid' },
@@ -545,7 +556,13 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
       rows.push({ icon: 'phone', label: 'Phone Number', value: String(resolvedPhone), pill: 'gold' });
     }
     if (cat === 'data' && (data.packageName || data.description)) {
-      rows.push({ icon: 'plan', label: 'Data Plan', value: String(data.packageName || data.description), pill: 'gold' });
+      const cleanPlan = String(data.packageName || data.description)
+        .replace(/\b(bilalsadasub|bilal|bigi|clubkonnect|n3tdata|alrahuz|gsubz|vtpass)\b/gi, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+      if (cleanPlan) {
+        rows.push({ icon: 'plan', label: 'Data Plan', value: cleanPlan, pill: 'gold' });
+      }
     }
   } else if (cat === 'cac') {
     rows.push({ icon: 'user', label: 'Service', value: String(data.serviceName || 'CAC Business Registration') });

@@ -82,12 +82,27 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
   const isData = typeLower === 'data' || descLower.includes('data');
   const isAirtime = typeLower === 'airtime' || descLower.includes('airtime');
 
-  const entityName = receiptData.providerName || receiptData.bankName || receiptData.paymentMethod || (isCac ? 'CAC Registration' : isNin ? 'NIN Verification' : isBvn ? 'BVN Verification' : isTin ? 'TIN Registration' : 'Digital Services');
+  const entityName = isData
+    ? 'Data Purchase'
+    : isAirtime
+    ? 'Airtime Purchase'
+    : (receiptData.providerName || receiptData.bankName || receiptData.paymentMethod || (isCac ? 'CAC Registration' : isNin ? 'NIN Verification' : isBvn ? 'BVN Verification' : isTin ? 'TIN Registration' : 'Digital Services'));
   const brandLookupName = [receiptData.providerName, receiptData.bankName, receiptData.packageName, receiptData.description, receiptData.type].filter(Boolean).join(' ');
   const officialBrandLogoUri = resolveOfficialBrandLogoUri(brandLookupName, typeLower, receiptData.providerLogo);
   const bankLogoUri = receiptData.bankName ? resolveOfficialBrandLogoUri(receiptData.bankName, 'bank', receiptData.providerLogo) : null;
   const resolvedPhone = extractPhoneFromReceipt(receiptData);
-  const customerValue = receiptData.customerName || receiptData.recipientName || resolvedPhone || receiptData.beneficiary || receiptData.description || 'Member';
+  const cleanDataSub = (() => {
+    const s = brandLookupName.toLowerCase();
+    if (s.includes('mtn')) return 'MTN Nigeria';
+    if (s.includes('airtel')) return 'Airtel Nigeria';
+    if (s.includes('glo')) return 'Glo Nigeria';
+    if (s.includes('9mobile') || s.includes('etisalat')) return '9mobile Nigeria';
+    if (s.includes('smile')) return 'Smile Nigeria';
+    return isData ? 'Mobile Data Bundle' : 'Mobile Airtime Top-Up';
+  })();
+  const customerValue = (isData || isAirtime)
+    ? cleanDataSub
+    : (receiptData.customerName || receiptData.recipientName || resolvedPhone || receiptData.beneficiary || receiptData.description || 'Member');
   const verifyUrl = `https://abumafhal.com.ng/verify?ref=${encodeURIComponent(String(receiptData.reference || ''))}`;
 
   const notifySaved = (fileName: string, mimeType: 'application/pdf' | 'image/png', cacheUri?: string | null) => {
