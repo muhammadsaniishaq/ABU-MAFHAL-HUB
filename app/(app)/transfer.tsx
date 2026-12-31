@@ -3999,8 +3999,6 @@ export default function TransferScreen() {
                 }}
             />
 
-            {/* ── LUMINOUS 3D FROSTED-GLASS SPOTLIGHT GUIDE ── */}
-            <NinSpotlightGuideOverlay {...guide.overlayProps} />
         </View>
     );
 }
