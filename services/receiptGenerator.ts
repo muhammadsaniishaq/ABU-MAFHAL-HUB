@@ -1,6 +1,7 @@
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 // @ts-ignore - qrcode is bundled with react-native-qrcode-svg
 import QRCode from 'qrcode';
@@ -375,8 +376,8 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
   const statusSubtitle = isSuccess
     ? meta.doneMsg
     : isPending
-    ? 'Your transaction is currently being processed.'
-    : 'This transaction could not be completed.';
+      ? 'Your transaction is currently being processed.'
+      : 'This transaction could not be completed.';
 
   const entityName = data.providerName || data.bankName || data.paymentMethod || meta.sub;
   const entityBadge = resolveEntityBadge(entityName, cat);
@@ -450,8 +451,8 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
       const displayId = cat === 'bvn' && digitsOnly.length >= 4
         ? `*******${digitsOnly.slice(-4)}`
         : cat === 'nin' && digitsOnly.length >= 11
-        ? `${digitsOnly.slice(0, 4)} ${digitsOnly.slice(4, 8)} ${digitsOnly.slice(8)}`
-        : rawId;
+          ? `${digitsOnly.slice(0, 4)} ${digitsOnly.slice(4, 8)} ${digitsOnly.slice(8)}`
+          : rawId;
       rows.push({ icon: 'id', warm: cat === 'nin', label: cat === 'nin' ? 'NIN Number' : cat === 'bvn' ? 'BVN' : 'TIN (Tax ID) Number', value: displayId, pill: 'gold' });
     }
     rows.push({ icon: 'shield', label: cat === 'tin' ? 'Status' : 'Verification Status', value: isSuccess ? (cat === 'tin' ? '✓ Generated' : '✓ Verified') : statusHeadline, pill: isSuccess ? 'green' : undefined });
@@ -549,8 +550,8 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
         <path d="M29 40.5L36.5 48L52 32" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>`
     : isPending
-    ? `<svg width="60" height="60" viewBox="0 0 80 80" fill="none"><circle cx="40" cy="40" r="24" fill="#D97706"/><path d="M40 28v13l8 5" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-    : `<svg width="60" height="60" viewBox="0 0 80 80" fill="none"><circle cx="40" cy="40" r="24" fill="#DC2626"/><path d="M31 31l18 18M49 31L31 49" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round"/></svg>`;
+      ? `<svg width="60" height="60" viewBox="0 0 80 80" fill="none"><circle cx="40" cy="40" r="24" fill="#D97706"/><path d="M40 28v13l8 5" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+      : `<svg width="60" height="60" viewBox="0 0 80 80" fill="none"><circle cx="40" cy="40" r="24" fill="#DC2626"/><path d="M31 31l18 18M49 31L31 49" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round"/></svg>`;
 
   const rowsHtml = rows
     .map(
@@ -1152,12 +1153,113 @@ export async function generateReceiptPdfFile(data: ReceiptData): Promise<string 
   }
 }
 
+const DOWNLOAD_DIR_KEY = '@abumafhal_download_dir_uri_v1';
+
+export interface DirectSaveResult {
+  savedDirect: boolean;
+  uri: string | null;
+  fileName: string;
+  cacheUri?: string | null;
+}
+
 /**
- * Download PDF Receipt directly to phone / device (A5 Full Bleed)
+ * Play-Store compliant direct-to-phone saver using Android Storage Access Framework (SAF).
+ * Zero WRITE_EXTERNAL_STORAGE / READ_MEDIA_IMAGES permissions needed (Android 10-15 compliant).
+ * Remembers the user's chosen Downloads/Pictures folder so future downloads save in 1 tap!
  */
-export async function downloadReceiptAsPDF(data: ReceiptData): Promise<string | null> {
-  const fileUri = await generateReceiptPdfFile(data);
-  if (!fileUri) return null;
+export async function saveBase64DirectlyToPhone(
+  base64Data: string,
+  fileName: string,
+  mimeType: 'application/pdf' | 'image/png',
+  cacheFallbackUri?: string | null
+): Promise<DirectSaveResult> {
+  const cleanB64 = base64Data.replace(/^data:[^;]+;base64,/, '');
+
+  // Ensure we have a local cache copy (for iOS / Share button / fallback)
+  let localCacheUri = cacheFallbackUri || null;
+  if (!localCacheUri && Platform.OS !== 'web') {
+    const baseDir = (FileSystem as any).cacheDirectory || (FileSystem as any).documentDirectory || '';
+    if (baseDir) {
+      localCacheUri = `${baseDir}${fileName}`;
+      await FileSystem.writeAsStringAsync(localCacheUri, cleanB64, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+    }
+  }
+
+  if (Platform.OS === 'android') {
+    const SAF = (FileSystem as any).StorageAccessFramework;
+    const writeToSafDir = async (dirUri: string): Promise<string> => {
+      const createdUri = await SAF.createFileAsync(dirUri, fileName, mimeType);
+      await FileSystem.writeAsStringAsync(createdUri, cleanB64, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      return createdUri;
+    };
+
+    if (SAF?.createFileAsync && SAF?.requestDirectoryPermissionsAsync) {
+      try {
+        const cachedDir = await AsyncStorage.getItem(DOWNLOAD_DIR_KEY);
+        if (cachedDir) {
+          try {
+            const savedUri = await writeToSafDir(cachedDir);
+            return { savedDirect: true, uri: savedUri, fileName, cacheUri: localCacheUri };
+          } catch {
+            // Permission may have been revoked; prompt once below
+            await AsyncStorage.removeItem(DOWNLOAD_DIR_KEY).catch(() => {});
+          }
+        }
+
+        const permissions = await SAF.requestDirectoryPermissionsAsync();
+        if (permissions?.granted && permissions?.directoryUri) {
+          await AsyncStorage.setItem(DOWNLOAD_DIR_KEY, permissions.directoryUri).catch(() => {});
+          const savedUri = await writeToSafDir(permissions.directoryUri);
+          return { savedDirect: true, uri: savedUri, fileName, cacheUri: localCacheUri };
+        }
+      } catch (safErr) {
+        console.warn('SAF direct save note:', safErr);
+      }
+    }
+
+    // Graceful fallback if user cancelled folder picker
+    if (localCacheUri && (await Sharing.isAvailableAsync())) {
+      await Sharing.shareAsync(localCacheUri, {
+        UTI: mimeType === 'image/png' ? 'public.png' : 'com.adobe.pdf',
+        mimeType,
+        dialogTitle: `Save ${fileName}`,
+      });
+    }
+    return { savedDirect: false, uri: localCacheUri, fileName, cacheUri: localCacheUri };
+  }
+
+  // iOS: save into app Documents (Files app) + open native Save Image / Save to Files sheet
+  if (Platform.OS === 'ios') {
+    const docDir = (FileSystem as any).documentDirectory || '';
+    const targetUri = docDir ? `${docDir}${fileName}` : localCacheUri;
+    if (docDir && targetUri) {
+      await FileSystem.writeAsStringAsync(targetUri, cleanB64, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+    }
+    if (targetUri && (await Sharing.isAvailableAsync())) {
+      await Sharing.shareAsync(targetUri, {
+        UTI: mimeType === 'image/png' ? 'public.png' : 'com.adobe.pdf',
+        mimeType,
+        dialogTitle: `Save ${fileName}`,
+      });
+    }
+    return { savedDirect: true, uri: targetUri, fileName, cacheUri: targetUri };
+  }
+
+  return { savedDirect: false, uri: localCacheUri, fileName, cacheUri: localCacheUri };
+}
+
+/**
+ * Download PDF Receipt directly to phone Downloads folder (Play Store compliant SAF on Android)
+ */
+export async function downloadReceiptAsPDFDirect(data: ReceiptData): Promise<DirectSaveResult> {
+  const cleanRef = String(data.reference || Date.now()).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const fileName = `Receipt_${cleanRef}.pdf`;
 
   try {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -1170,34 +1272,41 @@ export async function downloadReceiptAsPDF(data: ReceiptData): Promise<string | 
           printWindow.print();
         }, 400);
       }
-      return fileUri;
-    } else {
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(fileUri, {
-          UTI: 'com.adobe.pdf',
-          mimeType: 'application/pdf',
-          dialogTitle: `Download Receipt - ${data.reference || 'AbuMafhalSub'}`,
-        });
-      }
-      return fileUri;
+      return { savedDirect: true, uri: fileName, fileName };
     }
+
+    const fileUri = await generateReceiptPdfFile(data);
+    if (!fileUri) return { savedDirect: false, uri: null, fileName };
+
+    const pdfBase64 = await FileSystem.readAsStringAsync(fileUri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    return await saveBase64DirectlyToPhone(pdfBase64, fileName, 'application/pdf', fileUri);
   } catch (error) {
     console.error('Error downloading PDF receipt:', error);
-    return null;
+    return { savedDirect: false, uri: null, fileName };
   }
 }
 
+export async function downloadReceiptAsPDF(data: ReceiptData): Promise<string | null> {
+  const res = await downloadReceiptAsPDFDirect(data);
+  return res.uri;
+}
+
 /**
- * Download PNG Image Receipt directly to phone / device (A5 Full Bleed)
+ * Download REAL PNG Image Receipt directly to phone (ViewShot Base64 on Android/iOS, html2canvas on Web)
  */
-export async function downloadReceiptAsPNG(data: ReceiptData): Promise<string | null> {
+export async function downloadReceiptAsPNGDirect(
+  data: ReceiptData,
+  capturedPngBase64?: string
+): Promise<DirectSaveResult> {
   const html = generateModernReceiptHTML(data);
   const cleanRef = String(data.reference || Date.now()).replace(/[^a-zA-Z0-9_-]/g, '_');
   const fileName = `Receipt_${cleanRef}.png`;
 
   try {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      return new Promise((resolve) => {
+      const webFile = await new Promise<string | null>((resolve) => {
         const generatePng = () => {
           const container = document.createElement('div');
           container.style.position = 'fixed';
@@ -1214,13 +1323,15 @@ export async function downloadReceiptAsPNG(data: ReceiptData): Promise<string | 
             logging: false,
             width: 420,
             windowWidth: 420,
-            backgroundColor: '#FFFFFF'
+            backgroundColor: '#04133D',
           }).then((canvas: HTMLCanvasElement) => {
             const imgData = canvas.toDataURL('image/png');
             const link = document.createElement('a');
             link.download = fileName;
             link.href = imgData;
+            document.body.appendChild(link);
             link.click();
+            document.body.removeChild(link);
             document.body.removeChild(container);
             resolve(fileName);
           }).catch((err: any) => {
@@ -1240,22 +1351,28 @@ export async function downloadReceiptAsPNG(data: ReceiptData): Promise<string | 
           document.head.appendChild(script);
         }
       });
-    } else {
-      // For native image export fallback
-      const fileUri = await generateReceiptPdfFile(data);
-      if (fileUri && await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(fileUri, {
-          UTI: 'com.adobe.pdf',
-          mimeType: 'application/pdf',
-          dialogTitle: `Official Receipt - ${data.reference || 'AbuMafhalSub'}`,
-        });
-      }
-      return fileUri;
+      return { savedDirect: Boolean(webFile), uri: webFile, fileName };
     }
+
+    // Native Android / iOS: save the REAL captured PNG image directly to phone!
+    if (capturedPngBase64) {
+      return await saveBase64DirectlyToPhone(capturedPngBase64, fileName, 'image/png');
+    }
+
+    // Fallback if called without a captured view ref
+    return await downloadReceiptAsPDFDirect(data);
   } catch (error) {
     console.error('Error downloading PNG receipt:', error);
-    return null;
+    return { savedDirect: false, uri: null, fileName };
   }
+}
+
+export async function downloadReceiptAsPNG(
+  data: ReceiptData,
+  capturedPngBase64?: string
+): Promise<string | null> {
+  const res = await downloadReceiptAsPNGDirect(data, capturedPngBase64);
+  return res.uri;
 }
 
 /**

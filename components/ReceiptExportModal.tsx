@@ -4,6 +4,7 @@ import {
   Text,
   Modal,
   TouchableOpacity,
+  Pressable,
   StyleSheet,
   ActivityIndicator,
   Platform,
@@ -16,11 +17,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import QRCode from 'react-native-qrcode-svg';
 import * as Haptics from 'expo-haptics';
+import * as Sharing from 'expo-sharing';
+import { captureRef } from 'react-native-view-shot';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ReceiptData,
-  downloadReceiptAsPDF,
-  downloadReceiptAsPNG,
+  downloadReceiptAsPDFDirect,
+  downloadReceiptAsPNGDirect,
   formatMoniepointDate,
 } from '../services/receiptGenerator';
 
@@ -33,11 +36,14 @@ interface Props {
 export default function ReceiptExportModal({ visible, onClose, receiptData }: Props) {
   const insets = useSafeAreaInsets();
   const [downloadingType, setDownloadingType] = useState<'pdf' | 'png' | null>(null);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const receiptCaptureRef = useRef<View>(null);
   const scaleAnim = useRef(new Animated.Value(0.93)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (visible) {
+      setSavedNotice(null);
       scaleAnim.setValue(0.93);
       fadeAnim.setValue(0);
       Animated.parallel([
@@ -70,25 +76,75 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
   const customerValue = receiptData.customerName || receiptData.recipientName || receiptData.beneficiary || receiptData.description || 'Member';
   const verifyUrl = `https://abumafhal.com.ng/verify?ref=${encodeURIComponent(String(receiptData.reference || ''))}`;
 
+  const notifySaved = (fileName: string, mimeType: 'application/pdf' | 'image/png', cacheUri?: string | null) => {
+    if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    setSavedNotice(`Saved ${fileName} directly to your phone!`);
+    if (Platform.OS === 'android') {
+      Alert.alert(
+        'Receipt Saved to Phone ✓',
+        `${fileName} has been saved directly to your phone storage.`,
+        [
+          ...(cacheUri
+            ? [
+                {
+                  text: 'Share',
+                  onPress: () => {
+                    Sharing.shareAsync(cacheUri, {
+                      UTI: mimeType === 'image/png' ? 'public.png' : 'com.adobe.pdf',
+                      mimeType,
+                      dialogTitle: `Share ${fileName}`,
+                    }).catch(() => {});
+                  },
+                },
+              ]
+            : []),
+          { text: 'OK', style: 'default' as const },
+        ]
+      );
+    }
+  };
+
   const handleDownloadPDF = async () => {
+    if (downloadingType !== null) return;
     if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     try {
       setDownloadingType('pdf');
-      await downloadReceiptAsPDF(receiptData);
+      setSavedNotice(null);
+      const res = await downloadReceiptAsPDFDirect(receiptData);
+      if (res.savedDirect) {
+        notifySaved(res.fileName, 'application/pdf', res.cacheUri);
+      } else if (!res.uri) {
+        Alert.alert('Download Error', 'Could not save PDF receipt. Please try again.');
+      }
     } catch (e: any) {
-      Alert.alert('Download Error', e.message || 'Could not generate PDF receipt.');
+      Alert.alert('Download Error', e?.message || 'Could not generate PDF receipt.');
     } finally {
       setDownloadingType(null);
     }
   };
 
   const handleDownloadPNG = async () => {
+    if (downloadingType !== null) return;
     if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     try {
       setDownloadingType('png');
-      await downloadReceiptAsPNG(receiptData);
+      setSavedNotice(null);
+      let pngBase64: string | undefined;
+      if (Platform.OS !== 'web' && receiptCaptureRef.current) {
+        pngBase64 = await captureRef(receiptCaptureRef, {
+          format: 'png',
+          quality: 1,
+          result: 'base64',
+        });
+      }
+      const res = await downloadReceiptAsPNGDirect(receiptData, pngBase64);
+      if (res.savedDirect) {
+        notifySaved(res.fileName, 'image/png', res.cacheUri);
+      } else if (!res.uri) {
+        Alert.alert('Download Error', 'Could not save PNG image receipt. Please try again.');
+      }
     } catch (e: any) {
-      Alert.alert('Download Error', e.message || 'Could not generate PNG image receipt.');
+      Alert.alert('Download Error', e?.message || 'Could not generate PNG image receipt.');
     } finally {
       setDownloadingType(null);
     }
@@ -96,7 +152,8 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={onClose}>
+      <View style={s.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <Animated.View
           style={[
             s.navyOuter,
@@ -106,25 +163,32 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
               marginBottom: Math.max(insets.bottom, 10),
             },
           ]}
-          onStartShouldSetResponder={() => true}
         >
           <LinearGradient colors={['#061C58', '#041238', '#020A24']} style={s.navyGradient}>
+            {/* Top Close Button (outside PNG capture area) */}
+            <TouchableOpacity
+              onPress={onClose}
+              style={[s.closeBtn, { position: 'absolute', top: 12, right: 12, zIndex: 20 }]}
+              activeOpacity={0.75}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Ionicons name="close" size={16} color="#FFFFFF" />
+            </TouchableOpacity>
+
             <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
-              {/* Top 3D ABU MAFHAL SUB Logo Bar + Close */}
-              <View style={s.topBrandRow}>
-                <View style={{ width: 28 }} />
-                <View style={{ alignItems: 'center' }}>
-                  <Image
-                    source={require('../assets/images/abumafhal_sub_3d.png')}
-                    style={{ width: 175, height: 44 }}
-                    resizeMode="contain"
-                  />
-                  <Text style={s.digitalSub}>DIGITAL SERVICES</Text>
+              {/* Capturable Official PNG Receipt Card */}
+              <View ref={receiptCaptureRef} collapsable={false} style={{ backgroundColor: '#041238', borderRadius: 18, padding: 8 }}>
+                {/* Top 3D ABU MAFHAL SUB Logo Bar */}
+                <View style={[s.topBrandRow, { justifyContent: 'center' }]}>
+                  <View style={{ alignItems: 'center' }}>
+                    <Image
+                      source={require('../assets/images/abumafhal_sub_3d.png')}
+                      style={{ width: 175, height: 44 }}
+                      resizeMode="contain"
+                    />
+                    <Text style={s.digitalSub}>DIGITAL SERVICES</Text>
+                  </View>
                 </View>
-                <TouchableOpacity onPress={onClose} style={s.closeBtn} activeOpacity={0.75}>
-                  <Ionicons name="close" size={16} color="#FFFFFF" />
-                </TouchableOpacity>
-              </View>
 
               {/* Overlapping Gold "Transaction Receipt" Ribbon Tab */}
               <LinearGradient colors={['#FDE047', '#F5B82E', '#D97706']} style={s.goldTab}>
@@ -222,40 +286,7 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
                   </Text>
                 </LinearGradient>
 
-                {/* Export Actions */}
-                <View style={s.btnRow}>
-                  <TouchableOpacity
-                    style={[s.pdfBtn, downloadingType === 'pdf' && { opacity: 0.7 }]}
-                    onPress={handleDownloadPDF}
-                    disabled={downloadingType !== null}
-                    activeOpacity={0.85}
-                  >
-                    <LinearGradient colors={['#FDE047', '#F5B82E']} style={s.pdfGrad}>
-                      {downloadingType === 'pdf' ? (
-                        <ActivityIndicator size="small" color="#071A52" />
-                      ) : (
-                        <Ionicons name="document-text" size={16} color="#071A52" />
-                      )}
-                      <Text style={s.pdfTxt}>Download PDF</Text>
-                    </LinearGradient>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[s.pngBtn, downloadingType === 'png' && { opacity: 0.7 }]}
-                    onPress={handleDownloadPNG}
-                    disabled={downloadingType !== null}
-                    activeOpacity={0.85}
-                  >
-                    {downloadingType === 'png' ? (
-                      <ActivityIndicator size="small" color="#071A52" />
-                    ) : (
-                      <Ionicons name="image-outline" size={16} color="#071A52" />
-                    )}
-                    <Text style={s.pngTxt}>PNG Image</Text>
-                  </TouchableOpacity>
-                </View>
-
-                {/* Signature Footer */}
+                {/* Signature Footer (included in PNG capture) */}
                 <View style={s.footerWrap}>
                   <Text style={s.tagline}>FAST  •  SECURE  •  RELIABLE</Text>
                   <View style={s.poweredPill}>
@@ -263,10 +294,52 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
                   </View>
                 </View>
               </View>
+              </View>
+
+              {/* Inline Saved Confirmation Banner */}
+              {savedNotice && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#DCFCE7', borderRadius: 12, paddingVertical: 8, paddingHorizontal: 12, marginTop: 10, borderWidth: 1, borderColor: '#86EFAC' }}>
+                  <Ionicons name="checkmark-circle" size={16} color="#15803D" />
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#166534' }} numberOfLines={1}>{savedNotice}</Text>
+                </View>
+              )}
+
+              {/* Export Actions (Outside PNG capture so buttons never appear in saved image!) */}
+              <View style={[s.btnRow, { marginTop: 10, marginBottom: 4 }]}>
+                <TouchableOpacity
+                  style={[s.pdfBtn, downloadingType === 'pdf' && { opacity: 0.7 }]}
+                  onPress={handleDownloadPDF}
+                  disabled={downloadingType !== null}
+                  activeOpacity={0.85}
+                >
+                  <LinearGradient colors={['#FDE047', '#F5B82E']} style={s.pdfGrad}>
+                    {downloadingType === 'pdf' ? (
+                      <ActivityIndicator size="small" color="#071A52" />
+                    ) : (
+                      <Ionicons name="document-text" size={16} color="#071A52" />
+                    )}
+                    <Text style={s.pdfTxt}>Download PDF</Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[s.pngBtn, downloadingType === 'png' && { opacity: 0.7 }]}
+                  onPress={handleDownloadPNG}
+                  disabled={downloadingType !== null}
+                  activeOpacity={0.85}
+                >
+                  {downloadingType === 'png' ? (
+                    <ActivityIndicator size="small" color="#071A52" />
+                  ) : (
+                    <Ionicons name="image-outline" size={16} color="#071A52" />
+                  )}
+                  <Text style={s.pngTxt}>Download PNG</Text>
+                </TouchableOpacity>
+              </View>
             </ScrollView>
           </LinearGradient>
         </Animated.View>
-      </TouchableOpacity>
+      </View>
     </Modal>
   );
 }
