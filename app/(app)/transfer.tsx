@@ -767,6 +767,95 @@ export default function TransferScreen() {
         setShowDevice2FAModal(true);
     }, [currentUserId]);
 
+    // ── 4 Switchable 2026 Luxury Transfer Themes (Persisted in AsyncStorage) ──
+    type TransferThemeKey = 'royal' | 'emerald' | 'sapphire' | 'amethyst';
+    const TRANSFER_THEMES: Record<TransferThemeKey, {
+        label: string;
+        headerGrad: [string, string, string];
+        accent: string;
+        accentBright: string;
+        btnGrad: [string, string, string];
+        btnText: string;
+        pageBg: string;
+        glow: string;
+        dot: string;
+    }> = {
+        royal: {
+            label: 'Royal Gold',
+            headerGrad: ['#030C29', '#081A4B', '#112B6E'],
+            accent: '#F5B82E',
+            accentBright: '#FDE047',
+            btnGrad: ['#FDE047', '#F5B82E', '#D97706'],
+            btnText: '#041036',
+            pageBg: '#F3F6FB',
+            glow: 'rgba(245, 184, 46, 0.16)',
+            dot: '#F5B82E',
+        },
+        emerald: {
+            label: 'Emerald',
+            headerGrad: ['#021C16', '#043A2C', '#065F46'],
+            accent: '#34D399',
+            accentBright: '#A7F3D0',
+            btnGrad: ['#6EE7B7', '#10B981', '#059669'],
+            btnText: '#022C22',
+            pageBg: '#F0FDF8',
+            glow: 'rgba(52, 211, 153, 0.18)',
+            dot: '#10B981',
+        },
+        sapphire: {
+            label: 'Sapphire',
+            headerGrad: ['#091024', '#132454', '#1D4ED8'],
+            accent: '#38BDF8',
+            accentBright: '#BAE6FD',
+            btnGrad: ['#7DD3FC', '#38BDF8', '#0284C7'],
+            btnText: '#082F49',
+            pageBg: '#F1F6FF',
+            glow: 'rgba(56, 189, 248, 0.18)',
+            dot: '#38BDF8',
+        },
+        amethyst: {
+            label: 'Imperial',
+            headerGrad: ['#170B2E', '#2E1065', '#5B21B6'],
+            accent: '#F472B6',
+            accentBright: '#FBCFE8',
+            btnGrad: ['#FBCFE8', '#F472B6', '#DB2777'],
+            btnText: '#3B0764',
+            pageBg: '#FAF5FF',
+            glow: 'rgba(244, 114, 182, 0.18)',
+            dot: '#EC4899',
+        },
+    };
+    const [themeKey, setThemeKey] = useState<TransferThemeKey>('royal');
+    const [showThemePicker, setShowThemePicker] = useState(false);
+    const activeTheme = TRANSFER_THEMES[themeKey];
+    const cardFloatAnim = useRef(new Animated.Value(0)).current;
+
+    const selectTransferTheme = useCallback((key: TransferThemeKey) => {
+        setThemeKey(key);
+        AsyncStorage.setItem('@transfer_luxury_theme_v1', key).catch(() => {});
+        if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }, []);
+
+    useEffect(() => {
+        AsyncStorage.getItem('@transfer_luxury_theme_v1')
+            .then((saved) => {
+                if (saved && (saved === 'royal' || saved === 'emerald' || saved === 'sapphire' || saved === 'amethyst')) {
+                    setThemeKey(saved);
+                }
+            })
+            .catch(() => {});
+        if (Platform.OS !== 'web') {
+            const floatLoop = Animated.loop(
+                Animated.sequence([
+                    Animated.timing(cardFloatAnim, { toValue: -3.5, duration: 2100, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+                    Animated.timing(cardFloatAnim, { toValue: 0, duration: 2100, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+                ])
+            );
+            floatLoop.start();
+            return () => floatLoop.stop();
+        }
+    }, [cardFloatAnim]);
+
     useEffect(() => {
         AsyncStorage.getItem('@transfer_privacy_hide')
             .then((val) => {
@@ -2566,56 +2655,69 @@ export default function TransferScreen() {
     });
 
     return (
-        <View style={s.container}>
+        <View style={[s.container, { backgroundColor: activeTheme.pageBg }]}>
             <StatusBar style="light" />
 
-            {/* ── LUXURY SCULPTED ROYAL NAVY & 24K GOLD MOBILE HEADER ── */}
+            {/* ── LUXURY SCULPTED 3D THEMED MOBILE HEADER ── */}
             <LinearGradient
-                colors={['#030C29', '#081A4B', '#112B6E']}
+                colors={activeTheme.headerGrad}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={{
                     paddingTop: Math.max(insets.top + 8, 18),
                     paddingBottom: 16,
                     paddingHorizontal: 16,
-                    borderBottomLeftRadius: 26,
-                    borderBottomRightRadius: 26,
-                    borderBottomWidth: 1.5,
-                    borderColor: 'rgba(245, 184, 46, 0.5)',
+                    borderBottomLeftRadius: 28,
+                    borderBottomRightRadius: 28,
+                    borderBottomWidth: 2,
+                    borderColor: `${activeTheme.accent}80`,
                     overflow: 'hidden',
                 }}
             >
-                {/* Subtle Ambient Gold Spotlight */}
+                {/* Ambient 3D Spotlight Orbs */}
                 <View
                     pointerEvents="none"
                     style={{
                         position: 'absolute',
                         top: -36,
                         right: -28,
-                        width: 140,
-                        height: 140,
-                        borderRadius: 70,
-                        backgroundColor: 'rgba(245, 184, 46, 0.12)',
+                        width: 150,
+                        height: 150,
+                        borderRadius: 75,
+                        backgroundColor: activeTheme.glow,
+                    }}
+                />
+                <View
+                    pointerEvents="none"
+                    style={{
+                        position: 'absolute',
+                        bottom: -44,
+                        left: -24,
+                        width: 120,
+                        height: 120,
+                        borderRadius: 60,
+                        backgroundColor: activeTheme.glow,
                     }}
                 />
 
                 {/* Top Nav Row */}
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 13 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                     <TouchableOpacity
                         onPress={() => router.back()}
                         style={{
                             width: 38,
                             height: 38,
                             borderRadius: 13,
-                            backgroundColor: 'rgba(255,255,255,0.10)',
+                            backgroundColor: 'rgba(255,255,255,0.11)',
                             borderWidth: 1,
-                            borderColor: 'rgba(245, 184, 46, 0.35)',
+                            borderBottomWidth: 2.5,
+                            borderColor: `${activeTheme.accent}66`,
                             alignItems: 'center',
                             justifyContent: 'center',
                         }}
                         activeOpacity={0.8}
                     >
-                        <Ionicons name="arrow-back" size={18} color="#FDE047" />
+                        <Ionicons name="arrow-back" size={18} color={activeTheme.accentBright} />
                     </TouchableOpacity>
 
                     <View style={{ alignItems: 'center' }}>
@@ -2623,7 +2725,7 @@ export default function TransferScreen() {
                             Transfer Money
                         </Text>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 }}>
-                            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#4ADE80' }} />
+                            <Animated.View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#4ADE80', transform: [{ scale: pulseAnim }] }} />
                             <Text style={{ color: '#CBD5E1', fontSize: 10, fontWeight: '700', letterSpacing: 0.4 }}>
                                 {activeTab === 'p2p' ? 'INSTANT • ₦0 FREE' : 'NIBSS INSTANT SETTLEMENT'}
                             </Text>
@@ -2632,20 +2734,21 @@ export default function TransferScreen() {
 
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         <TouchableOpacity
-                            onPress={() => router.push('/(app)/beneficiaries' as any)}
+                            onPress={() => setShowThemePicker((v) => !v)}
                             style={{
                                 width: 38,
                                 height: 38,
                                 borderRadius: 13,
-                                backgroundColor: 'rgba(255,255,255,0.10)',
+                                backgroundColor: showThemePicker ? `${activeTheme.accent}35` : 'rgba(255,255,255,0.11)',
                                 borderWidth: 1,
-                                borderColor: 'rgba(255,255,255,0.18)',
+                                borderBottomWidth: 2.5,
+                                borderColor: showThemePicker ? activeTheme.accent : 'rgba(255,255,255,0.20)',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                             }}
                             activeOpacity={0.8}
                         >
-                            <Ionicons name="people-outline" size={17} color="#FDE047" />
+                            <Ionicons name="color-palette-outline" size={17} color={activeTheme.accentBright} />
                         </TouchableOpacity>
                         <TouchableOpacity
                             onPress={handleLockTransferHub}
@@ -2655,7 +2758,8 @@ export default function TransferScreen() {
                                 borderRadius: 13,
                                 backgroundColor: 'rgba(239, 68, 68, 0.16)',
                                 borderWidth: 1,
-                                borderColor: 'rgba(248, 113, 113, 0.38)',
+                                borderBottomWidth: 2.5,
+                                borderColor: 'rgba(248, 113, 113, 0.42)',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                             }}
@@ -2666,59 +2770,119 @@ export default function TransferScreen() {
                     </View>
                 </View>
 
-                {/* Signature Obsidian-Gold Glass Balance Capsule */}
-                <LinearGradient
-                    colors={['rgba(255,255,255,0.12)', 'rgba(255,255,255,0.05)']}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        borderRadius: 16,
-                        paddingHorizontal: 14,
-                        paddingVertical: 11,
-                        borderWidth: 1,
-                        borderColor: 'rgba(245, 184, 46, 0.42)',
-                    }}
-                >
-                    <TouchableOpacity onPress={toggleShowBalance} activeOpacity={0.8} style={{ flex: 1 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                            <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' }}>Available Balance</Text>
-                            <Ionicons name={showBalance ? 'eye-outline' : 'eye-off-outline'} size={13.5} color="#FDE047" />
-                        </View>
-                        <Text style={{ color: '#FFFFFF', fontSize: 22, fontWeight: '900', marginTop: 1, letterSpacing: -0.3 }}>
-                            {showBalance
-                                ? `₦${userBalance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
-                                : '₦ ••••••••'}
-                        </Text>
-                        <Text style={{ color: '#94A3B8', fontSize: 9.5, fontWeight: '700', marginTop: 1 }}>
-                            Daily Limit Left: ₦{(remainingDailyLimit / 1000000).toFixed(1)}M
-                        </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                        onPress={() => router.push('/(app)/wallet' as any)}
-                        activeOpacity={0.85}
-                        style={{ borderRadius: 11, overflow: 'hidden' }}
+                {/* Collapsible 1-Line 3D Theme Switcher Bar */}
+                {showThemePicker && (
+                    <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ gap: 7, marginBottom: 11 }}
                     >
-                        <LinearGradient
-                            colors={['#FDE047', '#F5B82E', '#D97706']}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 1 }}
-                            style={{
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                gap: 4,
-                                paddingHorizontal: 13,
-                                paddingVertical: 9,
-                            }}
-                        >
-                            <Ionicons name="add-circle" size={15} color="#041036" />
-                            <Text style={{ color: '#041036', fontSize: 12, fontWeight: '900' }}>Fund</Text>
-                        </LinearGradient>
-                    </TouchableOpacity>
-                </LinearGradient>
+                        {(['royal', 'emerald', 'sapphire', 'amethyst'] as const).map((k) => {
+                            const th = TRANSFER_THEMES[k];
+                            const selected = themeKey === k;
+                            return (
+                                <TouchableOpacity
+                                    key={k}
+                                    onPress={() => selectTransferTheme(k)}
+                                    activeOpacity={0.82}
+                                    style={{
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        gap: 6,
+                                        paddingHorizontal: 11,
+                                        paddingVertical: 6,
+                                        borderRadius: 999,
+                                        backgroundColor: selected ? 'rgba(255,255,255,0.20)' : 'rgba(255,255,255,0.08)',
+                                        borderWidth: 1.2,
+                                        borderColor: selected ? th.accentBright : 'rgba(255,255,255,0.16)',
+                                    }}
+                                >
+                                    <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: th.dot, borderWidth: 1, borderColor: '#FFFFFF' }} />
+                                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: selected ? '#FFFFFF' : '#CBD5E1' }}>
+                                        {th.label}
+                                    </Text>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </ScrollView>
+                )}
+
+                {/* Floating 3D Holographic Glass Balance Card */}
+                <Animated.View style={{ transform: [{ translateY: cardFloatAnim }] }}>
+                    <LinearGradient
+                        colors={['rgba(255,255,255,0.15)', 'rgba(255,255,255,0.06)']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            borderRadius: 18,
+                            paddingHorizontal: 14,
+                            paddingVertical: 12,
+                            borderWidth: 1.2,
+                            borderBottomWidth: 3,
+                            borderColor: `${activeTheme.accent}78`,
+                            overflow: 'hidden',
+                        }}
+                    >
+                        {/* 60fps Holographic Light Shimmer Sweep */}
+                        <Animated.View
+                            pointerEvents="none"
+                            style={[
+                                s.cardShimmerBeam,
+                                { transform: [{ translateX: shimmerTranslate }, { skewX: '-25deg' }] },
+                            ]}
+                        />
+
+                        <TouchableOpacity onPress={toggleShowBalance} activeOpacity={0.8} style={{ flex: 1 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                                <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' }}>Available Balance</Text>
+                                <Ionicons name={showBalance ? 'eye-outline' : 'eye-off-outline'} size={13.5} color={activeTheme.accentBright} />
+                            </View>
+                            <Text style={{ color: '#FFFFFF', fontSize: 23, fontWeight: '900', marginTop: 1, letterSpacing: -0.4 }}>
+                                {showBalance
+                                    ? `₦${userBalance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
+                                    : '₦ ••••••••'}
+                            </Text>
+                            <Text style={{ color: '#CBD5E1', fontSize: 9.5, fontWeight: '700', marginTop: 2, opacity: 0.85 }}>
+                                Daily Left: ₦{(remainingDailyLimit / 1000000).toFixed(1)}M • Tier {effectiveTier}
+                            </Text>
+                        </TouchableOpacity>
+
+                        <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                            <TouchableOpacity
+                                onPress={() => router.push('/(app)/wallet' as any)}
+                                activeOpacity={0.85}
+                                style={{ borderRadius: 12, overflow: 'hidden', borderBottomWidth: 2, borderColor: 'rgba(0,0,0,0.22)' }}
+                            >
+                                <LinearGradient
+                                    colors={activeTheme.btnGrad}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 1 }}
+                                    style={{
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        gap: 4,
+                                        paddingHorizontal: 13,
+                                        paddingVertical: 8,
+                                    }}
+                                >
+                                    <Ionicons name="add-circle" size={15} color={activeTheme.btnText} />
+                                    <Text style={{ color: activeTheme.btnText, fontSize: 12, fontWeight: '900' }}>Fund</Text>
+                                </LinearGradient>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                onPress={() => router.push('/(app)/beneficiaries' as any)}
+                                activeOpacity={0.8}
+                                style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}
+                            >
+                                <Ionicons name="people" size={11} color={activeTheme.accentBright} />
+                                <Text style={{ color: activeTheme.accentBright, fontSize: 9.5, fontWeight: '800' }}>Saved ({cloudBankBeneficiaries.length})</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </LinearGradient>
+                </Animated.View>
             </LinearGradient>
 
             {/* ── MAIN SCROLLABLE CLEAN MOBILE BODY ── */}
@@ -2769,7 +2933,7 @@ export default function TransferScreen() {
                                 ]}
                             >
                                 <LinearGradient
-                                    colors={[T.obsidian, T.navy, T.royal]}
+                                    colors={activeTheme.headerGrad}
                                     start={{ x: 0, y: 0 }}
                                     end={{ x: 1, y: 0 }}
                                     style={s.segmentThumbGrad}
