@@ -730,7 +730,7 @@ export default function TransferScreen() {
     const [loadingBalance, setLoadingBalance] = useState(false);
 
     // Collapsible UI Sections for Clean Neo-Bank Focus
-    const [showBankGrid, setShowBankGrid] = useState(true);
+    const [showBankGrid, setShowBankGrid] = useState(false);
     const [showRecentActivity, setShowRecentActivity] = useState(false);
 
     // In-flight & throttle refs to eliminate duplicate fetches & cascading reloads
@@ -2333,83 +2333,52 @@ export default function TransferScreen() {
         );
     };
 
-    // ─── Revolut / Neo-Bank Centered Hero Amount Studio ───────────────────────
+    // ─── Clean Mobile-First Amount & Remark Section ───────────────────────────
     const renderAmountAndNarrationStudio = () => (
         <View style={s.amountStudioWrap}>
-            <View style={s.sectionTitleRow}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Glass3DIcon
-                        name="cash"
-                        colors={['#F59E0B', '#D97706']}
-                        size={28}
-                        iconSize={14}
-                        glowColor="#F59E0B"
-                    />
-                    <Text style={s.sectionTitleTxt}>Amount &amp; Remark</Text>
-                </View>
-                <TouchableOpacity onPress={toggleShowBalance} style={s.availMiniPill} activeOpacity={0.78}>
-                    <View style={[s.liveDotSmall, { backgroundColor: T.emerald }]} />
-                    <Text style={s.availMiniTxt}>
-                        {showBalance ? `Avail ₦${userBalance.toLocaleString('en-NG', { maximumFractionDigits: 0 })}` : 'Avail ••••••'}
-                    </Text>
-                    <Ionicons name={showBalance ? 'eye-outline' : 'eye-off-outline'} size={11} color="#065F46" />
-                </TouchableOpacity>
+            <View style={s.fieldTopRow}>
+                <Text style={s.fieldLabel}>Amount (₦)</Text>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: activeTab === 'p2p' ? T.emeraldDark : T.inkMuted }}>
+                    {activeTab === 'p2p'
+                        ? '₦0.00 Fee • Instant'
+                        : `Fee ₦${transferFee}`}
+                </Text>
             </View>
 
-            {/* Centered Neo-Bank Amount Canvas */}
-            <LinearGradient
-                colors={
-                    insufficientBalance || exceedsSingleLimit || exceedsDailyLimit
-                        ? ['#FFF5F5', '#FEF2F2']
-                        : numAmount >= MIN_TRANSFER_AMOUNT
-                        ? ['#FFFFFF', '#FFFDF5']
-                        : ['#F8FAFC', '#FFFFFF']
-                }
+            {/* Clean Compact Mobile Amount Input */}
+            <View
                 style={[
-                    s.heroAmountCanvas,
-                    numAmount >= MIN_TRANSFER_AMOUNT && !insufficientBalance && !exceedsSingleLimit && !exceedsDailyLimit && s.heroAmountCanvasActive,
-                    (insufficientBalance || exceedsSingleLimit || exceedsDailyLimit) && s.heroAmountCanvasErr,
+                    s.modernInputBox,
+                    { height: 54, paddingHorizontal: 14 },
+                    numAmount >= MIN_TRANSFER_AMOUNT && !insufficientBalance && !exceedsSingleLimit && !exceedsDailyLimit && s.modernInputBoxFocused,
+                    (insufficientBalance || exceedsSingleLimit || exceedsDailyLimit) && { borderColor: T.danger, backgroundColor: '#FFF5F5' },
                 ]}
             >
-                <Text style={s.heroAmountTopLabel}>HOW MUCH ARE YOU SENDING?</Text>
-
-                <View style={s.heroAmountCenterRow}>
-                    <Text style={[s.heroNairaSymbol, numAmount > 0 && { color: T.navy }]}>₦</Text>
-                    <TextInput
-                        style={s.heroBigInput}
-                        placeholder="0.00"
-                        placeholderTextColor="#CBD5E1"
-                        value={amount}
-                        onChangeText={(t) => {
-                            setAmount(t.replace(/[^0-9.]/g, ''));
-                            setTransferError(null);
-                        }}
-                        keyboardType="decimal-pad"
-                        textAlign="center"
-                    />
-                    {amount ? (
-                        <TouchableOpacity onPress={() => setAmount('')} style={s.heroClearBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                            <Ionicons name="close" size={13} color={T.inkSub} />
-                        </TouchableOpacity>
-                    ) : null}
-                </View>
-
-                {/* Live Fee & Balance After Pill directly inside Hero Stage */}
-                {numAmount >= MIN_TRANSFER_AMOUNT && !insufficientBalance && !exceedsSingleLimit && !exceedsDailyLimit ? (
-                    <View style={s.heroLiveStatusPill}>
-                        <Ionicons name="checkmark-circle" size={13} color={T.emeraldDark} />
-                        <Text style={s.heroLiveStatusTxt}>
-                            Fee {activeTab === 'p2p' ? '₦0 FREE' : `₦${transferFee}`} • Left: {showBalance ? `₦${remainingAfterDebit.toLocaleString('en-NG', { minimumFractionDigits: 2 })}` : '₦ ••••••'}
-                        </Text>
-                    </View>
+                <Text style={{ fontSize: 22, fontWeight: '900', color: numAmount > 0 ? T.navy : '#94A3B8', marginRight: 6 }}>₦</Text>
+                <TextInput
+                    style={{ flex: 1, fontSize: 22, fontWeight: '900', color: T.obsidian, paddingVertical: 0 }}
+                    placeholder="0.00"
+                    placeholderTextColor="#CBD5E1"
+                    value={amount}
+                    onChangeText={(t) => {
+                        setAmount(t.replace(/[^0-9.]/g, ''));
+                        setTransferError(null);
+                    }}
+                    keyboardType="decimal-pad"
+                />
+                {amount ? (
+                    <TouchableOpacity onPress={() => setAmount('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                        <Ionicons name="close-circle" size={18} color="#94A3B8" />
+                    </TouchableOpacity>
                 ) : (
-                    <Text style={s.heroSubCaption}>
-                        {activeTab === 'p2p'
-                            ? 'Instant 0-second settlement • ₦0.00 fee'
-                            : `Fee ₦${feeBelow10k} (<₦${(feeThreshold / 1000).toFixed(0)}k) • ₦${feeAbove10k} (₦${(feeThreshold / 1000).toFixed(0)}k+)`}
-                    </Text>
+                    <TouchableOpacity
+                        onPress={() => handleQuickAmountSelect('max')}
+                        style={{ backgroundColor: T.goldSoft, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 7, borderWidth: 1, borderColor: T.goldBorder }}
+                    >
+                        <Text style={{ fontSize: 10.5, fontWeight: '900', color: T.goldDeep }}>MAX</Text>
+                    </TouchableOpacity>
                 )}
-            </LinearGradient>
+            </View>
 
             {/* Validation Warnings */}
             {numAmount > 0 && numAmount < MIN_TRANSFER_AMOUNT && (
@@ -2439,9 +2408,9 @@ export default function TransferScreen() {
 
             {insufficientBalance && (
                 <View style={s.insufficientCard}>
-                    <Glass3DIcon name="wallet" colors={['#EF4444', '#B91C1C']} size={34} iconSize={16} />
+                    <Ionicons name="wallet" size={18} color={T.dangerDark} />
                     <View style={{ flex: 1 }}>
-                        <Text style={s.insufficientTitle}>Low Wallet Balance</Text>
+                        <Text style={s.insufficientTitle}>Insufficient Balance</Text>
                         <Text style={s.insufficientText}>
                             Need ₦{totalDebit.toLocaleString('en-NG', { minimumFractionDigits: 2 })} • Have ₦{userBalance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
                         </Text>
@@ -2457,40 +2426,42 @@ export default function TransferScreen() {
                 </View>
             )}
 
-            {/* Clean 4×2 Tactile Amount Pills */}
-            <View style={s.quickGrid}>
+            {/* Clean Single-Row Scrollable Quick Amounts */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7, marginTop: 10 }}>
                 {QUICK_AMOUNTS.map((amt) => {
                     const active = amount === String(amt);
                     return (
                         <TouchableOpacity
                             key={amt}
                             onPress={() => handleQuickAmountSelect(amt)}
-                            style={[s.quickPill, active && s.quickPillActive]}
+                            style={[
+                                {
+                                    paddingHorizontal: 13,
+                                    paddingVertical: 7,
+                                    borderRadius: 10,
+                                    backgroundColor: active ? T.navy : '#F1F5F9',
+                                    borderWidth: 1,
+                                    borderColor: active ? T.gold : '#E2E8F0',
+                                },
+                            ]}
                             activeOpacity={0.76}
                         >
-                            <Text style={[s.quickPillTxt, active && s.quickPillTxtActive]}>
+                            <Text style={{ fontSize: 12, fontWeight: '800', color: active ? T.goldBright : T.ink }}>
                                 ₦{amt >= 1000 ? `${amt / 1000}k` : amt}
                             </Text>
                         </TouchableOpacity>
                     );
                 })}
-                <TouchableOpacity
-                    onPress={() => handleQuickAmountSelect('max')}
-                    style={[s.quickPill, s.quickPillMax]}
-                    activeOpacity={0.76}
-                >
-                    <Text style={s.quickPillMaxTxt}>MAX</Text>
-                </TouchableOpacity>
-            </View>
+            </ScrollView>
 
-            {/* Narration Input + Icon Preset Chips */}
-            <View style={[s.modernInputBox, { marginTop: 14 }]}>
+            {/* Clean Remark Input */}
+            <View style={[s.modernInputBox, { marginTop: 12 }]}>
                 <View style={s.inputLeadingIcon}>
                     <Ionicons name="chatbubble-ellipses-outline" size={16} color={T.inkSub} />
                 </View>
                 <TextInput
                     style={s.textInput}
-                    placeholder="Add a note or remark (optional)"
+                    placeholder="Remark / narration (optional)"
                     placeholderTextColor="#94A3B8"
                     value={note}
                     onChangeText={setNote}
@@ -2503,42 +2474,22 @@ export default function TransferScreen() {
                 ) : null}
             </View>
 
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.presetScrollRow}>
-                {NARRATION_PRESETS.map((p) => {
-                    const active = note === p.label;
-                    return (
-                        <TouchableOpacity
-                            key={p.label}
-                            onPress={() => {
-                                setNote(p.label);
-                                if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                            }}
-                            style={[s.presetChip, active && s.presetChipActive]}
-                            activeOpacity={0.75}
-                        >
-                            <Ionicons name={p.icon} size={12} color={active ? T.gold : T.inkSub} />
-                            <Text style={[s.presetChipTxt, active && s.presetChipTxtActive]}>{p.label}</Text>
-                        </TouchableOpacity>
-                    );
-                })}
-            </ScrollView>
-
-            {/* Compact Live Debit Summary Strip */}
-            {numAmount > 0 && (
+            {/* Compact Debit Breakdown */}
+            {numAmount >= MIN_TRANSFER_AMOUNT && (
                 <View style={s.summaryCard}>
                     <View style={s.summaryRow}>
-                        <Text style={s.summaryLbl}>Transfer Amount</Text>
+                        <Text style={s.summaryLbl}>Amount</Text>
                         <Text style={s.summaryVal}>₦{numAmount.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</Text>
                     </View>
                     <View style={s.summaryRow}>
-                        <Text style={s.summaryLbl}>Settlement Fee</Text>
+                        <Text style={s.summaryLbl}>Transfer Fee</Text>
                         <Text style={[s.summaryVal, { color: activeTab === 'p2p' ? T.emeraldDark : T.goldDark, fontWeight: '900' }]}>
                             {activeTab === 'p2p' ? '₦0.00 (FREE)' : `₦${transferFee.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`}
                         </Text>
                     </View>
                     <View style={s.summaryDivider} />
                     <View style={s.summaryRow}>
-                        <Text style={s.summaryTotalLbl}>Total Wallet Debit</Text>
+                        <Text style={s.summaryTotalLbl}>Total Debit</Text>
                         <Text style={s.summaryTotalVal}>₦{totalDebit.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</Text>
                     </View>
                 </View>
@@ -2618,50 +2569,128 @@ export default function TransferScreen() {
         <View style={s.container}>
             <StatusBar style="light" />
 
-            {/* ── FLAGSHIP 3D ROYAL NAVY & GOLD HEADER ── */}
-            <NinFlagshipHeader
-                title="Transfer Funds"
-                badge={activeTab === 'p2p' ? '₦0 P2P' : 'NIBSS LIVE'}
-                badgeColor="#4ADE80"
-                icon="paper-plane"
-                balance={userBalance}
-                hideBalance={!showBalance}
-                onToggleBalance={toggleShowBalance}
-                onBack={() => router.back()}
-                onGuidePress={guide.openGuide}
-                walletRef={guide.registerTarget('wallet')}
-                walletAnimStyle={guide.getSpotlightAnimStyle('wallet')}
-                onHeaderLayout={(bottomY) => {
-                    guide.headerBottomRef.current = bottomY;
+            {/* ── CLEAN, COMPACT MOBILE-FIRST ROYAL NAVY HEADER ── */}
+            <LinearGradient
+                colors={['#041036', '#0A1C4E', '#132968']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={{
+                    paddingTop: Math.max(insets.top + 8, 18),
+                    paddingBottom: 14,
+                    paddingHorizontal: 16,
+                    borderBottomLeftRadius: 22,
+                    borderBottomRightRadius: 22,
+                    borderBottomWidth: 1.5,
+                    borderColor: 'rgba(245, 184, 46, 0.4)',
                 }}
-                steps={[
-                    { n: '1', label: 'Recipient', done: recipientReady, active: !recipientReady },
-                    { n: '2', label: 'Amount', done: amountReady, active: recipientReady && !amountReady },
-                    { n: '3', label: 'Send', done: isFormValid, active: recipientReady && amountReady },
-                ]}
-                progressRatio={headerProgressRatio}
-                progressComplete={isFormValid}
-                subBar={
-                    <View style={s.headerSubRow}>
-                        <View style={s.headerSubLeft}>
-                            <Animated.View style={[s.liveDotSmall, { backgroundColor: '#4ADE80', transform: [{ scale: pulseAnim }] }]} />
-                            <Text style={s.headerSubText}>Instant Bank &amp; P2P Settlement Network</Text>
-                        </View>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                            <TouchableOpacity onPress={handleLockTransferHub} style={s.headerLockPill} activeOpacity={0.8}>
-                                <Ionicons name="lock-closed" size={11.5} color="#FCA5A5" />
-                                <Text style={s.headerLockPillTxt}>Lock</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity onPress={() => fetchUserData(true)} style={s.headerSyncPill} activeOpacity={0.8}>
-                                <Ionicons name="sync-outline" size={12.5} color="#FDE68A" />
-                                <Text style={s.headerSyncPillTxt}>Sync</Text>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
-                }
-            />
+            >
+                {/* Top Nav Row */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                    <TouchableOpacity
+                        onPress={() => router.back()}
+                        style={{
+                            width: 36,
+                            height: 36,
+                            borderRadius: 12,
+                            backgroundColor: 'rgba(255,255,255,0.10)',
+                            borderWidth: 1,
+                            borderColor: 'rgba(255,255,255,0.18)',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                        }}
+                        activeOpacity={0.8}
+                    >
+                        <Ionicons name="arrow-back" size={18} color="#FFFFFF" />
+                    </TouchableOpacity>
 
-            {/* ── MAIN SCROLLABLE NEO-BANK BODY ── */}
+                    <View style={{ alignItems: 'center' }}>
+                        <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '900', letterSpacing: 0.2 }}>
+                            Transfer Money
+                        </Text>
+                    </View>
+
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <TouchableOpacity
+                            onPress={() => router.push('/(app)/beneficiaries' as any)}
+                            style={{
+                                width: 36,
+                                height: 36,
+                                borderRadius: 12,
+                                backgroundColor: 'rgba(255,255,255,0.10)',
+                                borderWidth: 1,
+                                borderColor: 'rgba(255,255,255,0.18)',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                            }}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="people-outline" size={17} color="#FDE047" />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            onPress={handleLockTransferHub}
+                            style={{
+                                width: 36,
+                                height: 36,
+                                borderRadius: 12,
+                                backgroundColor: 'rgba(239, 68, 68, 0.16)',
+                                borderWidth: 1,
+                                borderColor: 'rgba(248, 113, 113, 0.35)',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                            }}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="lock-closed-outline" size={16} color="#FCA5A5" />
+                        </TouchableOpacity>
+                    </View>
+                </View>
+
+                {/* Compact Wallet Balance Capsule */}
+                <View
+                    style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        backgroundColor: 'rgba(255,255,255,0.09)',
+                        borderRadius: 14,
+                        paddingHorizontal: 13,
+                        paddingVertical: 10,
+                        borderWidth: 1,
+                        borderColor: 'rgba(245, 184, 46, 0.35)',
+                    }}
+                >
+                    <TouchableOpacity onPress={toggleShowBalance} activeOpacity={0.8} style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                            <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' }}>Available Balance</Text>
+                            <Ionicons name={showBalance ? 'eye-outline' : 'eye-off-outline'} size={13} color="#FDE047" />
+                        </View>
+                        <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '900', marginTop: 1 }}>
+                            {showBalance
+                                ? `₦${userBalance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
+                                : '₦ ••••••••'}
+                        </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        onPress={() => router.push('/(app)/wallet' as any)}
+                        activeOpacity={0.85}
+                        style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            backgroundColor: '#F5B82E',
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                            borderRadius: 10,
+                        }}
+                    >
+                        <Ionicons name="add-circle" size={15} color="#041036" />
+                        <Text style={{ color: '#041036', fontSize: 11.5, fontWeight: '900' }}>Fund</Text>
+                    </TouchableOpacity>
+                </View>
+            </LinearGradient>
+
+            {/* ── MAIN SCROLLABLE CLEAN MOBILE BODY ── */}
             <ScrollView
                 ref={guide.scrollViewRef}
                 onScroll={guide.handleScroll}
@@ -2670,7 +2699,7 @@ export default function TransferScreen() {
                 contentContainerStyle={[
                     s.scrollContent,
                     Platform.OS === 'web' && s.webContainer,
-                    { paddingBottom: Math.max(insets.bottom + 115, 130) },
+                    { paddingTop: 12, paddingBottom: Math.max(insets.bottom + 110, 125) },
                 ]}
                 refreshControl={
                     <RefreshControl
@@ -2687,237 +2716,7 @@ export default function TransferScreen() {
                 keyboardShouldPersistTaps="handled"
             >
                 <Animated.View style={entranceStyle}>
-                    {/* ── 3D HOLOGRAPHIC FLIPPABLE NEO-BANK TRANSFER PASS ── */}
-                    <Animated.View
-                        ref={guide.registerTarget('pass')}
-                        collapsable={false}
-                        onLayout={guide.registerLayoutY('pass')}
-                        style={[s.transferPassOuter, guide.getSpotlightAnimStyle('pass')]}
-                    >
-                        {/* FRONT FACE */}
-                        <Animated.View
-                            pointerEvents={passFlipped ? 'none' : 'auto'}
-                            style={[
-                                s.transferPassFace,
-                                {
-                                    opacity: passFrontOpacity,
-                                    transform: [{ perspective: 1200 }, { rotateY: passFrontRotate }],
-                                },
-                            ]}
-                        >
-                            <TouchableOpacity activeOpacity={0.96} onPress={handleTogglePassFlip} style={{ flex: 1 }}>
-                                <LinearGradient
-                                    colors={['#040A18', '#0D2152', '#193C8C']}
-                                    start={{ x: 0, y: 0 }}
-                                    end={{ x: 1, y: 1 }}
-                                    style={s.transferPassFrontGrad}
-                                >
-                                    {/* Animated Holographic Light Shimmer Sweep */}
-                                    <Animated.View
-                                        pointerEvents="none"
-                                        style={[
-                                            s.cardShimmerBeam,
-                                            { transform: [{ translateX: shimmerTranslate }, { skewX: '-25deg' }] },
-                                        ]}
-                                    />
-                                    <View pointerEvents="none" style={s.passOrbTopRight} />
-                                    <View pointerEvents="none" style={s.passOrbBottomLeft} />
-
-                                    {/* Card Top Row: EMV Chip + Status + Eye + Flip */}
-                                    <View style={s.passTopRow}>
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                                            {/* Metallic Gold EMV Chip */}
-                                            <LinearGradient colors={['#FDE68A', '#F59E0B', '#B45309']} style={s.emvChip}>
-                                                <View style={s.emvLineH} />
-                                                <View style={s.emvLineV} />
-                                            </LinearGradient>
-                                            <View style={s.passStatusPill}>
-                                                <View style={[s.liveDotSmall, { backgroundColor: isTransferUnlocked ? '#4ADE80' : T.gold }]} />
-                                                <Text style={s.passStatusText}>
-                                                    {isTransferUnlocked
-                                                        ? 'NIBSS ACTIVE'
-                                                        : isTransferCooldownActive
-                                                        ? '24H BUFFER'
-                                                        : isTransferPending
-                                                        ? 'REVIEWING'
-                                                        : `TIER ${effectiveTier}`}
-                                                </Text>
-                                            </View>
-                                        </View>
-
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                            <TouchableOpacity onPress={toggleShowBalance} style={s.passPrivacyBtn} activeOpacity={0.78}>
-                                                <Ionicons name={showBalance ? 'eye-outline' : 'eye-off-outline'} size={13.5} color="#FDE68A" />
-                                                <Text style={s.passPrivacyTxt}>{showBalance ? 'Hide' : 'Show'}</Text>
-                                            </TouchableOpacity>
-                                            <TouchableOpacity onPress={handleTogglePassFlip} style={s.passFlipChip} activeOpacity={0.8}>
-                                                <Ionicons name="repeat" size={12} color="#FDE68A" />
-                                                <Text style={s.passFlipChipTxt}>Flip 3D</Text>
-                                            </TouchableOpacity>
-                                        </View>
-                                    </View>
-
-                                    {/* Center Hero Balance */}
-                                    <View>
-                                        <Text style={s.passLabel}>TRANSFERABLE WALLET BALANCE</Text>
-                                        <Text style={s.passBalanceMain}>
-                                            {showBalance
-                                                ? `₦${userBalance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
-                                                : '₦ ••••••••'}
-                                        </Text>
-                                    </View>
-
-                                    {/* Bottom Card Signature Strip */}
-                                    <View style={s.passFooterRow}>
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-                                            <Ionicons name="wifi" size={12} color="rgba(253, 230, 138, 0.85)" style={{ transform: [{ rotate: '90deg' }] }} />
-                                            <Text style={s.passHolderTxt} numberOfLines={1}>
-                                                {(currentUserName || 'ABU MAFHAL MEMBER').toUpperCase()}
-                                            </Text>
-                                        </View>
-                                        <View style={s.passLimitBadge}>
-                                            <Text style={s.passLimitBadgeTxt}>
-                                                ₦{(remainingDailyLimit / 1000000).toFixed(1)}M left today
-                                            </Text>
-                                        </View>
-                                    </View>
-                                </LinearGradient>
-                            </TouchableOpacity>
-                        </Animated.View>
-
-                        {/* BACK FACE: LIVE FEE SCHEDULE + 24H DAILY LIMIT METER */}
-                        <Animated.View
-                            pointerEvents={passFlipped ? 'auto' : 'none'}
-                            style={[
-                                s.transferPassFace,
-                                s.transferPassFaceBack,
-                                {
-                                    opacity: passBackOpacity,
-                                    transform: [{ perspective: 1200 }, { rotateY: passBackRotate }],
-                                },
-                            ]}
-                        >
-                            <TouchableOpacity activeOpacity={0.96} onPress={handleTogglePassFlip} style={{ flex: 1 }}>
-                                <LinearGradient
-                                    colors={['#041A2B', '#09344E', '#065F46']}
-                                    start={{ x: 0, y: 0 }}
-                                    end={{ x: 1, y: 1 }}
-                                    style={s.transferPassBackGrad}
-                                >
-                                    <View style={s.passTopRow}>
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                            <Ionicons name="speedometer" size={14} color="#34D399" />
-                                            <Text style={[s.passStatusText, { color: '#A7F3D0' }]}>
-                                                FEES &amp; TIER {effectiveTier} LIMITS
-                                            </Text>
-                                        </View>
-                                        <View style={[s.passFlipChip, { borderColor: 'rgba(52, 211, 153, 0.5)' }]}>
-                                            <Ionicons name="return-up-back" size={11} color="#A7F3D0" />
-                                            <Text style={[s.passFlipChipTxt, { color: '#A7F3D0' }]}>Front</Text>
-                                        </View>
-                                    </View>
-
-                                    <View style={s.passFeesGrid}>
-                                        <View style={s.passFeeTile}>
-                                            <Text style={s.passFeeTileLbl}>&lt; ₦{feeThreshold.toLocaleString()}</Text>
-                                            <Text style={s.passFeeTileVal}>₦{feeBelow10k}</Text>
-                                        </View>
-                                        <View style={s.passFeeTile}>
-                                            <Text style={s.passFeeTileLbl}>₦{feeThreshold.toLocaleString()}+</Text>
-                                            <Text style={s.passFeeTileVal}>₦{feeAbove10k}</Text>
-                                        </View>
-                                        <View style={[s.passFeeTile, { borderColor: 'rgba(52, 211, 153, 0.45)' }]}>
-                                            <Text style={s.passFeeTileLbl}>P2P Member</Text>
-                                            <Text style={[s.passFeeTileVal, { color: '#6EE7B7' }]}>₦0 FREE</Text>
-                                        </View>
-                                    </View>
-
-                                    <View style={s.limitMeterWrap}>
-                                        <View style={s.limitMeterRow}>
-                                            <Text style={s.limitMeterLbl}>
-                                                Used 24h: ₦{usedLast24h.toLocaleString('en-NG', { maximumFractionDigits: 0 })}
-                                            </Text>
-                                            <Text style={s.limitMeterCap}>
-                                                Daily Cap: ₦{(dailyLimit / 1000000).toFixed(0)}M
-                                            </Text>
-                                        </View>
-                                        <View style={s.limitTrack}>
-                                            <View
-                                                style={[
-                                                    s.limitFill,
-                                                    {
-                                                        width: `${Math.max(4, dailyUsedPct)}%` as any,
-                                                        backgroundColor: dailyUsedPct > 85 ? '#F87171' : '#34D399',
-                                                    },
-                                                ]}
-                                            />
-                                        </View>
-                                    </View>
-                                </LinearGradient>
-                            </TouchableOpacity>
-                        </Animated.View>
-                    </Animated.View>
-
-                    {/* ── 4-ICON GLOWING 3D NEO-BANK QUICK ACTION DOCK ── */}
-                    <View style={s.quickDockCard}>
-                        <TouchableOpacity
-                            onPress={() => router.push('/(app)/wallet' as any)}
-                            style={s.dockItem}
-                            activeOpacity={0.78}
-                        >
-                            <Glass3DIcon name="add-circle" colors={['#F59E0B', '#D97706']} size={44} iconSize={21} iconColor="#FFFFFF" glowColor="#F59E0B" />
-                            <Text style={s.dockLabel}>Fund</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                            onPress={() => router.push('/(app)/qr-pay' as any)}
-                            style={s.dockItem}
-                            activeOpacity={0.78}
-                        >
-                            <Glass3DIcon name="qr-code" colors={['#0EA5E9', '#0284C7']} size={44} iconSize={20} iconColor="#FFFFFF" glowColor="#0EA5E9" />
-                            <Text style={s.dockLabel}>Scan QR</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                            onPress={() => router.push('/(app)/beneficiaries' as any)}
-                            style={s.dockItem}
-                            activeOpacity={0.78}
-                        >
-                            <Glass3DIcon name="people" colors={['#10B981', '#059669']} size={44} iconSize={20} iconColor="#FFFFFF" glowColor="#10B981" />
-                            <Text style={s.dockLabel}>Vault ({cloudBankBeneficiaries.length})</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                            onPress={handleTogglePassFlip}
-                            style={s.dockItem}
-                            activeOpacity={0.78}
-                        >
-                            <Glass3DIcon name="speedometer" colors={['#6366F1', '#4338CA']} size={44} iconSize={20} iconColor="#FFFFFF" glowColor="#6366F1" />
-                            <Text style={s.dockLabel}>{passFlipped ? 'Wallet' : 'Limits'}</Text>
-                        </TouchableOpacity>
-                    </View>
-
-                    {/* ── SECURITY & PRIVACY STATUS RIBBON ── */}
-                    <View style={s.trustRibbon}>
-                        <View style={s.trustRibbonItem}>
-                            <Ionicons name="shield-checkmark" size={12} color={T.emeraldDark} />
-                            <Text style={s.trustRibbonTxt}>Device Verified</Text>
-                        </View>
-                        <View style={s.trustRibbonDot} />
-                        <TouchableOpacity onPress={toggleShowBalance} style={s.trustRibbonItem} activeOpacity={0.75}>
-                            <Ionicons name={showBalance ? 'eye-outline' : 'eye-off'} size={12} color={showBalance ? T.inkSub : T.goldDark} />
-                            <Text style={[s.trustRibbonTxt, !showBalance && { color: T.goldDeep }]}>
-                                {showBalance ? 'Balance Shown' : 'Privacy Hidden'}
-                            </Text>
-                        </TouchableOpacity>
-                        <View style={s.trustRibbonDot} />
-                        <View style={s.trustRibbonItem}>
-                            <Ionicons name="lock-closed" size={11.5} color={T.sapphire} />
-                            <Text style={s.trustRibbonTxt}>256-Bit NIBSS</Text>
-                        </View>
-                    </View>
-
-                    {/* ── ANIMATED SLIDING PILL CHANNEL SWITCHER (APPLE PAY / REVOLUT STYLE) ── */}
+                    {/* ── ANIMATED SLIDING PILL CHANNEL SWITCHER ── */}
                     <Animated.View
                         ref={guide.registerTarget('modeTabs')}
                         collapsable={false}
@@ -2925,7 +2724,7 @@ export default function TransferScreen() {
                             setSegmentWidth(e.nativeEvent.layout.width);
                             guide.registerLayoutY('modeTabs')(e);
                         }}
-                        style={[s.segmentRail, guide.getSpotlightAnimStyle('modeTabs')]}
+                        style={[s.segmentRail, { marginTop: 0, marginBottom: 12 }, guide.getSpotlightAnimStyle('modeTabs')]}
                     >
                         {segmentWidth > 0 && (
                             <Animated.View
@@ -2952,9 +2751,6 @@ export default function TransferScreen() {
                                 <Ionicons name="business" size={14} color={activeTab === 'bank' ? T.obsidian : T.inkSub} />
                             </View>
                             <Text style={[s.segmentTxt, activeTab === 'bank' && s.segmentTxtActive]}>To Bank</Text>
-                            <View style={[s.segmentBadge, activeTab === 'bank' && s.segmentBadgeGold]}>
-                                <Text style={[s.segmentBadgeTxt, activeTab === 'bank' && { color: T.obsidian }]}>NIBSS</Text>
-                            </View>
                         </TouchableOpacity>
 
                         <TouchableOpacity onPress={() => switchTab('p2p')} style={s.segmentBtn} activeOpacity={0.85}>
@@ -2968,9 +2764,7 @@ export default function TransferScreen() {
                         </TouchableOpacity>
                     </Animated.View>
 
-                    <DynamicBanners placement="transfer" />
-
-                    {/* ── MAIN TRANSFER STUDIO CARD ── */}
+                    {/* ── MAIN TRANSFER CARD (IMMEDIATELY VISIBLE ON MOBILE!) ── */}
                     <Animated.View
                         ref={guide.registerTarget('form')}
                         collapsable={false}
