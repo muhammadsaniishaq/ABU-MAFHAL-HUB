@@ -594,7 +594,7 @@ export const api = {
                 return { isValid: false, message: e?.message || 'Unable to verify meter right now.' };
             }
         },
-        purchase: async (userId: string, params: { provider: string; meterNumber: string; amount: number; meterType?: 'prepaid' | 'postpaid' | string; phone?: string; providerName?: string }) => {
+        purchase: async (userId: string, params: { provider: string; meterNumber: string; amount: number; meterType?: 'prepaid' | 'postpaid' | string; phone?: string; providerName?: string; customerName?: string; customerAddress?: string; providerLogo?: string }) => {
             const billRequestId = `Bill_${Date.now()}`;
             const label = params.providerName || `DISCO ${params.provider}`;
             let txnId: string | null = null;
@@ -622,6 +622,9 @@ export const api = {
                         type: 'electricity',
                         provider: params.provider,
                         providerName: label,
+                        providerLogo: params.providerLogo,
+                        customerName: params.customerName,
+                        customerAddress: params.customerAddress,
                         disco: params.provider,
                         meterNumber: params.meterNumber,
                         meter_number: params.meterNumber,
@@ -776,7 +779,7 @@ export const api = {
                 throw new Error("Could not load TV packages. Please try again later.");
             }
         },
-        purchase: async (userId: string, params: { provider: string; smartCard: string; packageId: string; amount: number; packageName: string }) => {
+        purchase: async (userId: string, params: { provider: string; smartCard: string; packageId: string; amount: number; packageName: string; customerName?: string }) => {
             const { data: txn, error: txnError } = await supabase
                 .from('transactions')
                 .insert({
@@ -798,6 +801,8 @@ export const api = {
                         provider: params.provider,
                         smartCard: params.smartCard,
                         packageId: params.packageId,
+                        packageName: params.packageName,
+                        customerName: params.customerName,
                         amount: params.amount
                     }
                 });

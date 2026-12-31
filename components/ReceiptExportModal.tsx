@@ -27,6 +27,7 @@ import {
   formatMoniepointDate,
   resolveOfficialBrandLogoUri,
   extractPhoneFromReceipt,
+  extractMeterOrAccountFromReceipt,
 } from '../services/receiptGenerator';
 
 interface Props {
@@ -91,6 +92,8 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
   const officialBrandLogoUri = resolveOfficialBrandLogoUri(brandLookupName, typeLower, receiptData.providerLogo);
   const bankLogoUri = receiptData.bankName ? resolveOfficialBrandLogoUri(receiptData.bankName, 'bank', receiptData.providerLogo) : null;
   const resolvedPhone = extractPhoneFromReceipt(receiptData);
+  const resolvedMeterOrAcct = extractMeterOrAccountFromReceipt(receiptData);
+  const resolvedCustomerName = receiptData.customerName || receiptData.recipientName || ((!isData && !isAirtime && receiptData.beneficiary && receiptData.beneficiary !== resolvedMeterOrAcct) ? receiptData.beneficiary : undefined);
   const cleanDataSub = (() => {
     const s = brandLookupName.toLowerCase();
     if (s.includes('mtn')) return 'MTN Nigeria';
@@ -254,8 +257,8 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
                   style={s.serviceBanner}
                 >
                   {officialBrandLogoUri ? (
-                    <View style={[s.svcIconSq, { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', padding: 3 }]}>
-                      <Image source={{ uri: officialBrandLogoUri }} style={{ width: 32, height: 32 }} resizeMode="contain" />
+                    <View style={{ width: 50, height: 50, borderRadius: 12, backgroundColor: '#FFFFFF', borderWidth: 1.2, borderColor: '#E2E8F0', padding: 4, alignItems: 'center', justifyContent: 'center' }}>
+                      <Image source={{ uri: officialBrandLogoUri }} style={{ width: 42, height: 42 }} resizeMode="contain" />
                     </View>
                   ) : (
                     <View style={s.svcIconSq}>
@@ -306,10 +309,10 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
                     </View>
                   ) : null}
 
-                  {(receiptData.customerName || receiptData.recipientName) ? (
+                  {resolvedCustomerName ? (
                     <View style={s.miniRow}>
                       <Text style={s.miniLbl}>{isTransfer ? 'Account Name' : isElectricity ? 'Customer / House' : 'Customer Name'}</Text>
-                      <Text style={s.miniVal} numberOfLines={1}>{receiptData.customerName || receiptData.recipientName}</Text>
+                      <Text style={s.miniVal} numberOfLines={1}>{resolvedCustomerName}</Text>
                     </View>
                   ) : null}
 
@@ -343,11 +346,11 @@ export default function ReceiptExportModal({ visible, onClose, receiptData }: Pr
                     </View>
                   ) : null}
 
-                  {receiptData.accountNumber || receiptData.meterNumber ? (
+                  {resolvedMeterOrAcct ? (
                     <View style={s.miniRow}>
-                      <Text style={s.miniLbl}>{isElectricity ? 'Meter Number' : isTv ? 'SmartCard No.' : 'Account Number'}</Text>
+                      <Text style={s.miniLbl}>{isElectricity ? 'Account / Meter No.' : isTv ? 'SmartCard No.' : 'Account Number'}</Text>
                       <View style={s.goldPillVal}>
-                        <Text style={s.goldPillTxt}>{receiptData.meterNumber || receiptData.accountNumber}</Text>
+                        <Text style={s.goldPillTxt}>{resolvedMeterOrAcct}</Text>
                       </View>
                     </View>
                   ) : null}

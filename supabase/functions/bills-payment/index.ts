@@ -1282,25 +1282,34 @@ Deno.serve(async (req: Request) => {
                         if (type === 'electricity') {
                             const mType = String(providerParams.meterType || 'prepaid').toUpperCase();
                             const provLabel = String(data.providerName || `DISCO ${providerParams.provider || ''}`).trim();
+                            const custName = String(data.customerName || data.customer_name || '').trim();
+                            const custAddr = String(data.customerAddress || data.customer_address || '').trim();
+                            const provLogo = String(data.providerLogo || data.provider_logo || '').trim();
                             const tokenPart = tokenVal ? ` • Token: ${tokenVal}${unitsVal ? ` (${unitsVal})` : ''}` : '';
-                            txDesc = `Electricity (${mType}): ${provLabel} • Meter: ${providerParams.meterNumber}${tokenPart}`;
+                            txDesc = `Electricity (${mType}): ${provLabel} • Meter: ${providerParams.meterNumber}${custName ? ` • ${custName}` : ''}${tokenPart}`;
                             txDetails = {
                                 ...txDetails,
                                 disco: String(providerParams.provider || ''),
                                 provider: provLabel,
+                                provider_logo: provLogo || undefined,
                                 meter_number: String(providerParams.meterNumber || ''),
                                 meter_type: mType,
+                                customer_name: custName || undefined,
+                                customer_address: custAddr || undefined,
                                 token: tokenVal || undefined,
                                 units: unitsVal || undefined,
                             };
                         } else if (type === 'tv') {
                             const provLabel = String(providerParams.provider || 'Cable TV').toUpperCase();
-                            txDesc = `Cable TV: ${provLabel} • IUC: ${providerParams.smartCard}`;
+                            const custName = String(data.customerName || data.customer_name || '').trim();
+                            txDesc = `Cable TV: ${provLabel} • IUC: ${providerParams.smartCard}${custName ? ` • ${custName}` : ''}`;
                             txDetails = {
                                 ...txDetails,
                                 provider: provLabel,
                                 smartcard: String(providerParams.smartCard || ''),
                                 package_id: String(providerParams.packageId || ''),
+                                package: String(data.packageName || '').trim() || undefined,
+                                customer_name: custName || undefined,
                             };
                         } else if (type === 'airtime') {
                             txDesc = `${String(data.network || providerParams.network || '').toUpperCase()} Airtime ₦${amountToCharge} -> ${providerParams.phone}`;

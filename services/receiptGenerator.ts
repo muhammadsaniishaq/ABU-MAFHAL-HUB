@@ -180,6 +180,21 @@ const OFFICIAL_BANK_LOGO_MAP: Array<[string[], string]> = [
 ];
 
 /**
+ * Reliably extracts Meter / Account / SmartCard number from ReceiptData
+ * (checks meterNumber, accountNumber, and falls back to regex inside description)
+ */
+export function extractMeterOrAccountFromReceipt(data?: Partial<ReceiptData> | null): string | null {
+  if (!data) return null;
+  const direct = String(data.meterNumber || data.accountNumber || '').trim();
+  if (direct) return direct;
+  if (data.description) {
+    const m = String(data.description).match(/(?:Meter|Account|IUC|SmartCard|Meter No\.?)[:\s#]+([0-9A-Za-z/-]{6,22})/i);
+    if (m?.[1]) return m[1].trim();
+  }
+  return null;
+}
+
+/**
  * Reliably extracts & formats recipient phone number from ReceiptData
  * (checks customerPhone, beneficiary, accountNumber, and falls back to regex inside description/notes)
  */
@@ -530,8 +545,10 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
     if (data.sessionId) rows.push({ icon: 'id', label: 'Session ID', value: data.sessionId });
     if (data.notes && data.notes.trim()) rows.push({ icon: 'doc', label: 'Narration', value: data.notes.trim() });
   } else if (cat === 'electricity') {
-    if (data.providerName || data.bankName) rows.push({ icon: 'bank', label: 'Distribution Company', value: String(data.providerName || data.bankName) });
-    if (data.meterNumber || data.accountNumber) rows.push({ icon: 'meter', warm: true, label: 'Meter Number', value: String(data.meterNumber || data.accountNumber), pill: 'gold' });
+    const discoName = data.providerName || data.bankName || (data.description ? String(data.description).match(/Electricity[^:]*:\s*([^•]+)/i)?.[1]?.trim() : '');
+    if (discoName) rows.push({ icon: 'bank', label: 'Distribution Company', value: String(discoName) });
+    const resolvedMeter = extractMeterOrAccountFromReceipt(data);
+    if (resolvedMeter) rows.push({ icon: 'meter', warm: true, label: 'Account / Meter Number', value: resolvedMeter, pill: 'gold' });
     const house = data.customerName || data.recipientName || data.beneficiary;
     if (house) rows.push({ icon: 'user', label: 'Customer / House Name', value: house });
     if (data.customerAddress) rows.push({ icon: 'doc', label: 'Service Address', value: data.customerAddress });
@@ -644,8 +661,9 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
   } else if (cat === 'bill') {
     const biller = data.providerName || data.serviceName || data.packageName || data.description;
     if (biller) rows.push({ icon: 'doc', label: 'Biller / Service', value: String(biller) });
-    if (data.meterNumber || data.accountNumber) {
-      rows.push({ icon: 'meter', warm: true, label: 'Account / Meter Number', value: String(data.meterNumber || data.accountNumber), pill: 'gold' });
+    const resolvedAcct = extractMeterOrAccountFromReceipt(data);
+    if (resolvedAcct) {
+      rows.push({ icon: 'meter', warm: true, label: 'Account / Meter Number', value: resolvedAcct, pill: 'gold' });
     }
     const cust = data.customerName || data.recipientName || data.beneficiary;
     if (cust) rows.push({ icon: 'user', label: 'Customer Name', value: String(cust) });
@@ -805,15 +823,16 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
       margin: 0 auto;
     }
     .svc-brand-img-wrap {
-      width: 64px;
-      height: 34px;
+      min-width: 54px;
+      max-width: 86px;
+      height: 44px;
       background: #FFFFFF;
-      border: 1px solid #E2E8F0;
-      border-radius: 8px;
+      border: 1.2px solid #E2E8F0;
+      border-radius: 10px;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 3px;
+      padding: 4px 6px;
       flex-shrink: 0;
       overflow: hidden;
     }

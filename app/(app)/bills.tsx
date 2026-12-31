@@ -578,6 +578,9 @@ function BillsScreenContent() {
                 result = await api.electricity.purchase(user.id, {
                     provider,
                     providerName: selectedProviderObj?.name,
+                    providerLogo: selectedProviderObj?.remoteLogo || (typeof selectedProviderObj?.logo === 'string' ? selectedProviderObj.logo : undefined),
+                    customerName: verifiedName || undefined,
+                    customerAddress: verifiedAddress || undefined,
                     meterNumber: customerId,
                     amount: numAmount,
                     meterType,
@@ -589,6 +592,7 @@ function BillsScreenContent() {
                     packageId: selectedPackage.id,
                     amount: numAmount,
                     packageName: selectedPackage.name,
+                    customerName: verifiedName || undefined,
                 });
             }
 
