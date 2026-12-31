@@ -1319,6 +1319,12 @@ export default function HistoryScreen() {
                                                 packageName: selectedTx.metadata?.plan_name || selectedTx.metadata?.package || selectedTx.metadata?.service_name,
                                                 serviceName: selectedTx.metadata?.service_name,
                                                 businessType: selectedTx.metadata?.registration_type,
+                                                platform: selectedTx.metadata?.platform,
+                                                quantity: selectedTx.metadata?.quantity,
+                                                iccid: selectedTx.metadata?.iccid || selectedTx.metadata?.sim_serial,
+                                                country: selectedTx.metadata?.country,
+                                                cardType: selectedTx.metadata?.card_type || selectedTx.metadata?.brand,
+                                                cardLast4: selectedTx.metadata?.last4 || selectedTx.metadata?.card_last4,
                                                 beneficiary:
                                                     selectedTx.metadata?.account_name ||
                                                     selectedTx.metadata?.customer_name ||

@@ -180,7 +180,19 @@ function renderBrandLogoHtml(name: string, cat: string, providerLogo?: string): 
     return `<svg width="112" height="36" viewBox="0 0 112 36" xmlns="http://www.w3.org/2000/svg"><circle cx="18" cy="18" r="15.5" fill="#FFFFFF" stroke="#15803D" stroke-width="1.8"/><path d="M9 21.5h18c-1.8 4.2-5 6.8-9 6.8s-7.2-2.6-9-6.8z" fill="#15803D"/><circle cx="18" cy="13.5" r="4.5" fill="#FDE68A" stroke="#15803D" stroke-width="1"/><text x="18" y="25.8" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="6.5" fill="#FFFFFF">CAC</text><text x="38" y="13" font-family="Poppins,sans-serif" font-weight="800" font-size="6.5" fill="#065F46">CORPORATE</text><text x="38" y="20.5" font-family="Poppins,sans-serif" font-weight="800" font-size="6.5" fill="#065F46">AFFAIRS</text><text x="38" y="28" font-family="Poppins,sans-serif" font-weight="800" font-size="6.2" fill="#15803D">COMMISSION</text></svg>`;
   }
   if (cat === 'tin' || n.includes('firs')) {
-    return `<svg width="70" height="34" viewBox="0 0 70 34" xmlns="http://www.w3.org/2000/svg"><rect width="70" height="34" rx="7" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.2"/><text x="35" y="20" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="13" fill="#B91C1C">FIRS</text><text x="35" y="29" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="700" font-size="6" fill="#7F1D1D">TAX ID</text></svg>`;
+    return `<svg width="96" height="36" viewBox="0 0 96 36" xmlns="http://www.w3.org/2000/svg"><circle cx="48" cy="7" r="4.5" fill="#FEF2F2" stroke="#15803D" stroke-width="1"/><path d="M45.5 7.5L48 5L50.5 7.5" fill="none" stroke="#B91C1C" stroke-width="1.2" stroke-linecap="round"/><text x="45" y="23.5" text-anchor="middle" font-family="Poppins,sans-serif" font-style="italic" font-weight="900" font-size="16" letter-spacing="0.5" fill="#1E293B">FIRS</text><path d="M74 6A13 13 0 0 1 74 30" fill="none" stroke="#DC2626" stroke-width="2" stroke-linecap="round"/><text x="48" y="33" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="700" font-size="5.2" fill="#B91C1C">FEDERAL INLAND REVENUE</text></svg>`;
+  }
+  if (cat === 'esim') {
+    return `<svg width="96" height="34" viewBox="0 0 96 34" xmlns="http://www.w3.org/2000/svg"><circle cx="18" cy="17" r="12.5" fill="none" stroke="#071A52" stroke-width="1.8"/><ellipse cx="18" cy="17" rx="6" ry="12.5" fill="none" stroke="#071A52" stroke-width="1.4"/><line x1="6" y1="13" x2="30" y2="13" stroke="#071A52" stroke-width="1.3"/><line x1="6" y1="21" x2="30" y2="21" stroke="#071A52" stroke-width="1.3"/><path d="M5 24C14 27 25 22 33 11" fill="none" stroke="#F59E0B" stroke-width="2" stroke-linecap="round"/><text x="64" y="21" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="14" fill="#071A52">eSIM</text><path d="M44 26Q64 29 84 25" fill="none" stroke="#F59E0B" stroke-width="2" stroke-linecap="round"/></svg>`;
+  }
+  if (cat === 'social') {
+    return `<svg width="108" height="28" viewBox="0 0 108 28" xmlns="http://www.w3.org/2000/svg"><rect x="1" y="4" width="20" height="20" rx="5.5" fill="#0F172A"/><text x="11" y="18" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="11" fill="#22D3EE">♪</text><rect x="23" y="4" width="20" height="20" rx="5.5" fill="#E1306C"/><circle cx="33" cy="14" r="4.2" fill="none" stroke="#FFFFFF" stroke-width="1.6"/><circle cx="37.5" cy="9.5" r="1" fill="#FFFFFF"/><rect x="45" y="4" width="20" height="20" rx="5.5" fill="#1877F2"/><text x="55" y="19" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="13" fill="#FFFFFF">f</text><rect x="67" y="4" width="20" height="20" rx="5.5" fill="#FF0000"/><polygon points="75,10 75,18 81.5,14" fill="#FFFFFF"/><rect x="89" y="4" width="18" height="20" rx="5.5" fill="#0F172A"/><text x="98" y="18" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="11" fill="#FFFFFF">𝕏</text></svg>`;
+  }
+  if (cat === 'education') {
+    return `<svg width="98" height="36" viewBox="0 0 98 36" xmlns="http://www.w3.org/2000/svg"><circle cx="17" cy="18" r="14" fill="#166534" stroke="#BBF7D0" stroke-width="1.5"/><text x="17" y="21" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="6.8" fill="#FFFFFF">JAMB</text><circle cx="49" cy="18" r="14" fill="#1E3A8A" stroke="#FACC15" stroke-width="2"/><text x="49" y="21" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="6.8" fill="#FDE047">WAEC</text><circle cx="81" cy="18" r="14" fill="#15803D" stroke="#FFFFFF" stroke-width="1.5"/><text x="81" y="21" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="900" font-size="6.8" fill="#FFFFFF">NECO</text></svg>`;
+  }
+  if (cat === 'card') {
+    return `<svg width="102" height="34" viewBox="0 0 102 34" xmlns="http://www.w3.org/2000/svg"><text x="18" y="22" text-anchor="middle" font-family="Poppins,sans-serif" font-style="italic" font-weight="900" font-size="12" fill="#1D4ED8">VISA</text><circle cx="48" cy="17" r="8" fill="#EB001B" opacity="0.92"/><circle cx="57" cy="17" r="8" fill="#F79E1B" opacity="0.9"/><rect x="70" y="9" width="30" height="16" rx="4" fill="#DC2626"/><text x="85" y="20" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="800" font-size="7.5" fill="#FFFFFF">Verve</text></svg>`;
   }
   if (cat === 'transfer') {
     return `<svg width="64" height="36" viewBox="0 0 64 36" xmlns="http://www.w3.org/2000/svg"><path d="M18 14H6M6 14L10 10M6 14L10 18" fill="none" stroke="#EAB308" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 24H18M18 24L14 20M18 24L14 28" fill="none" stroke="#071A52" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 14L42 5L60 14H24Z" fill="#071A52"/><circle cx="42" cy="10.5" r="2" fill="#FFFFFF"/><rect x="29" y="16" width="4" height="11" rx="1" fill="#071A52"/><rect x="40" y="16" width="4" height="11" rx="1" fill="#071A52"/><rect x="51" y="16" width="4" height="11" rx="1" fill="#071A52"/><rect x="25" y="28" width="34" height="3.5" rx="1.5" fill="#071A52"/></svg>`;
@@ -427,6 +439,9 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
     const applicant = data.customerName || data.recipientName;
     if (applicant) rows.push({ icon: 'user', label: 'Customer Name', value: String(applicant) });
   } else if (cat === 'nin' || cat === 'bvn' || cat === 'tin') {
+    if (cat === 'tin') {
+      rows.push({ icon: 'plan', label: 'Service', value: String(data.serviceName || 'TIN / Tax ID Registration') });
+    }
     const holder = data.customerName || data.recipientName || data.senderName;
     if (holder) rows.push({ icon: 'user', label: 'Full Name', value: holder });
     if (data.accountNumber || data.beneficiary) {
@@ -437,9 +452,9 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
         : cat === 'nin' && digitsOnly.length >= 11
         ? `${digitsOnly.slice(0, 4)} ${digitsOnly.slice(4, 8)} ${digitsOnly.slice(8)}`
         : rawId;
-      rows.push({ icon: 'id', warm: cat !== 'bvn', label: cat === 'nin' ? 'NIN Number' : cat === 'bvn' ? 'BVN' : 'TIN (Tax ID) Number', value: displayId, pill: 'gold' });
+      rows.push({ icon: 'id', warm: cat === 'nin', label: cat === 'nin' ? 'NIN Number' : cat === 'bvn' ? 'BVN' : 'TIN (Tax ID) Number', value: displayId, pill: 'gold' });
     }
-    rows.push({ icon: 'shield', label: 'Verification Status', value: isSuccess ? (cat === 'tin' ? '✓ Generated' : '✓ Verified') : statusHeadline, pill: isSuccess ? 'green' : undefined });
+    rows.push({ icon: 'shield', label: cat === 'tin' ? 'Status' : 'Verification Status', value: isSuccess ? (cat === 'tin' ? '✓ Generated' : '✓ Verified') : statusHeadline, pill: isSuccess ? 'green' : undefined });
   } else if (cat === 'sim') {
     if (data.providerName) rows.push({ icon: 'signal', label: 'Network / Operator', value: data.providerName });
     if (data.iccid || data.accountNumber) {
@@ -478,6 +493,16 @@ export function generateModernReceiptHTML(data: ReceiptData): string {
     const stu = data.customerName || data.recipientName || data.beneficiary;
     if (stu) rows.push({ icon: 'user', label: 'Customer Name', value: String(stu) });
     if (data.accountNumber) rows.push({ icon: 'id', label: 'Matric / Registration No.', value: String(data.accountNumber), pill: 'gold' });
+  } else if (cat === 'social') {
+    if (data.platform || data.providerName) rows.push({ icon: 'signal', label: 'Platform', value: String(data.platform || data.providerName) });
+    rows.push({ icon: 'plan', label: 'Service', value: String(data.serviceName || data.packageName || data.description || 'Social Boost Order') });
+    if (data.quantity !== undefined && data.quantity !== null && String(data.quantity).trim() !== '') {
+      const qNum = Number(String(data.quantity).replace(/[^0-9]/g, ''));
+      const qLabel = !isNaN(qNum) && qNum > 0 && /^\d+$/.test(String(data.quantity).trim()) ? qNum.toLocaleString() : String(data.quantity);
+      rows.push({ icon: 'user', label: 'Quantity', value: qLabel, pill: 'gold' });
+    }
+    const handle = data.beneficiary || data.accountNumber || data.customerName;
+    if (handle) rows.push({ icon: 'user', label: 'Account / Username', value: String(handle) });
   } else if (cat === 'card') {
     rows.push({ icon: 'doc', label: 'Payment For', value: String(data.serviceName || data.description || 'Card Transaction') });
     if (data.cardType) rows.push({ icon: 'card', label: 'Card Type', value: data.cardType });
