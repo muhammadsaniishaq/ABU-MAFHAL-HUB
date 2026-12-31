@@ -2569,53 +2569,74 @@ export default function TransferScreen() {
         <View style={s.container}>
             <StatusBar style="light" />
 
-            {/* ── CLEAN, COMPACT MOBILE-FIRST ROYAL NAVY HEADER ── */}
+            {/* ── LUXURY SCULPTED ROYAL NAVY & 24K GOLD MOBILE HEADER ── */}
             <LinearGradient
-                colors={['#041036', '#0A1C4E', '#132968']}
+                colors={['#030C29', '#081A4B', '#112B6E']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={{
                     paddingTop: Math.max(insets.top + 8, 18),
-                    paddingBottom: 14,
+                    paddingBottom: 16,
                     paddingHorizontal: 16,
-                    borderBottomLeftRadius: 22,
-                    borderBottomRightRadius: 22,
+                    borderBottomLeftRadius: 26,
+                    borderBottomRightRadius: 26,
                     borderBottomWidth: 1.5,
-                    borderColor: 'rgba(245, 184, 46, 0.4)',
+                    borderColor: 'rgba(245, 184, 46, 0.5)',
+                    overflow: 'hidden',
                 }}
             >
+                {/* Subtle Ambient Gold Spotlight */}
+                <View
+                    pointerEvents="none"
+                    style={{
+                        position: 'absolute',
+                        top: -36,
+                        right: -28,
+                        width: 140,
+                        height: 140,
+                        borderRadius: 70,
+                        backgroundColor: 'rgba(245, 184, 46, 0.12)',
+                    }}
+                />
+
                 {/* Top Nav Row */}
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 13 }}>
                     <TouchableOpacity
                         onPress={() => router.back()}
                         style={{
-                            width: 36,
-                            height: 36,
-                            borderRadius: 12,
+                            width: 38,
+                            height: 38,
+                            borderRadius: 13,
                             backgroundColor: 'rgba(255,255,255,0.10)',
                             borderWidth: 1,
-                            borderColor: 'rgba(255,255,255,0.18)',
+                            borderColor: 'rgba(245, 184, 46, 0.35)',
                             alignItems: 'center',
                             justifyContent: 'center',
                         }}
                         activeOpacity={0.8}
                     >
-                        <Ionicons name="arrow-back" size={18} color="#FFFFFF" />
+                        <Ionicons name="arrow-back" size={18} color="#FDE047" />
                     </TouchableOpacity>
 
                     <View style={{ alignItems: 'center' }}>
-                        <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '900', letterSpacing: 0.2 }}>
+                        <Text style={{ color: '#FFFFFF', fontSize: 16.5, fontWeight: '900', letterSpacing: 0.2 }}>
                             Transfer Money
                         </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 }}>
+                            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#4ADE80' }} />
+                            <Text style={{ color: '#CBD5E1', fontSize: 10, fontWeight: '700', letterSpacing: 0.4 }}>
+                                {activeTab === 'p2p' ? 'INSTANT • ₦0 FREE' : 'NIBSS INSTANT SETTLEMENT'}
+                            </Text>
+                        </View>
                     </View>
 
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         <TouchableOpacity
                             onPress={() => router.push('/(app)/beneficiaries' as any)}
                             style={{
-                                width: 36,
-                                height: 36,
-                                borderRadius: 12,
+                                width: 38,
+                                height: 38,
+                                borderRadius: 13,
                                 backgroundColor: 'rgba(255,255,255,0.10)',
                                 borderWidth: 1,
                                 borderColor: 'rgba(255,255,255,0.18)',
@@ -2629,12 +2650,12 @@ export default function TransferScreen() {
                         <TouchableOpacity
                             onPress={handleLockTransferHub}
                             style={{
-                                width: 36,
-                                height: 36,
-                                borderRadius: 12,
+                                width: 38,
+                                height: 38,
+                                borderRadius: 13,
                                 backgroundColor: 'rgba(239, 68, 68, 0.16)',
                                 borderWidth: 1,
-                                borderColor: 'rgba(248, 113, 113, 0.35)',
+                                borderColor: 'rgba(248, 113, 113, 0.38)',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                             }}
@@ -2645,49 +2666,59 @@ export default function TransferScreen() {
                     </View>
                 </View>
 
-                {/* Compact Wallet Balance Capsule */}
-                <View
+                {/* Signature Obsidian-Gold Glass Balance Capsule */}
+                <LinearGradient
+                    colors={['rgba(255,255,255,0.12)', 'rgba(255,255,255,0.05)']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
                     style={{
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        backgroundColor: 'rgba(255,255,255,0.09)',
-                        borderRadius: 14,
-                        paddingHorizontal: 13,
-                        paddingVertical: 10,
+                        borderRadius: 16,
+                        paddingHorizontal: 14,
+                        paddingVertical: 11,
                         borderWidth: 1,
-                        borderColor: 'rgba(245, 184, 46, 0.35)',
+                        borderColor: 'rgba(245, 184, 46, 0.42)',
                     }}
                 >
                     <TouchableOpacity onPress={toggleShowBalance} activeOpacity={0.8} style={{ flex: 1 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                             <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' }}>Available Balance</Text>
-                            <Ionicons name={showBalance ? 'eye-outline' : 'eye-off-outline'} size={13} color="#FDE047" />
+                            <Ionicons name={showBalance ? 'eye-outline' : 'eye-off-outline'} size={13.5} color="#FDE047" />
                         </View>
-                        <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '900', marginTop: 1 }}>
+                        <Text style={{ color: '#FFFFFF', fontSize: 22, fontWeight: '900', marginTop: 1, letterSpacing: -0.3 }}>
                             {showBalance
                                 ? `₦${userBalance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
                                 : '₦ ••••••••'}
+                        </Text>
+                        <Text style={{ color: '#94A3B8', fontSize: 9.5, fontWeight: '700', marginTop: 1 }}>
+                            Daily Limit Left: ₦{(remainingDailyLimit / 1000000).toFixed(1)}M
                         </Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
                         onPress={() => router.push('/(app)/wallet' as any)}
                         activeOpacity={0.85}
-                        style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 4,
-                            backgroundColor: '#F5B82E',
-                            paddingHorizontal: 12,
-                            paddingVertical: 8,
-                            borderRadius: 10,
-                        }}
+                        style={{ borderRadius: 11, overflow: 'hidden' }}
                     >
-                        <Ionicons name="add-circle" size={15} color="#041036" />
-                        <Text style={{ color: '#041036', fontSize: 11.5, fontWeight: '900' }}>Fund</Text>
+                        <LinearGradient
+                            colors={['#FDE047', '#F5B82E', '#D97706']}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 4,
+                                paddingHorizontal: 13,
+                                paddingVertical: 9,
+                            }}
+                        >
+                            <Ionicons name="add-circle" size={15} color="#041036" />
+                            <Text style={{ color: '#041036', fontSize: 12, fontWeight: '900' }}>Fund</Text>
+                        </LinearGradient>
                     </TouchableOpacity>
-                </View>
+                </LinearGradient>
             </LinearGradient>
 
             {/* ── MAIN SCROLLABLE CLEAN MOBILE BODY ── */}
@@ -2914,9 +2945,13 @@ export default function TransferScreen() {
                                             </View>
                                         </TouchableOpacity>
 
-                                        {/* Collapsible 4×2 Popular Nigerian Banks Visual Logo Grid */}
-                                        {showBankGrid && !accountName && (
-                                            <View style={s.popularBankGrid}>
+                                        {/* Sleek 1-Line Horizontal Popular Banks Pill Strip */}
+                                        {!accountName && (
+                                            <ScrollView
+                                                horizontal
+                                                showsHorizontalScrollIndicator={false}
+                                                contentContainerStyle={{ gap: 7, paddingTop: 9, paddingBottom: 2 }}
+                                            >
                                                 {popularBankGrid.map((pb) => {
                                                     const active = selectedBank?.code === pb.code;
                                                     return (
@@ -2926,22 +2961,34 @@ export default function TransferScreen() {
                                                                 setSelectedBank(pb);
                                                                 if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                                                             }}
-                                                            style={[s.bankGridTile, active && s.bankGridTileActive]}
+                                                            style={{
+                                                                flexDirection: 'row',
+                                                                alignItems: 'center',
+                                                                gap: 6,
+                                                                paddingHorizontal: 10,
+                                                                paddingVertical: 6,
+                                                                borderRadius: 12,
+                                                                backgroundColor: active ? '#0A1C4E' : '#F8FAFC',
+                                                                borderWidth: 1,
+                                                                borderColor: active ? '#F5B82E' : '#E2E8F0',
+                                                            }}
                                                             activeOpacity={0.78}
                                                         >
-                                                            <BankLogoBadge bank={pb} size={28} />
-                                                            <Text style={[s.bankGridName, active && s.bankGridNameActive]} numberOfLines={1}>
+                                                            <BankLogoBadge bank={pb} size={20} />
+                                                            <Text
+                                                                style={{
+                                                                    fontSize: 11,
+                                                                    fontWeight: '800',
+                                                                    color: active ? '#FDE047' : T.ink,
+                                                                }}
+                                                                numberOfLines={1}
+                                                            >
                                                                 {pb.shortName || pb.name.split(' ')[0]}
                                                             </Text>
-                                                            {active && (
-                                                                <View style={s.bankGridCheck}>
-                                                                    <Ionicons name="checkmark" size={9} color={T.obsidian} />
-                                                                </View>
-                                                            )}
                                                         </TouchableOpacity>
                                                     );
                                                 })}
-                                            </View>
+                                            </ScrollView>
                                         )}
 
                                         {/* Resolving / Error / Executive Verified Recipient Card */}
