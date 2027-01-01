@@ -401,7 +401,17 @@ export default function AdminSeasonalCelebrationsScreen() {
               </View>
               <Switch
                 value={config.enabled}
-                onValueChange={(val) => setConfig((p) => ({ ...p, enabled: val }))}
+                onValueChange={async (val) => {
+                  const next = { ...config, enabled: val, isPublished: val };
+                  setConfig(next);
+                  // Auto-sync immediately when Admin hides/disables so nothing stays visible
+                  if (!val) {
+                    const res = await saveRemoteSeasonalConfig(next);
+                    if (res.ok) {
+                      setStatusBanner({ type: 'success', text: 'Seasonal celebrations hidden across all devices.' });
+                    }
+                  }
+                }}
                 trackColor={{ false: '#334155', true: SEASONAL_BRAND.goldPrimary }}
                 thumbColor="#FFFFFF"
               />

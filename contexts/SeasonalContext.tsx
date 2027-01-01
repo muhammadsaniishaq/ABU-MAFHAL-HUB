@@ -29,6 +29,7 @@ const SeasonalContext = createContext<SeasonalContextValue | null>(null);
 
 export function SeasonalProvider({ children }: { children: React.ReactNode }) {
   const [config, setConfig] = useState<SeasonalEngineConfig>(DEFAULT_SEASONAL_CONFIG);
+  const [configLoaded, setConfigLoaded] = useState(false);
   const [isReducedMotion, setIsReducedMotion] = useState(false);
   const [isAppActive, setIsAppActive] = useState(true);
   const [clockTick, setClockTick] = useState(() => Date.now());
@@ -76,10 +77,16 @@ export function SeasonalProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let mounted = true;
     loadCachedSeasonalConfig().then((cached) => {
-      if (mounted) setConfig(cached);
+      if (mounted) {
+        setConfig(cached);
+        setConfigLoaded(true);
+      }
     });
     fetchRemoteSeasonalConfig().then((remote) => {
-      if (mounted) setConfig(remote);
+      if (mounted) {
+        setConfig(remote);
+        setConfigLoaded(true);
+      }
     });
 
     const unsubLocal = subscribeSeasonalConfig((nextCfg) => {
@@ -128,8 +135,11 @@ export function SeasonalProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resolved = useMemo(
-    () => resolveSeasonalState(config, new Date(clockTick)),
-    [config, clockTick]
+    () =>
+      configLoaded
+        ? resolveSeasonalState(config, new Date(clockTick))
+        : resolveSeasonalState({ ...DEFAULT_SEASONAL_CONFIG, enabled: false, isPublished: false }, new Date(clockTick)),
+    [config, configLoaded, clockTick]
   );
 
   const canAnimate = resolved.isActive && !isReducedMotion && isAppActive;

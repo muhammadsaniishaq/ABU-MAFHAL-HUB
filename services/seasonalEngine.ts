@@ -77,6 +77,8 @@ export interface SeasonalThemePreset {
 
 export interface SeasonalEngineConfig {
   enabled: boolean;
+  /** Strictly false until Admin explicitly saves & publishes; when false or enabled=false, NOTHING renders */
+  isPublished?: boolean;
   overrideMode: 'auto' | 'manual';
   manualCelebrationId: CelebrationId;
   manualCustomId?: string;
@@ -234,7 +236,8 @@ export const SEASONAL_PRESETS: Record<BuiltInCelebrationId, SeasonalThemePreset>
 };
 
 export const DEFAULT_SEASONAL_CONFIG: SeasonalEngineConfig = {
-  enabled: true,
+  enabled: false,
+  isPublished: false,
   overrideMode: 'auto',
   manualCelebrationId: 'new_year',
   hijriDayOffset: 0,
@@ -445,7 +448,7 @@ export function resolveSeasonalState(
   const hijriToday = gregorianToHijri(now, config.hijriDayOffset || 0);
   const upcomingCelebration = findUpcomingCelebration(config, now);
 
-  if (!config.enabled) {
+  if (!config.enabled || config.isPublished === false) {
     return {
       isActive: false,
       activeTheme: null,
@@ -632,6 +635,8 @@ export async function saveRemoteSeasonalConfig(
 ): Promise<{ ok: boolean; error?: string }> {
   const payload: SeasonalEngineConfig = {
     ...normalizeSeasonalConfig(config),
+    // Strictly mark published ONLY when Admin saves with enabled=true; if hidden/disabled, mark isPublished=false
+    isPublished: Boolean(config.enabled),
     updatedAt: new Date().toISOString(),
   };
 
