@@ -2659,6 +2659,39 @@ export default function TransferScreen() {
                     {note.length}/100
                 </Text>
             </View>
+
+            {/* Live Luxury 3D Debit & Balance-After Preview Strip */}
+            {numAmount >= MIN_TRANSFER_AMOUNT && !insufficientBalance && !exceedsSingleLimit && !exceedsDailyLimit && (
+                <LinearGradient
+                    colors={['#F8FAFC', '#FFFBEB']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={{
+                        marginTop: 11,
+                        borderRadius: 14,
+                        paddingHorizontal: 12,
+                        paddingVertical: 9,
+                        borderWidth: 1,
+                        borderColor: `${activeTheme.accent}66`,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                    }}
+                >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                        <Ionicons name="checkmark-circle" size={16} color={T.emerald} />
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: T.obsidian }}>
+                            Total Debit:{' '}
+                            <Text style={{ color: T.navy, fontWeight: '900' }}>
+                                ₦{totalDebit.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+                            </Text>
+                        </Text>
+                    </View>
+                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: T.emeraldDark }}>
+                        Left: {showBalance ? `₦${remainingAfterDebit.toLocaleString('en-NG', { maximumFractionDigits: 0 })}` : '₦ ••••'}
+                    </Text>
+                </LinearGradient>
+            )}
         </View>
     );
 
@@ -2789,11 +2822,27 @@ export default function TransferScreen() {
 
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         <TouchableOpacity
+                            onPress={guide.openGuide}
+                            style={{
+                                width: 34,
+                                height: 34,
+                                borderRadius: 17,
+                                backgroundColor: 'rgba(255,255,255,0.10)',
+                                borderWidth: 1,
+                                borderColor: 'rgba(255,255,255,0.22)',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                            }}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="help-circle-outline" size={18} color={activeTheme.accentBright} />
+                        </TouchableOpacity>
+                        <TouchableOpacity
                             onPress={() => router.push('/(app)/qr-pay' as any)}
                             style={{
-                                width: 36,
-                                height: 36,
-                                borderRadius: 18,
+                                width: 34,
+                                height: 34,
+                                borderRadius: 17,
                                 backgroundColor: 'rgba(255,255,255,0.10)',
                                 borderWidth: 1,
                                 borderColor: 'rgba(255,255,255,0.20)',
@@ -2802,14 +2851,14 @@ export default function TransferScreen() {
                             }}
                             activeOpacity={0.8}
                         >
-                            <Ionicons name="scan-outline" size={17} color="#FFFFFF" />
+                            <Ionicons name="scan-outline" size={16} color="#FFFFFF" />
                         </TouchableOpacity>
                         <TouchableOpacity
                             onPress={() => setShowThemePicker((v) => !v)}
                             style={{
-                                width: 36,
-                                height: 36,
-                                borderRadius: 18,
+                                width: 34,
+                                height: 34,
+                                borderRadius: 17,
                                 backgroundColor: showThemePicker ? `${activeTheme.accent}35` : 'rgba(255,255,255,0.10)',
                                 borderWidth: 1,
                                 borderColor: showThemePicker ? activeTheme.accent : 'rgba(255,255,255,0.20)',
@@ -2818,7 +2867,7 @@ export default function TransferScreen() {
                             }}
                             activeOpacity={0.8}
                         >
-                            <Ionicons name="color-palette-outline" size={17} color={activeTheme.accentBright} />
+                            <Ionicons name="color-palette-outline" size={16} color={activeTheme.accentBright} />
                         </TouchableOpacity>
                     </View>
                 </View>
@@ -2908,7 +2957,33 @@ export default function TransferScreen() {
                         </View>
                     </View>
 
-                    <Animated.View style={{ transform: [{ translateY: cardFloatAnim }] }}>
+                    <Animated.View
+                        style={{
+                            position: 'relative',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            transform: [
+                                { translateY: cardFloatAnim },
+                                {
+                                    rotate: cardFloatAnim.interpolate({
+                                        inputRange: [-3.5, 0],
+                                        outputRange: ['-2deg', '1deg'],
+                                    }),
+                                },
+                            ],
+                        }}
+                    >
+                        <Animated.View
+                            pointerEvents="none"
+                            style={{
+                                position: 'absolute',
+                                width: 108,
+                                height: 108,
+                                borderRadius: 54,
+                                backgroundColor: activeTheme.glow,
+                                transform: [{ scale: pulseAnim }],
+                            }}
+                        />
                         <TransferHero3DArt accent={activeTheme.accent} accentBright={activeTheme.accentBright} />
                     </Animated.View>
                 </View>
@@ -3375,15 +3450,17 @@ export default function TransferScreen() {
                                 )}
                             </View>
 
-                            {/* 3-Column Bottom Trust & Feature Cards (Exact Mockup Match) */}
+                            {/* 3-Column Interactive 3D Bottom Trust & Feature Cards */}
                             <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
                                 {[
-                                    { icon: 'flash' as const, title: 'Instant Transfer', sub: 'NIBSS Settlement' },
-                                    { icon: 'shield-checkmark-outline' as const, title: 'Bank-Level Security', sub: 'Your money is safe' },
-                                    { icon: 'layers-outline' as const, title: 'All Nigerian Banks', sub: 'Commercial & MFBs' },
+                                    { icon: 'flash' as const, title: 'Instant Transfer', sub: 'NIBSS Settlement', onTap: guide.openGuide },
+                                    { icon: 'shield-checkmark-outline' as const, title: 'Bank-Level Security', sub: 'Your money is safe', onTap: () => showToast('256-Bit Encrypted • Device 2FA Active 🛡️') },
+                                    { icon: 'layers-outline' as const, title: 'All Nigerian Banks', sub: 'Commercial & MFBs', onTap: () => setBankModalVisible(true) },
                                 ].map((f) => (
-                                    <View
+                                    <TouchableOpacity
                                         key={f.title}
+                                        onPress={f.onTap}
+                                        activeOpacity={0.82}
                                         style={{
                                             flex: 1,
                                             backgroundColor: '#FFFFFF',
@@ -3392,22 +3469,35 @@ export default function TransferScreen() {
                                             paddingHorizontal: 6,
                                             alignItems: 'center',
                                             borderWidth: 1,
-                                            borderColor: '#E8EDF5',
+                                            borderBottomWidth: 3,
+                                            borderColor: '#E2E8F0',
+                                            borderBottomColor: `${activeTheme.accent}66`,
                                             shadowColor: '#0A1C4E',
-                                            shadowOffset: { width: 0, height: 2 },
-                                            shadowOpacity: 0.04,
-                                            shadowRadius: 6,
-                                            elevation: 1,
+                                            shadowOffset: { width: 0, height: 4 },
+                                            shadowOpacity: 0.06,
+                                            shadowRadius: 8,
+                                            elevation: 2,
                                         }}
                                     >
-                                        <Ionicons name={f.icon} size={21} color={activeTheme.accent} />
+                                        <View
+                                            style={{
+                                                width: 34,
+                                                height: 34,
+                                                borderRadius: 11,
+                                                backgroundColor: `${activeTheme.accent}1A`,
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                            }}
+                                        >
+                                            <Ionicons name={f.icon} size={19} color={activeTheme.accent} />
+                                        </View>
                                         <Text style={{ fontSize: 10.5, fontWeight: '900', color: T.obsidian, marginTop: 6, textAlign: 'center' }} numberOfLines={1}>
                                             {f.title}
                                         </Text>
                                         <Text style={{ fontSize: 9, color: T.inkMuted, marginTop: 2, textAlign: 'center', fontWeight: '600' }} numberOfLines={1}>
                                             {f.sub}
                                         </Text>
-                                    </View>
+                                    </TouchableOpacity>
                                 ))}
                             </View>
                             </>
@@ -4165,6 +4255,8 @@ export default function TransferScreen() {
                 }}
             />
 
+            {/* ── INTERACTIVE 3D FROSTED-GLASS SPOTLIGHT GUIDE ── */}
+            <NinSpotlightGuideOverlay {...guide.overlayProps} />
         </View>
     );
 }
