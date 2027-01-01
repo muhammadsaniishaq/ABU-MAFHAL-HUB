@@ -165,6 +165,39 @@ function SparkleStarSVG({ color = '#FDE047', size = 14 }: { color?: string; size
   );
 }
 
+function NigeriaMiniFlagSVG({ size = 28 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size * 1.15} viewBox="0 0 36 42">
+      <Defs>
+        <SvgGradient id="ovNgPole" x1="0" y1="0" x2="1" y2="0">
+          <Stop offset="0%" stopColor="#FEF08A" />
+          <Stop offset="100%" stopColor="#B45309" />
+        </SvgGradient>
+      </Defs>
+      <Path d="M5 6 L5 39" stroke="url(#ovNgPole)" strokeWidth="2.4" strokeLinecap="round" />
+      <Circle cx="5" cy="4.5" r="2.2" fill="#FDE047" />
+      <Path d="M6.2 8 Q11 6 15.2 8 L15.2 24 Q11 22 6.2 24 Z" fill="#008751" />
+      <Path d="M15.2 8 Q19.5 10 24 8 L24 24 Q19.5 26 15.2 24 Z" fill="#FFFFFF" />
+      <Path d="M24 8 Q28.5 6 33 8 L33 24 Q28.5 22 24 24 Z" fill="#008751" />
+    </Svg>
+  );
+}
+
+function NigeriaMiniBalloonPairSVG({ size = 28 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size * 1.2} viewBox="0 0 36 44">
+      {/* Green Balloon */}
+      <Path d="M13 24 Q11 31 14 38" fill="none" stroke="#FDE047" strokeWidth="1" />
+      <Path d="M13 4 C19 4 22 8.5 22 14 C22 19.5 18 23.5 13 24 C8 23.5 4 19.5 4 14 C4 8.5 7 4 13 4 Z" fill="#008751" />
+      <Path d="M8 10 Q9 7 12 7" fill="none" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" opacity="0.9" />
+      {/* White-Gold Balloon */}
+      <Path d="M25 27 Q27 34 24 41" fill="none" stroke="#FDE047" strokeWidth="1" />
+      <Path d="M25 9 C30 9 33 13 33 18 C33 23 29.5 26.5 25 27 C20.5 26.5 17 23 17 18 C17 13 20 9 25 9 Z" fill="#FFFFFF" />
+      <Path d="M21 14 Q22 11.5 24.5 11.5" fill="none" stroke="#22C55E" strokeWidth="1.4" strokeLinecap="round" opacity="0.7" />
+    </Svg>
+  );
+}
+
 function StarburstFlareSVG({ color = '#FDE047', size = 44 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 48 48">
@@ -832,7 +865,16 @@ export default function SeasonalOverlay({
       {/* 1. Celebration-Specific Top Ambient Decorations */}
       {mergedConfig.enableTopDecorations && (
         <View pointerEvents="none" style={[styles.topDecorRow, { top: topOffset }]}>
-          {activeTheme.visualStyle === 'islamic_lanterns' ? (
+          {activeTheme.id === 'independence' ? (
+            <>
+              <Animated.View style={[styles.cornerLeft, { transform: [{ rotate: swayLeft }] }]}>
+                <NigeriaMiniFlagSVG size={isPreviewStage ? 22 : 28} />
+              </Animated.View>
+              <Animated.View style={[styles.cornerRight, { transform: [{ rotate: swayRight }] }]}>
+                <NigeriaMiniBalloonPairSVG size={isPreviewStage ? 22 : 28} />
+              </Animated.View>
+            </>
+          ) : activeTheme.visualStyle === 'islamic_lanterns' ? (
             <>
               <Animated.View style={[styles.cornerLeft, { transform: [{ rotate: swayLeft }] }]}>
                 <IslamicLanternSVG
