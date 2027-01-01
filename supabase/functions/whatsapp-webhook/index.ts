@@ -1,5 +1,36 @@
 import { createClient } from "@supabase/supabase-js";
 import { getSystemSecrets } from "../_shared/secrets.ts";
+import { verifyAdminCaller } from "../_shared/admin-auth.ts";
+
+// Constant-time HMAC-SHA256 verifier for Meta WhatsApp X-Hub-Signature-256
+async function verifyMetaWebhookSignature(rawBody: string, signatureHeader: string | null, appSecret: string): Promise<boolean> {
+    if (!signatureHeader || !appSecret) return false;
+    const expectedPrefix = 'sha256=';
+    if (!signatureHeader.startsWith(expectedPrefix)) return false;
+    const providedHex = signatureHeader.slice(expectedPrefix.length).toLowerCase();
+    try {
+        const enc = new TextEncoder();
+        const key = await crypto.subtle.importKey(
+            'raw',
+            enc.encode(appSecret),
+            { name: 'HMAC', hash: 'SHA-256' },
+            false,
+            ['sign']
+        );
+        const sigBuf = await crypto.subtle.sign('HMAC', key, enc.encode(rawBody));
+        const computedHex = Array.from(new Uint8Array(sigBuf))
+            .map((b) => b.toString(16).padStart(2, '0'))
+            .join('');
+        if (providedHex.length !== computedHex.length) return false;
+        let diff = 0;
+        for (let i = 0; i < computedHex.length; i++) {
+            diff |= providedHex.charCodeAt(i) ^ computedHex.charCodeAt(i);
+        }
+        return diff === 0;
+    } catch {
+        return false;
+    }
+}
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -366,6 +397,8 @@ Deno.serve(async (req: Request) => {
         'WHATSAPP_PHONE_NUMBER_ID',
         'WHATSAPP_ACCESS_TOKEN',
         'WHATSAPP_VERIFY_TOKEN',
+        'WHATSAPP_APP_SECRET',
+        'META_APP_SECRET',
         'WHATSAPP_ADMIN_CALL_PHONE',
         'WHATSAPP_BOT_NUMBER'
     ]);
@@ -407,7 +440,8 @@ Deno.serve(async (req: Request) => {
         webBaseUrl = 'https://' + webBaseUrl;
     }
 
-    const verifyToken = secrets['WHATSAPP_VERIFY_TOKEN'] || Deno.env.get('WHATSAPP_VERIFY_TOKEN') || 'abumafhal_wa_verify_2026';
+    const verifyToken = (secrets['WHATSAPP_VERIFY_TOKEN'] || Deno.env.get('WHATSAPP_VERIFY_TOKEN') || '').trim();
+    const appSecret = (secrets['WHATSAPP_APP_SECRET'] || secrets['META_APP_SECRET'] || Deno.env.get('WHATSAPP_APP_SECRET') || Deno.env.get('META_APP_SECRET') || '').trim();
     const phoneNumberId = secrets['WHATSAPP_PHONE_NUMBER_ID'] || Deno.env.get('WHATSAPP_PHONE_NUMBER_ID') || '';
     const accessToken = secrets['WHATSAPP_ACCESS_TOKEN'] || Deno.env.get('WHATSAPP_ACCESS_TOKEN') || '';
     let adminCallPhone = (secrets['WHATSAPP_ADMIN_CALL_PHONE'] || settingsMap['whatsapp_admin_call_phone'] || settingsMap['support_whatsapp'] || '2348145853539').replace(/\D/g, '');
@@ -430,7 +464,7 @@ Deno.serve(async (req: Request) => {
 
         console.log(`[WhatsApp Bot] Webhook Verification: mode=${mode}, token=${token}`);
 
-        if (mode === 'subscribe' && token === verifyToken) {
+        if (mode === 'subscribe' && Boolean(verifyToken) && token === verifyToken) {
             console.log("[WhatsApp Bot] Webhook Verified Successfully!");
             return new Response(challenge || 'ok', {
                 status: 200,
@@ -586,10 +620,19 @@ Deno.serve(async (req: Request) => {
     // ==========================================
     if (req.method === 'POST') {
         try {
-            const body = await req.json();
+            const rawBody = await req.text();
+            const body = rawBody ? JSON.parse(rawBody) : {};
 
-            // ── Admin Direct Send / Broadcast Action ────────────
+            // ── Admin Direct Send / Broadcast Action (STRICTLY ADMIN-AUTHENTICATED) ────────────
             if (body?.action === 'admin_send' || body?.action === 'admin_broadcast') {
+                const adminCheck = await verifyAdminCaller(req, supabaseAdmin);
+                if (!adminCheck.isAdmin) {
+                    console.warn('[WhatsApp Webhook Security] Blocked unauthorized admin_send/admin_broadcast attempt');
+                    return new Response(JSON.stringify({ success: false, error: 'Forbidden: Admin authorization required' }), {
+                        status: 403,
+                        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+                    });
+                }
                 const recipients: string[] = Array.isArray(body.recipients) 
                     ? body.recipients 
                     : (body.to ? [String(body.to)] : []);
@@ -783,6 +826,21 @@ Deno.serve(async (req: Request) => {
                     headers: { ...corsHeaders, "Content-Type": "application/json" },
                     status: 200
                 });
+            }
+
+            // 🛡️ Verify Meta X-Hub-Signature-256 HMAC-SHA256 signature on all incoming webhook events
+            const metaSigHeader = req.headers.get('x-hub-signature-256');
+            if (appSecret) {
+                const sigValid = await verifyMetaWebhookSignature(rawBody, metaSigHeader, appSecret);
+                if (!sigValid) {
+                    console.warn('[WhatsApp Webhook Security] Rejected forged/unsigned POST (invalid X-Hub-Signature-256)');
+                    return new Response(JSON.stringify({ error: 'Invalid webhook signature' }), {
+                        status: 401,
+                        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+                    });
+                }
+            } else {
+                console.warn('[WhatsApp Webhook Security] WHATSAPP_APP_SECRET is not set — add it in Admin API Vault to enforce strict HMAC-SHA256 signature verification.');
             }
 
             // Ignore delivery status updates or read receipts

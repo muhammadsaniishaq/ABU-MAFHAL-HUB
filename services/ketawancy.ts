@@ -550,18 +550,18 @@ export const KetawancyService = {
             const finalRef = res?.data?.refNo || refNo;
             let newBal = Math.max(0, userBal - amount);
 
-            try {
-                const { data: rpcRes, error: rpcErr } = await supabase.rpc('deduct_balance', {
-                    user_id: userId,
-                    amount: amount
-                });
-                if (!rpcErr && typeof rpcRes === 'number') {
-                    newBal = rpcRes;
-                } else {
-                    await supabase.from('profiles').update({ balance: newBal }).eq('id', userId);
-                }
-            } catch {
-                await supabase.from('profiles').update({ balance: newBal }).eq('id', userId);
+            // Strictly deduct via atomic server-side RPC (zero client-side balance fallback)
+            const { data: rpcRes, error: rpcErr } = await supabase.rpc('deduct_balance', {
+                user_id: userId,
+                amount: amount
+            });
+            if (rpcErr || (rpcRes && typeof rpcRes === 'object' && rpcRes.success === false)) {
+                throw new Error(rpcRes?.error || rpcErr?.message || 'Unable to debit wallet balance securely.');
+            }
+            if (typeof rpcRes === 'number') {
+                newBal = rpcRes;
+            } else if (rpcRes && typeof rpcRes === 'object' && rpcRes.new_balance !== undefined) {
+                newBal = Number(rpcRes.new_balance);
             }
 
             if (txnId) {
@@ -689,18 +689,18 @@ export const KetawancyService = {
             const finalRef = res?.data?.refNo || refNo;
             let newBal = Math.max(0, userBal - price);
 
-            try {
-                const { data: rpcRes, error: rpcErr } = await supabase.rpc('deduct_balance', {
-                    user_id: userId,
-                    amount: price
-                });
-                if (!rpcErr && typeof rpcRes === 'number') {
-                    newBal = rpcRes;
-                } else {
-                    await supabase.from('profiles').update({ balance: newBal }).eq('id', userId);
-                }
-            } catch {
-                await supabase.from('profiles').update({ balance: newBal }).eq('id', userId);
+            // Strictly deduct via atomic server-side RPC (zero client-side balance fallback)
+            const { data: rpcRes, error: rpcErr } = await supabase.rpc('deduct_balance', {
+                user_id: userId,
+                amount: price
+            });
+            if (rpcErr || (rpcRes && typeof rpcRes === 'object' && rpcRes.success === false)) {
+                throw new Error(rpcRes?.error || rpcErr?.message || 'Unable to debit wallet balance securely.');
+            }
+            if (typeof rpcRes === 'number') {
+                newBal = rpcRes;
+            } else if (rpcRes && typeof rpcRes === 'object' && rpcRes.new_balance !== undefined) {
+                newBal = Number(rpcRes.new_balance);
             }
 
             if (txnId) {
@@ -844,18 +844,18 @@ export const KetawancyService = {
             const finalRef = res?.data?.refNo || refNo;
             let newBal = Math.max(0, userBal - price);
 
-            try {
-                const { data: rpcRes, error: rpcErr } = await supabase.rpc('deduct_balance', {
-                    user_id: userId,
-                    amount: price
-                });
-                if (!rpcErr && typeof rpcRes === 'number') {
-                    newBal = rpcRes;
-                } else {
-                    await supabase.from('profiles').update({ balance: newBal }).eq('id', userId);
-                }
-            } catch {
-                await supabase.from('profiles').update({ balance: newBal }).eq('id', userId);
+            // Strictly deduct via atomic server-side RPC (zero client-side balance fallback)
+            const { data: rpcRes, error: rpcErr } = await supabase.rpc('deduct_balance', {
+                user_id: userId,
+                amount: price
+            });
+            if (rpcErr || (rpcRes && typeof rpcRes === 'object' && rpcRes.success === false)) {
+                throw new Error(rpcRes?.error || rpcErr?.message || 'Unable to debit wallet balance securely.');
+            }
+            if (typeof rpcRes === 'number') {
+                newBal = rpcRes;
+            } else if (rpcRes && typeof rpcRes === 'object' && rpcRes.new_balance !== undefined) {
+                newBal = Number(rpcRes.new_balance);
             }
 
             if (txnId) {
@@ -997,18 +997,18 @@ export const KetawancyService = {
             const finalRef = res?.data?.refNo || refNo;
             let newBal = Math.max(0, userBal - price);
 
-            try {
-                const { data: rpcRes, error: rpcErr } = await supabase.rpc('deduct_balance', {
-                    user_id: userId,
-                    amount: price
-                });
-                if (!rpcErr && typeof rpcRes === 'number') {
-                    newBal = rpcRes;
-                } else {
-                    await supabase.from('profiles').update({ balance: newBal }).eq('id', userId);
-                }
-            } catch {
-                await supabase.from('profiles').update({ balance: newBal }).eq('id', userId);
+            // Strictly deduct via atomic server-side RPC (zero client-side balance fallback)
+            const { data: rpcRes, error: rpcErr } = await supabase.rpc('deduct_balance', {
+                user_id: userId,
+                amount: price
+            });
+            if (rpcErr || (rpcRes && typeof rpcRes === 'object' && rpcRes.success === false)) {
+                throw new Error(rpcRes?.error || rpcErr?.message || 'Unable to debit wallet balance securely.');
+            }
+            if (typeof rpcRes === 'number') {
+                newBal = rpcRes;
+            } else if (rpcRes && typeof rpcRes === 'object' && rpcRes.new_balance !== undefined) {
+                newBal = Number(rpcRes.new_balance);
             }
 
             if (txnId) {
@@ -1150,18 +1150,18 @@ export const KetawancyService = {
             const finalRef = res?.data?.refNo || refNo;
             let newBal = Math.max(0, userBal - price);
 
-            try {
-                const { data: rpcRes, error: rpcErr } = await supabase.rpc('deduct_balance', {
-                    user_id: userId,
-                    amount: price
-                });
-                if (!rpcErr && typeof rpcRes === 'number') {
-                    newBal = rpcRes;
-                } else {
-                    await supabase.from('profiles').update({ balance: newBal }).eq('id', userId);
-                }
-            } catch {
-                await supabase.from('profiles').update({ balance: newBal }).eq('id', userId);
+            // Strictly deduct via atomic server-side RPC (zero client-side balance fallback)
+            const { data: rpcRes, error: rpcErr } = await supabase.rpc('deduct_balance', {
+                user_id: userId,
+                amount: price
+            });
+            if (rpcErr || (rpcRes && typeof rpcRes === 'object' && rpcRes.success === false)) {
+                throw new Error(rpcRes?.error || rpcErr?.message || 'Unable to debit wallet balance securely.');
+            }
+            if (typeof rpcRes === 'number') {
+                newBal = rpcRes;
+            } else if (rpcRes && typeof rpcRes === 'object' && rpcRes.new_balance !== undefined) {
+                newBal = Number(rpcRes.new_balance);
             }
 
             if (txnId) {
@@ -1303,18 +1303,18 @@ export const KetawancyService = {
             const finalRef = res?.data?.refNo || refNo;
             let newBal = Math.max(0, userBal - price);
 
-            try {
-                const { data: rpcRes, error: rpcErr } = await supabase.rpc('deduct_balance', {
-                    user_id: userId,
-                    amount: price
-                });
-                if (!rpcErr && typeof rpcRes === 'number') {
-                    newBal = rpcRes;
-                } else {
-                    await supabase.from('profiles').update({ balance: newBal }).eq('id', userId);
-                }
-            } catch {
-                await supabase.from('profiles').update({ balance: newBal }).eq('id', userId);
+            // Strictly deduct via atomic server-side RPC (zero client-side balance fallback)
+            const { data: rpcRes, error: rpcErr } = await supabase.rpc('deduct_balance', {
+                user_id: userId,
+                amount: price
+            });
+            if (rpcErr || (rpcRes && typeof rpcRes === 'object' && rpcRes.success === false)) {
+                throw new Error(rpcRes?.error || rpcErr?.message || 'Unable to debit wallet balance securely.');
+            }
+            if (typeof rpcRes === 'number') {
+                newBal = rpcRes;
+            } else if (rpcRes && typeof rpcRes === 'object' && rpcRes.new_balance !== undefined) {
+                newBal = Number(rpcRes.new_balance);
             }
 
             if (txnId) {

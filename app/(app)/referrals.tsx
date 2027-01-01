@@ -507,7 +507,7 @@ export default function ReferralsScreen() {
       } = await supabase.auth.getUser();
       if (!user) throw new Error('Authentication required');
 
-      // Attempt 1: Call Supabase RPC
+      // Strictly execute referral withdrawal via atomic server-side RPC (no client-side balance fallback)
       try {
         const { error: rpcError } = await supabase.rpc('withdraw_referral_earnings', {
           amount: amountToWithdraw,
@@ -515,46 +515,10 @@ export default function ReferralsScreen() {
         if (!rpcError) {
           success = true;
         } else {
-          errDetail = rpcError.message || '';
+          errDetail = rpcError.message || 'Unable to complete referral withdrawal.';
         }
       } catch (rpcErr: any) {
-        errDetail = rpcErr?.message || '';
-      }
-
-      // Attempt 2: Fallback direct profile balance update if RPC isn't deployed
-      if (!success) {
-        const { data: userProfile } = await supabase
-          .from('profiles')
-          .select('balance, referral_balance')
-          .eq('id', user.id)
-          .single();
-
-        if (userProfile && Number(userProfile.referral_balance || 0) >= 100) {
-          const transferAmount = Number(userProfile.referral_balance);
-          const newMainBalance = Number(userProfile.balance || 0) + transferAmount;
-
-          const { error: updateErr } = await supabase
-            .from('profiles')
-            .update({
-              balance: newMainBalance,
-              referral_balance: 0,
-            })
-            .eq('id', user.id);
-
-          if (!updateErr) {
-            await supabase.from('transactions').insert({
-              user_id: user.id,
-              amount: transferAmount,
-              type: 'referral_bonus',
-              status: 'completed',
-              description: 'Referral earnings transferred to main wallet',
-              reference: 'REF-WITHDRAW-' + Date.now(),
-            });
-            success = true;
-          } else {
-            errDetail = updateErr.message || errDetail;
-          }
-        }
+        errDetail = rpcErr?.message || 'Unable to complete referral withdrawal.';
       }
 
       if (success) {
