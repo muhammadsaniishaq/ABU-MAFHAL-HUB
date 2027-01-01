@@ -11,6 +11,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useAppSettings, formatWhatsAppPhone } from '../../hooks/useAppSettings';
 import GlobalAnnouncementModal from '../../components/GlobalAnnouncementModal';
 import CelebrationConfetti, { CelebrationSettings, triggerGlobalConfetti } from '../../components/CelebrationConfetti';
+import SeasonalGarlandBar from '../../components/SeasonalGarlandBar';
 import DynamicBanners from '../../components/DynamicBanners';
 import OfferAlertBanner from '../../components/OfferAlertBanner';
 import ScreenErrorBoundary from '../../components/ScreenErrorBoundary';
@@ -1455,15 +1456,20 @@ function DashboardContent() {
               style={s.cardRight}
             >
               <Animated.View style={[{ alignItems: 'stretch', gap: 8 }, getSpotlightStyle('funding')]}>
-                <TouchableOpacity
-                  onPress={(e) => handleActionPress({ route: '/(app)/wallet', label: 'Top Up' }, e)}
-                  style={s.fundBtn} activeOpacity={0.85}
-                >
-                  <LinearGradient colors={[T.gold, T.goldDk]} style={s.fundBtnInner} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
-                    <Ionicons name="add-circle" size={14} color={T.navy} />
-                    <Text style={s.fundBtnTxt}>Fund Wallet</Text>
-                  </LinearGradient>
-                </TouchableOpacity>
+                <View style={{ position: 'relative' }}>
+                  <TouchableOpacity
+                    onPress={(e) => handleActionPress({ route: '/(app)/wallet', label: 'Top Up' }, e)}
+                    style={s.fundBtn} activeOpacity={0.85}
+                  >
+                    <LinearGradient colors={[T.gold, T.goldDk]} style={s.fundBtnInner} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+                      <Ionicons name="add-circle" size={14} color={T.navy} />
+                      <Text style={s.fundBtnTxt}>Fund Wallet</Text>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                  <View pointerEvents="none" style={{ position: 'absolute', top: -8, left: 0, right: 0, alignItems: 'center', zIndex: 12 }}>
+                    <SeasonalGarlandBar variant="button" widthOverride={106} />
+                  </View>
+                </View>
 
                 <TouchableOpacity
                   onPress={() => {

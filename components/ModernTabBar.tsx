@@ -58,9 +58,9 @@ export default function ModernTabBar({ state, descriptors, navigation }: any) {
                 isMobileWeb && s.tabBarContainerMobileWeb,
             ]}
         >
-            {/* Animated Decorative Seasonal Garland above Bottom Navigation (non-blocking) */}
+            {/* Animated Realistic Glowing String-Light Garland draped on Bottom Navigation rim */}
             <View pointerEvents="none" style={s.seasonalGarlandWrap}>
-                <SeasonalGarlandBar />
+                <SeasonalGarlandBar variant="tabbar" />
             </View>
 
             {/* Frosted Pearl Luxury Shell */}
@@ -270,7 +270,7 @@ const s = StyleSheet.create({
     },
     seasonalGarlandWrap: {
         position: 'absolute',
-        top: -15,
+        top: -8,
         left: 0,
         right: 0,
         alignItems: 'center',

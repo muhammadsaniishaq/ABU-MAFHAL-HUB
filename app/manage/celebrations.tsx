@@ -35,6 +35,7 @@ import {
   gregorianToHijri,
   resolveSeasonalState,
   saveRemoteSeasonalConfig,
+  triggerSeasonalFireworkShow,
   triggerSeasonalTapBurst,
 } from '../../services/seasonalEngine';
 import SeasonalOverlay from '../../components/SeasonalOverlay';
@@ -419,13 +420,14 @@ export default function AdminSeasonalCelebrationsScreen() {
               <TouchableOpacity
                 onPress={() => {
                   setPreviewTapPulse((n) => n + 1);
+                  triggerSeasonalFireworkShow();
                   triggerSeasonalTapBurst(undefined, undefined, true);
                 }}
                 style={styles.testBurstBtn}
                 activeOpacity={0.82}
               >
                 <Ionicons name="sparkles" size={13} color={SEASONAL_BRAND.navyDeep} />
-                <Text style={styles.testBurstTxt}>Test Burst</Text>
+                <Text style={styles.testBurstTxt}>Launch Fireworks</Text>
               </TouchableOpacity>
             </View>
 
