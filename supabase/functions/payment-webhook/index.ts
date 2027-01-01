@@ -1248,6 +1248,66 @@ $$ language plpgsql security definer;
             });
         }
 
+        // --- ACTION: READ-ONLY TRANSFER GATEWAY HEALTH CHECK (ZERO SECRETS EXPOSED) ---
+        if (parsedPayload && parsedPayload.action === 'transfer_gateway_status') {
+            let transferProvider = 'flutterwave';
+            try {
+                const { data: provSetting } = await supabaseAdmin
+                    .from('app_settings')
+                    .select('value')
+                    .eq('key', 'transfer_provider')
+                    .maybeSingle();
+                if (provSetting?.value) transferProvider = String(provSetting.value).toLowerCase().trim();
+            } catch (_) {}
+
+            const flwKey = await getFlutterwaveSecret(supabaseAdmin);
+            const psKey = await getPaystackSecret(supabaseAdmin);
+
+            let flwBal: number | null = null;
+            let flwMsg = flwKey ? 'ok' : 'missing_key';
+            if (flwKey) {
+                try {
+                    const r = await fetch('https://api.flutterwave.com/v3/balances/NGN', {
+                        headers: { Authorization: `Bearer ${flwKey}` }
+                    });
+                    const d = await r.json();
+                    flwBal = typeof d?.data?.available_balance === 'number'
+                        ? d.data.available_balance
+                        : (parseFloat(String(d?.data?.available_balance ?? '0')) || 0);
+                    flwMsg = d?.status === 'success' ? 'ok' : String(d?.message || `HTTP ${r.status}`);
+                } catch (e: any) {
+                    flwMsg = e?.message || 'fetch_error';
+                }
+            }
+
+            let psBal: number | null = null;
+            let psMsg = psKey ? 'ok' : 'missing_key';
+            if (psKey) {
+                try {
+                    const r = await fetch('https://api.paystack.co/balance', {
+                        headers: { Authorization: `Bearer ${psKey}` }
+                    });
+                    const d = await r.json();
+                    const ngnObj = d?.data?.find?.((b: any) => b.currency === 'NGN') || d?.data?.[0];
+                    psBal = ngnObj ? (parseFloat(String(ngnObj.balance || 0)) / 100) : 0;
+                    psMsg = d?.status === true ? 'ok' : String(d?.message || `HTTP ${r.status}`);
+                } catch (e: any) {
+                    psMsg = e?.message || 'fetch_error';
+                }
+            }
+
+            return new Response(JSON.stringify({
+                success: true,
+                transfer_provider: transferProvider,
+                has_flw_key: Boolean(flwKey),
+                flw_ngn_balance: flwBal,
+                flw_status_msg: flwMsg,
+                has_paystack_key: Boolean(psKey),
+                paystack_ngn_balance: psBal,
+                paystack_status_msg: psMsg,
+            }), { headers: { "Content-Type": "application/json", ...corsHeaders } });
+        }
+
         // --- ACTION: EXECUTE LIVE BANK TRANSFER (FLUTTERWAVE / PAYSTACK) ---
         if (parsedPayload && (parsedPayload.action === 'execute_bank_transfer' || parsedPayload.action === 'disburse_bank_transfer')) {
             // Verify and extract authenticated user ID from JWT if available for maximum security
@@ -1722,11 +1782,13 @@ $$ language plpgsql security definer;
                     if (paystackSecret && paystackSecret.startsWith('sk_')) {
                         console.log("[Flutterwave Transfer] Payout exception caught, initiating failover to Paystack...");
                     } else {
+                        diagNotes.push(`FLW Exception: ${flwErr?.message || 'unknown'}`);
                         return new Response(JSON.stringify({
                             success: false,
                             dispatched: false,
                             error_code: "SETTLEMENT_CHANNEL_MAINTENANCE",
-                            message: "Interbank settlement service is temporarily undergoing routine channel maintenance. Please try again in a few moments. Your wallet was NOT charged."
+                            message: "Interbank settlement service is temporarily undergoing routine channel maintenance. Please try again in a few moments. Your wallet was NOT charged." + formatAdminDiag(),
+                            ...(isAdminCaller ? { admin_diagnostic: diagNotes.join(' | ') } : {})
                         }), {
                             headers: { "Content-Type": "application/json", ...corsHeaders }
                         });
@@ -1736,12 +1798,14 @@ $$ language plpgsql security definer;
 
             // ROUTE B: PAYSTACK TRANSFER (FALLBACK OR EXPLICIT)
             if (!paystackSecret || !paystackSecret.startsWith('sk_')) {
+                diagNotes.push('Paystack key missing or invalid');
                 console.error("[Transfer Error] Neither Flutterwave nor Paystack could disburse. Transfer safely stopped.");
                 return new Response(JSON.stringify({ 
                     success: false, 
                     dispatched: false,
                     error_code: "SETTLEMENT_CHANNEL_MAINTENANCE",
-                    message: "Interbank settlement service is temporarily undergoing routine channel maintenance. Please try again in a few moments. Your wallet was NOT charged." 
+                    message: "Interbank settlement service is temporarily undergoing routine channel maintenance. Please try again in a few moments. Your wallet was NOT charged." + formatAdminDiag(),
+                    ...(isAdminCaller ? { admin_diagnostic: diagNotes.join(' | ') } : {})
                 }), {
                     headers: { "Content-Type": "application/json", ...corsHeaders }
                 });
@@ -1804,7 +1868,7 @@ $$ language plpgsql security definer;
                         success: false,
                         dispatched: false,
                         error_code: "SETTLEMENT_CHANNEL_MAINTENANCE",
-                        message: userSafeMsg,
+                        message: userSafeMsg + formatAdminDiag(),
                         ...(isAdminCaller ? { admin_diagnostic: diagNotes.join(' | ') } : {})
                     }), {
                         headers: { "Content-Type": "application/json", ...corsHeaders }
@@ -1848,7 +1912,7 @@ $$ language plpgsql security definer;
                         success: false,
                         dispatched: false,
                         error_code: "SETTLEMENT_CHANNEL_MAINTENANCE",
-                        message: userSafeMsg,
+                        message: userSafeMsg + formatAdminDiag(),
                         ...(isAdminCaller ? { admin_diagnostic: diagNotes.join(' | ') } : {})
                     }), {
                         headers: { "Content-Type": "application/json", ...corsHeaders }
