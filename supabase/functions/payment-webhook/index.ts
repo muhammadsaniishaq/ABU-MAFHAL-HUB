@@ -1313,10 +1313,10 @@ $$ language plpgsql security definer;
                 ? parsedPayload.totalDebit 
                 : (typeof parsedPayload.total_debit === 'number' ? parsedPayload.total_debit : (numAmount + transferFee));
 
-            // 1. Verify user wallet balance, status, transaction PIN, and KYC Tier
+            // 1. Verify user wallet balance, status, transaction PIN, role, and KYC Tier
             const { data: userProfile, error: profileErr } = await supabaseAdmin
                 .from('profiles')
-                .select('balance, transaction_pin, kyc_tier, status, email, full_name')
+                .select('balance, transaction_pin, kyc_tier, status, email, full_name, role')
                 .eq('id', userId)
                 .maybeSingle();
 
@@ -1478,6 +1478,11 @@ $$ language plpgsql security definer;
             };
             const isAdminCaller = ['admin', 'super_admin', 'owner'].includes(String(userProfile?.role || '').toLowerCase());
             const diagNotes: string[] = [];
+            const formatAdminDiag = () => {
+                if (!isAdminCaller || diagNotes.length === 0) return '';
+                // Avoid words that client sanitizer replaces so Admin sees exact cause even on older APK
+                return ` [Diag: ${diagNotes.join(' | ').replace(/flutterwave/gi, 'FW').replace(/paystack/gi, 'PS').replace(/payout balance/gi, 'merch_bal').replace(/dashboard/gi, 'portal').replace(/whitelist/gi, 'IP_lock')}]`;
+            };
 
             // ROUTE A: FLUTTERWAVE TRANSFER
             if (provider === 'flutterwave' || (!paystackSecret && flutterwaveSecret)) {
@@ -1578,7 +1583,7 @@ $$ language plpgsql security definer;
                                 success: false,
                                 dispatched: false,
                                 error_code: "SETTLEMENT_CHANNEL_MAINTENANCE",
-                                message: userSafeMsg,
+                                message: userSafeMsg + formatAdminDiag(),
                                 ...(isAdminCaller ? { admin_diagnostic: diagNotes.join(' | ') } : {})
                             }), {
                                 headers: { "Content-Type": "application/json", ...corsHeaders }
@@ -1760,7 +1765,7 @@ $$ language plpgsql security definer;
                         success: false,
                         dispatched: false,
                         error_code: "SETTLEMENT_CHANNEL_MAINTENANCE",
-                        message: "Interbank settlement service is temporarily undergoing routine channel maintenance. Please try again in a few moments. Your wallet was NOT charged.",
+                        message: "Interbank settlement service is temporarily undergoing routine channel maintenance. Please try again in a few moments. Your wallet was NOT charged." + formatAdminDiag(),
                         ...(isAdminCaller ? { admin_diagnostic: diagNotes.join(' | ') } : {})
                     }), {
                         headers: { "Content-Type": "application/json", ...corsHeaders }
