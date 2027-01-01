@@ -28,12 +28,15 @@ import {
   registerSeasonalBurstHandlers,
 } from '../services/seasonalEngine';
 
+type FireworkPattern = 'chrysanthemum' | 'willow' | 'peony_double';
+
 interface FireworkRocket {
   id: number;
   x: number;
   startY: number;
-  apexY: number;
   color: string;
+  driftX: number;
+  animX: Animated.Value;
   animY: Animated.Value;
   animOpacity: Animated.Value;
   animScaleY: Animated.Value;
@@ -46,6 +49,7 @@ interface CoreFlash {
   color: string;
   animScale: Animated.Value;
   animOpacity: Animated.Value;
+  animRotate: Animated.Value;
 }
 
 interface BurstParticle {
@@ -54,8 +58,9 @@ interface BurstParticle {
   y: number;
   color: string;
   size: number;
+  length: number;
   angleDeg: number;
-  shape: 'streak' | 'star' | 'glitter' | 'ember';
+  shape: 'willow_streak' | 'star' | 'crackle' | 'ember';
   animX: Animated.Value;
   animY: Animated.Value;
   animScale: Animated.Value;
@@ -80,6 +85,10 @@ interface SeasonalOverlayProps {
   isPreviewStage?: boolean;
   stageWidth?: number;
   stageHeight?: number;
+  /** Increment to trigger a choreographed firework show inside the preview stage */
+  previewFireSignal?: number;
+  /** Optional tap coordinate inside preview stage */
+  previewTapPoint?: { x: number; y: number; seq: number } | null;
 }
 
 function getAmbientCount(intensity: AnimationIntensity, isPreview: boolean): number {
@@ -89,11 +98,11 @@ function getAmbientCount(intensity: AnimationIntensity, isPreview: boolean): num
 
 function getBurstSpec(intensity: AnimationIntensity, isPreview: boolean) {
   if (isPreview) {
-    return { outerCount: 12, innerCount: 6, radius: 52 };
+    return { outerCount: 14, innerCount: 8, crackleCount: 6, radius: 58 };
   }
-  if (intensity === 'low') return { outerCount: 12, innerCount: 6, radius: 85 };
-  if (intensity === 'high') return { outerCount: 20, innerCount: 10, radius: 138 };
-  return { outerCount: 16, innerCount: 8, radius: 112 };
+  if (intensity === 'low') return { outerCount: 14, innerCount: 6, crackleCount: 5, radius: 92 };
+  if (intensity === 'high') return { outerCount: 22, innerCount: 10, crackleCount: 10, radius: 148 };
+  return { outerCount: 18, innerCount: 8, crackleCount: 8, radius: 122 };
 }
 
 // ─── Islamic Crescent Moon & Swinging Fanous Lanterns SVG ─────────────────────
@@ -155,12 +164,31 @@ function SparkleStarSVG({ color = '#FDE047', size = 14 }: { color?: string; size
   );
 }
 
+function StarburstFlareSVG({ color = '#FDE047', size = 44 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 48 48">
+      <Path
+        d="M24 2 L26.5 19.5 L44 24 L26.5 28.5 L24 46 L21.5 28.5 L4 24 L21.5 19.5 Z"
+        fill="#FFFFFF"
+        opacity="0.92"
+      />
+      <Path
+        d="M10 10 L23 21 L38 10 L27 24 L38 38 L24 27 L10 38 L21 24 Z"
+        fill={color}
+        opacity="0.72"
+      />
+    </Svg>
+  );
+}
+
 export default function SeasonalOverlay({
   previewTheme,
   previewConfig,
   isPreviewStage = false,
   stageWidth,
   stageHeight,
+  previewFireSignal = 0,
+  previewTapPoint = null,
 }: SeasonalOverlayProps) {
   const { width: winW, height: winH } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -209,6 +237,7 @@ export default function SeasonalOverlay({
   const [burstRings, setBurstRings] = useState<BurstRing[]>([]);
   const [burstParticles, setBurstParticles] = useState<BurstParticle[]>([]);
   const nextId = useRef(1);
+  const patternCounter = useRef(0);
 
   // 1. Start/stop smooth 60fps lantern sway & twinkle loops
   useEffect(() => {
@@ -297,52 +326,88 @@ export default function SeasonalOverlay({
     };
   }, [shouldAnimate, mergedConfig.enableFloatingParticles, ambientCount, ambientProgress, ambientSeeds, useNative]);
 
-  // 3. Cinematic Multi-Ring Chrysanthemum Firework Explosion at (cx, cy)
+  // 3. Cinema-Grade Multi-Pattern Air-Drag & Parabolic Gravity Explosion
   const detonateCinematicBurst = useCallback(
-    (cx: number, cy: number, isGrand = false) => {
+    (cx: number, cy: number, isGrand = false, forcedPattern?: FireworkPattern) => {
       if (!activeTheme) return;
 
-      const palette = activeTheme.particleColors?.length
+      const patterns: FireworkPattern[] = ['chrysanthemum', 'willow', 'peony_double'];
+      const pattern = forcedPattern || patterns[patternCounter.current++ % patterns.length];
+
+      const basePalette = activeTheme.particleColors?.length
         ? activeTheme.particleColors
         : ['#FDE047', '#F5B82E', '#FFFFFF', '#38BDF8', '#E2E8F0'];
 
-      const { outerCount, innerCount, radius } = getBurstSpec(mergedConfig.intensity || 'medium', isPreviewStage);
-      const scaleMult = isGrand ? 1.15 : 0.92;
+      const outerPalette =
+        pattern === 'willow'
+          ? ['#FDE047', '#F5B82E', '#FEF08A', '#FFFFFF']
+          : pattern === 'peony_double'
+          ? ['#38BDF8', '#E2E8F0', '#FFFFFF', '#60A5FA']
+          : basePalette;
 
-      // A. Brilliant White-Gold Core Flash Bloom
+      const innerPalette =
+        pattern === 'peony_double'
+          ? ['#FDE047', '#F5B82E', '#FFFFFF']
+          : ['#FFFFFF', '#FDE047', '#E2E8F0'];
+
+      const { outerCount, innerCount, crackleCount, radius } = getBurstSpec(
+        mergedConfig.intensity || 'medium',
+        isPreviewStage
+      );
+      const scaleMult = isGrand ? 1.16 : 0.88;
+
+      // A. Starburst Core Flash Bloom (Incandescent Detonation Center)
       const flashId = nextId.current++;
-      const flashScale = new Animated.Value(0.2);
-      const flashOpacity = new Animated.Value(0.95);
+      const flashScale = new Animated.Value(0.18);
+      const flashOpacity = new Animated.Value(1);
+      const flashRotate = new Animated.Value(0);
       setFlashes((prev) => [
         ...prev.slice(-3),
-        { id: flashId, x: cx, y: cy, color: activeTheme.accentGold || '#FDE047', animScale: flashScale, animOpacity: flashOpacity },
+        {
+          id: flashId,
+          x: cx,
+          y: cy,
+          color: activeTheme.accentGold || '#FDE047',
+          animScale: flashScale,
+          animOpacity: flashOpacity,
+          animRotate: flashRotate,
+        },
       ]);
       Animated.parallel([
         Animated.timing(flashScale, {
-          toValue: isPreviewStage ? 1.8 : 2.8,
-          duration: 300,
-          easing: Easing.out(Easing.cubic),
+          toValue: isPreviewStage ? 1.9 : 2.9,
+          duration: 340,
+          easing: Easing.out(Easing.exp),
           useNativeDriver: useNative,
         }),
-        Animated.timing(flashOpacity, {
-          toValue: 0,
-          duration: 300,
+        Animated.timing(flashRotate, {
+          toValue: 45,
+          duration: 340,
           easing: Easing.out(Easing.quad),
           useNativeDriver: useNative,
         }),
+        Animated.sequence([
+          Animated.delay(70),
+          Animated.timing(flashOpacity, {
+            toValue: 0,
+            duration: 270,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: useNative,
+          }),
+        ]),
       ]).start(() => {
         setFlashes((prev) => prev.filter((f) => f.id !== flashId));
       });
 
-      // B. Dual Concentric Shockwave Rings (Inner 24K Gold + Outer Silver Halo)
+      // B. Dual Concentric Shockwave Rings (Outer Gold + Crisp Inner White)
       const ringSpecs = [
-        { color: activeTheme.accentGold || '#FDE047', toScale: isPreviewStage ? 2.2 : 3.4, dur: 520, bw: 2.2 },
-        { color: '#FFFFFF', toScale: isPreviewStage ? 1.5 : 2.3, dur: 400, bw: 1.4 },
+        { color: outerPalette[0], toScale: isPreviewStage ? 2.3 : 3.6, dur: 580, bw: 2.2 },
+        { color: '#FFFFFF', toScale: isPreviewStage ? 1.55 : 2.4, dur: 420, bw: 1.4 },
       ];
       ringSpecs.forEach((rs) => {
         const ringId = nextId.current++;
-        const animScale = new Animated.Value(0.22);
-        const animOpacity = new Animated.Value(0.88);
+        const animScale = new Animated.Value(0.2);
+        const animOpacity = new Animated.Value(0.86);
         setBurstRings((prev) => [
           ...prev.slice(-5),
           { id: ringId, x: cx, y: cy, color: rs.color, borderWidth: rs.bw, animScale, animOpacity },
@@ -351,7 +416,7 @@ export default function SeasonalOverlay({
           Animated.timing(animScale, {
             toValue: rs.toScale,
             duration: rs.dur,
-            easing: Easing.out(Easing.cubic),
+            easing: Easing.out(Easing.exp),
             useNativeDriver: useNative,
           }),
           Animated.timing(animOpacity, {
@@ -365,20 +430,28 @@ export default function SeasonalOverlay({
         });
       });
 
-      // C. Outer Chrysanthemum Ring (Oriented Luminous Spark Streaks with Gravity Arc)
       const batch: BurstParticle[] = [];
+
+      // C. Layer 1 — Outer Streamers with True Air-Drag Exponential Out + Parabolic Willow Gravity
+      const willowDrop = pattern === 'willow' ? (isPreviewStage ? 58 : 128) : isPreviewStage ? 36 : 82;
+      const baseDur = pattern === 'willow' ? 1220 : 940;
+
       for (let i = 0; i < outerCount; i++) {
         const id = nextId.current++;
-        const angleRad = (Math.PI * 2 * i) / outerCount + (Math.random() * 0.14 - 0.07);
+        const jitter = (Math.random() - 0.5) * 0.16;
+        const angleRad = (Math.PI * 2 * i) / outerCount + jitter;
         const angleDeg = (angleRad * 180) / Math.PI;
-        const dist = radius * scaleMult * (0.78 + Math.random() * 0.34);
-        const tx = Math.cos(angleRad) * dist;
-        const ty = Math.sin(angleRad) * dist;
-        const gravityDrop = (isPreviewStage ? 34 : 78) + Math.random() * 28;
+        const dist = radius * scaleMult * (0.82 + Math.random() * 0.32);
+
+        // Air-drag peak position + gentle horizontal drift as it cascades
+        const peakX = Math.cos(angleRad) * dist;
+        const peakY = Math.sin(angleRad) * dist;
+        const finalX = peakX * 1.12;
+        const gravityY = peakY + willowDrop * (0.82 + Math.random() * 0.36);
 
         const animX = new Animated.Value(0);
         const animY = new Animated.Value(0);
-        const animScale = new Animated.Value(0.35);
+        const animScale = new Animated.Value(0.25);
         const animOpacity = new Animated.Value(1);
         const animRotate = new Animated.Value(0);
 
@@ -386,10 +459,11 @@ export default function SeasonalOverlay({
           id,
           x: cx,
           y: cy,
-          color: palette[i % palette.length],
-          size: isPreviewStage ? 10 : 14,
+          color: outerPalette[i % outerPalette.length],
+          size: isPreviewStage ? 9 : 12.5,
+          length: pattern === 'willow' ? (isPreviewStage ? 18 : 26) : isPreviewStage ? 13 : 19,
           angleDeg,
-          shape: i % 3 === 0 ? 'star' : 'streak',
+          shape: i % 4 === 0 ? 'star' : 'willow_streak',
           animX,
           animY,
           animScale,
@@ -397,47 +471,64 @@ export default function SeasonalOverlay({
           animRotate,
         });
 
-        const dur = 860 + Math.random() * 340;
+        const dur = baseDur + Math.random() * 320;
+        const expandDur = dur * 0.36;
+        const fallDur = dur * 0.64;
+
         Animated.parallel([
+          // Dynamic stretch on detonation, tapering into a delicate glowing ember
           Animated.sequence([
             Animated.timing(animScale, {
-              toValue: 1.2,
-              duration: 140,
-              easing: Easing.out(Easing.cubic),
+              toValue: 1.28,
+              duration: 130,
+              easing: Easing.out(Easing.exp),
               useNativeDriver: useNative,
             }),
             Animated.timing(animScale, {
-              toValue: 0.35,
-              duration: dur - 140,
-              easing: Easing.in(Easing.quad),
+              toValue: 0.32,
+              duration: dur - 130,
+              easing: Easing.inOut(Easing.quad),
               useNativeDriver: useNative,
             }),
           ]),
+          // Exponential air-drag on X (explosive burst → weightless deceleration)
           Animated.timing(animX, {
-            toValue: tx,
+            toValue: finalX,
             duration: dur,
-            easing: Easing.out(Easing.cubic),
+            easing: Easing.out(Easing.exp),
             useNativeDriver: useNative,
           }),
+          // Smooth parabolic Y arc (radial burst → peak → willow gravity cascade)
           Animated.sequence([
             Animated.timing(animY, {
-              toValue: ty,
-              duration: dur * 0.42,
+              toValue: peakY,
+              duration: expandDur,
               easing: Easing.out(Easing.cubic),
               useNativeDriver: useNative,
             }),
             Animated.timing(animY, {
-              toValue: ty + gravityDrop,
-              duration: dur * 0.58,
+              toValue: gravityY,
+              duration: fallDur,
               easing: Easing.in(Easing.quad),
               useNativeDriver: useNative,
             }),
           ]),
+          // Gentle twinkle fade-out during cascade
           Animated.sequence([
-            Animated.delay(dur * 0.45),
+            Animated.delay(dur * 0.42),
+            Animated.timing(animOpacity, {
+              toValue: 0.52,
+              duration: dur * 0.14,
+              useNativeDriver: useNative,
+            }),
+            Animated.timing(animOpacity, {
+              toValue: 0.92,
+              duration: dur * 0.1,
+              useNativeDriver: useNative,
+            }),
             Animated.timing(animOpacity, {
               toValue: 0,
-              duration: dur * 0.55,
+              duration: dur * 0.34,
               easing: Easing.in(Easing.quad),
               useNativeDriver: useNative,
             }),
@@ -447,18 +538,18 @@ export default function SeasonalOverlay({
         });
       }
 
-      // D. Inner Glitter Crown (Delayed Shimmering Gold & White Embers)
+      // D. Layer 2 — Inner Luminous Crown (Delayed Secondary Bloom)
       for (let j = 0; j < innerCount; j++) {
         const id = nextId.current++;
-        const angleRad = (Math.PI * 2 * j) / innerCount + 0.25;
-        const dist = radius * scaleMult * (0.36 + Math.random() * 0.24);
+        const angleRad = (Math.PI * 2 * j) / innerCount + 0.22;
+        const dist = radius * scaleMult * (0.4 + Math.random() * 0.2);
         const tx = Math.cos(angleRad) * dist;
         const ty = Math.sin(angleRad) * dist;
-        const drop = isPreviewStage ? 26 : 58;
+        const drop = isPreviewStage ? 28 : 64;
 
         const animX = new Animated.Value(0);
         const animY = new Animated.Value(0);
-        const animScale = new Animated.Value(0.2);
+        const animScale = new Animated.Value(0.15);
         const animOpacity = new Animated.Value(1);
         const animRotate = new Animated.Value(0);
 
@@ -466,10 +557,11 @@ export default function SeasonalOverlay({
           id,
           x: cx,
           y: cy,
-          color: j % 2 === 0 ? '#FFFFFF' : '#FDE047',
-          size: isPreviewStage ? 7 : 9.5,
+          color: innerPalette[j % innerPalette.length],
+          size: isPreviewStage ? 7.5 : 10,
+          length: 10,
           angleDeg: 0,
-          shape: j % 2 === 0 ? 'glitter' : 'ember',
+          shape: j % 2 === 0 ? 'star' : 'ember',
           animX,
           animY,
           animScale,
@@ -477,51 +569,52 @@ export default function SeasonalOverlay({
           animRotate,
         });
 
-        const dur = 980 + Math.random() * 280;
+        const dur = 980 + Math.random() * 260;
         Animated.parallel([
           Animated.sequence([
-            Animated.delay(60),
+            Animated.delay(55),
             Animated.timing(animScale, {
-              toValue: 1.15,
-              duration: 180,
+              toValue: 1.18,
+              duration: 160,
+              easing: Easing.out(Easing.back(1.4)),
               useNativeDriver: useNative,
             }),
             Animated.timing(animScale, {
               toValue: 0.25,
-              duration: dur - 240,
+              duration: dur - 215,
               useNativeDriver: useNative,
             }),
           ]),
           Animated.timing(animX, {
             toValue: tx,
             duration: dur,
-            easing: Easing.out(Easing.cubic),
+            easing: Easing.out(Easing.exp),
             useNativeDriver: useNative,
           }),
           Animated.sequence([
             Animated.timing(animY, {
               toValue: ty,
-              duration: dur * 0.38,
+              duration: dur * 0.36,
               easing: Easing.out(Easing.cubic),
               useNativeDriver: useNative,
             }),
             Animated.timing(animY, {
               toValue: ty + drop,
-              duration: dur * 0.62,
+              duration: dur * 0.64,
               easing: Easing.in(Easing.quad),
               useNativeDriver: useNative,
             }),
           ]),
           Animated.timing(animRotate, {
-            toValue: 220,
+            toValue: (j % 2 === 0 ? 1 : -1) * 240,
             duration: dur,
             useNativeDriver: useNative,
           }),
           Animated.sequence([
-            Animated.delay(dur * 0.5),
+            Animated.delay(dur * 0.48),
             Animated.timing(animOpacity, {
               toValue: 0,
-              duration: dur * 0.5,
+              duration: dur * 0.52,
               useNativeDriver: useNative,
             }),
           ]),
@@ -530,42 +623,110 @@ export default function SeasonalOverlay({
         });
       }
 
-      setBurstParticles((prev) => [...prev.slice(-36), ...batch]);
+      // E. Layer 3 — Secondary Strobe Crackle Glitter (Twinkling Diamond Finale)
+      for (let k = 0; k < crackleCount; k++) {
+        const id = nextId.current++;
+        const angleRad = Math.random() * Math.PI * 2;
+        const dist = radius * scaleMult * (0.55 + Math.random() * 0.52);
+        const cx2 = cx + Math.cos(angleRad) * dist;
+        const cy2 = cy + Math.sin(angleRad) * dist;
+
+        const animX = new Animated.Value(0);
+        const animY = new Animated.Value(0);
+        const animScale = new Animated.Value(0.1);
+        const animOpacity = new Animated.Value(0);
+        const animRotate = new Animated.Value(0);
+
+        batch.push({
+          id,
+          x: cx2,
+          y: cy2,
+          color: k % 2 === 0 ? '#FFFFFF' : '#FDE047',
+          size: isPreviewStage ? 7 : 9,
+          length: 8,
+          angleDeg: 0,
+          shape: 'crackle',
+          animX,
+          animY,
+          animScale,
+          animOpacity,
+          animRotate,
+        });
+
+        const delayMs = 240 + Math.random() * 220;
+        const driftX = (Math.random() - 0.5) * 18;
+        const driftY = isPreviewStage ? 22 : 46;
+
+        Animated.sequence([
+          Animated.delay(delayMs),
+          Animated.parallel([
+            Animated.timing(animX, { toValue: driftX, duration: 540, useNativeDriver: useNative }),
+            Animated.timing(animY, { toValue: driftY, duration: 540, easing: Easing.in(Easing.quad), useNativeDriver: useNative }),
+            Animated.sequence([
+              Animated.timing(animScale, { toValue: 1.25, duration: 110, useNativeDriver: useNative }),
+              Animated.timing(animScale, { toValue: 0.4, duration: 430, useNativeDriver: useNative }),
+            ]),
+            // Authentic strobe crackle shimmer (flash → dim → flash → fade)
+            Animated.sequence([
+              Animated.timing(animOpacity, { toValue: 1, duration: 80, useNativeDriver: useNative }),
+              Animated.timing(animOpacity, { toValue: 0.2, duration: 100, useNativeDriver: useNative }),
+              Animated.timing(animOpacity, { toValue: 0.95, duration: 90, useNativeDriver: useNative }),
+              Animated.timing(animOpacity, { toValue: 0, duration: 270, useNativeDriver: useNative }),
+            ]),
+          ]),
+        ]).start(() => {
+          setBurstParticles((prev) => prev.filter((p) => p.id !== id));
+        });
+      }
+
+      setBurstParticles((prev) => [...prev.slice(-42), ...batch]);
     },
     [activeTheme, mergedConfig.intensity, isPreviewStage, useNative]
   );
 
-  // 4. Launch Ascending Rocket Trail → Detonate at Apex
+  // 4. Launch Ascending Curved Rocket with Glowing Tail → Detonate at Apex
   const launchCinematicRocket = useCallback(
-    (targetX: number, apexY: number) => {
+    (targetX: number, apexY: number, forcedPattern?: FireworkPattern) => {
       if (!activeTheme) return;
-      const startY = Math.min(H - 20, apexY + (isPreviewStage ? 78 : 165));
+      const startY = Math.min(H - 18, apexY + (isPreviewStage ? 84 : 185));
+      const driftX = (Math.random() - 0.5) * (isPreviewStage ? 18 : 34);
+      const startX = targetX - driftX;
       const rocketId = nextId.current++;
+
+      const animX = new Animated.Value(0);
       const animY = new Animated.Value(0);
-      const animOpacity = new Animated.Value(0.95);
-      const animScaleY = new Animated.Value(0.7);
+      const animOpacity = new Animated.Value(0.96);
+      const animScaleY = new Animated.Value(0.65);
       const rocketColor = activeTheme.accentGold || '#FDE047';
 
       setRockets((prev) => [
         ...prev.slice(-3),
-        { id: rocketId, x: targetX, startY, apexY, color: rocketColor, animY, animOpacity, animScaleY },
+        { id: rocketId, x: startX, startY, color: rocketColor, driftX, animX, animY, animOpacity, animScaleY },
       ]);
 
-      const travelDist = apexY - startY; // negative (upward)
+      const travelY = apexY - startY;
+      const flightMs = isPreviewStage ? 290 : 370;
+
       Animated.parallel([
+        Animated.timing(animX, {
+          toValue: driftX,
+          duration: flightMs,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: useNative,
+        }),
         Animated.timing(animY, {
-          toValue: travelDist,
-          duration: isPreviewStage ? 270 : 340,
+          toValue: travelY,
+          duration: flightMs,
           easing: Easing.out(Easing.cubic),
           useNativeDriver: useNative,
         }),
         Animated.timing(animScaleY, {
-          toValue: 1.35,
-          duration: isPreviewStage ? 270 : 340,
+          toValue: 1.45,
+          duration: flightMs,
           useNativeDriver: useNative,
         }),
         Animated.sequence([
-          Animated.delay(isPreviewStage ? 200 : 260),
+          Animated.delay(flightMs - 90),
           Animated.timing(animOpacity, {
             toValue: 0,
             duration: 90,
@@ -574,13 +735,13 @@ export default function SeasonalOverlay({
         ]),
       ]).start(() => {
         setRockets((prev) => prev.filter((r) => r.id !== rocketId));
-        detonateCinematicBurst(targetX, apexY, true);
+        detonateCinematicBurst(targetX, apexY, true, forcedPattern);
       });
     },
     [activeTheme, H, isPreviewStage, useNative, detonateCinematicBurst]
   );
 
-  // 5. Instant Interactive Tap Burst (fires right from tapped button!)
+  // 5. Snappy Interactive Tap Burst (Right at Tapped Button Coordinates)
   const spawnTapBurst = useCallback(
     (originX?: number, originY?: number, force = false) => {
       if (!activeTheme) return;
@@ -597,17 +758,17 @@ export default function SeasonalOverlay({
     [activeTheme, shouldAnimate, mergedConfig.enableButtonEffects, isPreviewStage, W, H, detonateCinematicBurst]
   );
 
-  // 6. Choreographed 3-Rocket Grand Sky Salute
+  // 6. Choreographed 3-Pattern Luxury Sky Salute (Chrysanthemum → Willow → Double Peony)
   const spawnFireworkShow = useCallback(() => {
     if (!activeTheme) return;
     if (!mergedConfig.enableFireworks && !isPreviewStage) return;
-    launchCinematicRocket(W * 0.5, isPreviewStage ? H * 0.30 : Math.max(insets.top + 105, 130));
+    launchCinematicRocket(W * 0.5, isPreviewStage ? H * 0.28 : Math.max(insets.top + 100, 128), 'chrysanthemum');
     setTimeout(() => {
-      launchCinematicRocket(W * 0.24, isPreviewStage ? H * 0.38 : Math.max(insets.top + 155, 180));
-    }, 220);
+      launchCinematicRocket(W * 0.24, isPreviewStage ? H * 0.36 : Math.max(insets.top + 150, 178), 'willow');
+    }, 240);
     setTimeout(() => {
-      launchCinematicRocket(W * 0.76, isPreviewStage ? H * 0.36 : Math.max(insets.top + 145, 170));
-    }, 440);
+      launchCinematicRocket(W * 0.76, isPreviewStage ? H * 0.34 : Math.max(insets.top + 140, 168), 'peony_double');
+    }, 480);
   }, [activeTheme, mergedConfig.enableFireworks, isPreviewStage, launchCinematicRocket, W, H, insets.top]);
 
   // Register global tap-burst & grand show handlers for main overlay
@@ -617,7 +778,19 @@ export default function SeasonalOverlay({
     return () => registerSeasonalBurstHandlers(null, null);
   }, [isPreviewStage, spawnTapBurst, spawnFireworkShow]);
 
-  // Periodic ambient cinematic rocket launch when fireworks are enabled (battery-friendly interval)
+  // Trigger choreographed show inside Admin preview stage when requested
+  useEffect(() => {
+    if (!isPreviewStage || previewFireSignal <= 0) return;
+    spawnFireworkShow();
+  }, [isPreviewStage, previewFireSignal, spawnFireworkShow]);
+
+  // Trigger tap burst at exact tap coordinates inside Admin preview stage
+  useEffect(() => {
+    if (!isPreviewStage || !previewTapPoint) return;
+    detonateCinematicBurst(previewTapPoint.x, previewTapPoint.y, true);
+  }, [isPreviewStage, previewTapPoint, detonateCinematicBurst]);
+
+  // Periodic ambient cinematic rocket launch when fireworks are enabled
   useEffect(() => {
     if (!shouldAnimate || !mergedConfig.enableFireworks || !activeTheme) return;
     const isFireworkStyle =
@@ -627,7 +800,7 @@ export default function SeasonalOverlay({
       isPreviewStage;
     if (!isFireworkStyle) return;
 
-    const intervalMs = isPreviewStage ? 3200 : mergedConfig.intensity === 'high' ? 7500 : 12000;
+    const intervalMs = isPreviewStage ? 3100 : mergedConfig.intensity === 'high' ? 7000 : 11500;
     const timer = setInterval(() => {
       const rx = W * (0.2 + Math.random() * 0.6);
       const ry = isPreviewStage
@@ -739,41 +912,53 @@ export default function SeasonalOverlay({
           );
         })}
 
-      {/* 3. Ascending Cinematic Rocket Trails */}
+      {/* 3. Ascending Curved Rocket Trails */}
       {rockets.map((r) => (
         <Animated.View
           key={`rkt-${r.id}`}
           style={[
             styles.rocketWrap,
             {
-              left: r.x - 2,
+              left: r.x - 2.5,
               top: r.startY,
               opacity: r.animOpacity,
-              transform: [{ translateY: r.animY }, { scaleY: r.animScaleY }],
+              transform: [
+                { translateX: r.animX },
+                { translateY: r.animY },
+                { scaleY: r.animScaleY },
+              ],
             },
           ]}
         >
           <View style={styles.rocketHead} />
           <View style={[styles.rocketTail, { backgroundColor: r.color }]} />
+          <View style={styles.rocketTailFade} />
         </Animated.View>
       ))}
 
-      {/* 4. Brilliant Core Flash Blooms */}
-      {flashes.map((f) => (
-        <Animated.View
-          key={`fl-${f.id}`}
-          style={[
-            styles.coreFlash,
-            {
-              left: f.x - 16,
-              top: f.y - 16,
-              backgroundColor: f.color,
-              opacity: f.animOpacity,
-              transform: [{ scale: f.animScale }],
-            },
-          ]}
-        />
-      ))}
+      {/* 4. Starburst Detonation Core Flashes */}
+      {flashes.map((f) => {
+        const rot = f.animRotate.interpolate({
+          inputRange: [0, 45],
+          outputRange: ['0deg', '45deg'],
+        });
+        return (
+          <Animated.View
+            key={`fl-${f.id}`}
+            style={[
+              styles.coreFlashWrap,
+              {
+                left: f.x - 22,
+                top: f.y - 22,
+                opacity: f.animOpacity,
+                transform: [{ scale: f.animScale }, { rotate: rot }],
+              },
+            ]}
+          >
+            <StarburstFlareSVG color={f.color} size={44} />
+          </Animated.View>
+        );
+      })}
 
       {/* 5. Dual Concentric Shockwave Rings */}
       {burstRings.map((ring) => (
@@ -793,10 +978,10 @@ export default function SeasonalOverlay({
         />
       ))}
 
-      {/* 6. Multi-Ring Chrysanthemum Spark Streaks, Stars & Glitter Embers */}
+      {/* 6. Parabolic Willow Streamers, Stars, Embers & Strobe Crackle Glitter */}
       {burstParticles.map((p) => {
         const dynRotate =
-          p.shape === 'streak'
+          p.shape === 'willow_streak'
             ? `${p.angleDeg.toFixed(0)}deg`
             : p.animRotate.interpolate({
                 inputRange: [-360, 360],
@@ -821,14 +1006,24 @@ export default function SeasonalOverlay({
               },
             ]}
           >
-            {p.shape === 'streak' ? (
+            {p.shape === 'willow_streak' ? (
               <View style={styles.streakWrap}>
                 <View
                   style={{
-                    width: p.size * 1.45,
+                    width: p.length * 0.45,
+                    height: 2,
+                    borderRadius: 1,
+                    backgroundColor: p.color,
+                    opacity: 0.45,
+                  }}
+                />
+                <View
+                  style={{
+                    width: p.length * 0.7,
                     height: 3.2,
                     borderRadius: 2,
                     backgroundColor: p.color,
+                    marginLeft: -2,
                     shadowColor: p.color,
                     shadowOffset: { width: 0, height: 0 },
                     shadowOpacity: 0.95,
@@ -837,18 +1032,18 @@ export default function SeasonalOverlay({
                 />
                 <View style={styles.streakTip} />
               </View>
-            ) : p.shape === 'star' || p.shape === 'glitter' ? (
+            ) : p.shape === 'star' || p.shape === 'crackle' ? (
               <SparkleStarSVG color={p.color} size={p.size} />
             ) : (
               <View
                 style={{
-                  width: p.size * 0.75,
-                  height: p.size * 0.75,
+                  width: p.size * 0.72,
+                  height: p.size * 0.72,
                   borderRadius: p.size,
                   backgroundColor: p.color,
                   shadowColor: p.color,
                   shadowOffset: { width: 0, height: 0 },
-                  shadowOpacity: 0.9,
+                  shadowOpacity: 0.95,
                   shadowRadius: 4,
                 }}
               />
@@ -899,31 +1094,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   rocketHead: {
-    width: 4.5,
-    height: 4.5,
-    borderRadius: 2.25,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
     backgroundColor: '#FFFFFF',
     shadowColor: '#FDE047',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 1,
-    shadowRadius: 6,
+    shadowRadius: 7,
   },
   rocketTail: {
-    width: 2.2,
-    height: 24,
-    borderBottomLeftRadius: 2,
-    borderBottomRightRadius: 2,
-    opacity: 0.85,
+    width: 2.4,
+    height: 20,
+    borderRadius: 2,
+    opacity: 0.9,
   },
-  coreFlash: {
+  rocketTailFade: {
+    width: 1.4,
+    height: 12,
+    borderRadius: 1,
+    backgroundColor: '#F59E0B',
+    opacity: 0.4,
+    marginTop: -2,
+  },
+  coreFlashWrap: {
     position: 'absolute',
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    shadowColor: '#FFFFFF',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.95,
-    shadowRadius: 14,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   ring: {
     position: 'absolute',
@@ -939,10 +1138,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   streakTip: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
+    width: 4.5,
+    height: 4.5,
+    borderRadius: 2.25,
     backgroundColor: '#FFFFFF',
     marginLeft: -2,
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 1,
+    shadowRadius: 4,
   },
 });

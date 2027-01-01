@@ -36,7 +36,6 @@ import {
   resolveSeasonalState,
   saveRemoteSeasonalConfig,
   triggerSeasonalFireworkShow,
-  triggerSeasonalTapBurst,
 } from '../../services/seasonalEngine';
 import SeasonalOverlay from '../../components/SeasonalOverlay';
 import SeasonalGarlandBar from '../../components/SeasonalGarlandBar';
@@ -75,7 +74,8 @@ export default function AdminSeasonalCelebrationsScreen() {
   // Preview selection state (lets admin preview any celebration even in Auto mode)
   const [previewSelectionId, setPreviewSelectionId] = useState<BuiltInCelebrationId | 'custom'>('ramadan');
   const [previewCustomId, setPreviewCustomId] = useState<string | undefined>(undefined);
-  const [previewTapPulse, setPreviewTapPulse] = useState(0);
+  const [previewFireSignal, setPreviewFireSignal] = useState(0);
+  const [previewTapPoint, setPreviewTapPoint] = useState<{ x: number; y: number; seq: number } | null>(null);
 
   // Per-celebration Date Override editor modal
   const [dateModalTarget, setDateModalTarget] = useState<BuiltInCelebrationId | null>(null);
@@ -419,9 +419,8 @@ export default function AdminSeasonalCelebrationsScreen() {
               </View>
               <TouchableOpacity
                 onPress={() => {
-                  setPreviewTapPulse((n) => n + 1);
+                  setPreviewFireSignal((n) => n + 1);
                   triggerSeasonalFireworkShow();
-                  triggerSeasonalTapBurst(undefined, undefined, true);
                 }}
                 style={styles.testBurstBtn}
                 activeOpacity={0.82}
@@ -431,51 +430,61 @@ export default function AdminSeasonalCelebrationsScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Miniature App Preview Stage */}
-            <LinearGradient
-              colors={previewTheme.gradientColors}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.previewStage}
+            {/* Miniature App Preview Stage (Tap anywhere to fire a burst!) */}
+            <TouchableOpacity
+              activeOpacity={0.96}
+              onPress={(e) => {
+                const lx = e?.nativeEvent?.locationX ?? 160;
+                const ly = e?.nativeEvent?.locationY ?? 80;
+                setPreviewTapPoint({ x: lx, y: ly, seq: Date.now() });
+              }}
             >
-              <SeasonalOverlay
-                key={`prev-${previewTheme.id}-${previewTheme.customId || ''}-${previewTapPulse}`}
-                previewTheme={previewTheme}
-                previewConfig={config}
-                isPreviewStage
-                stageWidth={320}
-                stageHeight={200}
-              />
+              <LinearGradient
+                colors={previewTheme.gradientColors}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.previewStage}
+              >
+                <SeasonalOverlay
+                  previewTheme={previewTheme}
+                  previewConfig={config}
+                  isPreviewStage
+                  stageWidth={320}
+                  stageHeight={206}
+                  previewFireSignal={previewFireSignal}
+                  previewTapPoint={previewTapPoint}
+                />
 
-              <View style={styles.previewCenterContent}>
-                <View style={styles.previewBadge}>
-                  <Ionicons name="sparkles" size={10} color={SEASONAL_BRAND.goldBright} />
-                  <Text style={styles.previewBadgeTxt}>{previewTheme.badge}</Text>
+                <View pointerEvents="none" style={styles.previewCenterContent}>
+                  <View style={styles.previewBadge}>
+                    <Ionicons name="sparkles" size={10} color={SEASONAL_BRAND.goldBright} />
+                    <Text style={styles.previewBadgeTxt}>{previewTheme.badge}</Text>
+                  </View>
+                  <Text style={styles.previewTitle}>{previewTheme.title}</Text>
+                  <Text style={styles.previewSub} numberOfLines={2}>
+                    {previewTheme.subtitle}
+                  </Text>
                 </View>
-                <Text style={styles.previewTitle}>{previewTheme.title}</Text>
-                <Text style={styles.previewSub} numberOfLines={2}>
-                  {previewTheme.subtitle}
-                </Text>
-              </View>
 
-              {/* Simulated Bottom Navigation with Live Garland Above It */}
-              <View style={styles.previewBottomWrap}>
-                {config.enableBottomGarland && (
-                  <View style={{ marginBottom: -4 }}>
-                    <SeasonalGarlandBar previewTheme={previewTheme} forceVisible widthOverride={250} />
+                {/* Simulated Bottom Navigation with Live Garland Above It */}
+                <View pointerEvents="none" style={styles.previewBottomWrap}>
+                  {config.enableBottomGarland && (
+                    <View style={{ marginBottom: -6 }}>
+                      <SeasonalGarlandBar previewTheme={previewTheme} forceVisible widthOverride={250} variant="tabbar" />
+                    </View>
+                  )}
+                  <View style={styles.previewMiniNav}>
+                    <Ionicons name="grid" size={14} color={SEASONAL_BRAND.navyDeep} />
+                    <Ionicons name="wallet-outline" size={14} color="#64748B" />
+                    <View style={styles.previewCenterFab}>
+                      <Ionicons name="paper-plane" size={12} color={SEASONAL_BRAND.goldBright} />
+                    </View>
+                    <Ionicons name="receipt-outline" size={14} color="#64748B" />
+                    <Ionicons name="person-outline" size={14} color="#64748B" />
                   </View>
-                )}
-                <View style={styles.previewMiniNav}>
-                  <Ionicons name="grid" size={14} color={SEASONAL_BRAND.navyDeep} />
-                  <Ionicons name="wallet-outline" size={14} color="#64748B" />
-                  <View style={styles.previewCenterFab}>
-                    <Ionicons name="paper-plane" size={12} color={SEASONAL_BRAND.goldBright} />
-                  </View>
-                  <Ionicons name="receipt-outline" size={14} color="#64748B" />
-                  <Ionicons name="person-outline" size={14} color="#64748B" />
                 </View>
-              </View>
-            </LinearGradient>
+              </LinearGradient>
+            </TouchableOpacity>
           </View>
 
           {/* 3. AUTOMATIC CALENDAR DETECTION VS MANUAL OVERRIDE + MOON SIGHTING */}
