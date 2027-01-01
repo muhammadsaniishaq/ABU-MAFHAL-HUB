@@ -24,16 +24,17 @@ interface SeasonalGarlandBarProps {
   variant?: GarlandVariant;
 }
 
+// Closely matched to the luxury glowing pearl-bulb fairy lights (Gold, Sky Blue, Pearl White, Warm Amber)
 const FESTIVE_BULB_PALETTES: Record<string, string[]> = {
-  islamic_lanterns: ['#FDE047', '#FFFFFF', '#F5B82E', '#38BDF8', '#FEF08A'],
-  fireworks_gold: ['#FDE047', '#38BDF8', '#FFFFFF', '#F59E0B', '#60A5FA'],
-  festive_lights: ['#38BDF8', '#FDE047', '#FFFFFF', '#F59E0B', '#93C5FD'],
-  royal_anniversary: ['#FDE047', '#F5B82E', '#FFFFFF', '#38BDF8', '#E2E8F0'],
+  islamic_lanterns: ['#FDE047', '#FFFFFF', '#F59E0B', '#38BDF8', '#FEF08A', '#FFFFFF'],
+  fireworks_gold: ['#FDE047', '#38BDF8', '#FFFFFF', '#F59E0B', '#60A5FA', '#FEF08A'],
+  festive_lights: ['#38BDF8', '#FDE047', '#FFFFFF', '#F59E0B', '#93C5FD', '#FEF08A'],
+  royal_anniversary: ['#FDE047', '#FFFFFF', '#38BDF8', '#F59E0B', '#E2E8F0', '#FDE047'],
 };
 
 /**
  * Realistic 3D glowing string-light garland draped along the top rim of the Bottom Navigation Bar,
- * hero buttons (e.g. Fund Wallet / Deposit), or cards — inspired by luxury festive fintech fairy lights.
+ * Dashboard Balance Card, or hero buttons (e.g., Fund Wallet).
  * Strictly pointerEvents="none" — never blocks touches, taps, or navigation.
  */
 export default function SeasonalGarlandBar({
@@ -55,7 +56,7 @@ export default function SeasonalGarlandBar({
   // 3 staggered twinkle wave channels for lifelike fairy-light shimmer (60fps native driver)
   const waveA = useRef(new Animated.Value(0.45)).current;
   const waveB = useRef(new Animated.Value(1)).current;
-  const waveC = useRef(new Animated.Value(0.7)).current;
+  const waveC = useRef(new Animated.Value(0.72)).current;
 
   useEffect(() => {
     if (!shouldAnimate) {
@@ -77,7 +78,7 @@ export default function SeasonalGarlandBar({
             useNativeDriver: useNative,
           }),
           Animated.timing(val, {
-            toValue: 0.35,
+            toValue: 0.38,
             duration: d2,
             easing: Easing.inOut(Easing.sin),
             useNativeDriver: useNative,
@@ -85,9 +86,9 @@ export default function SeasonalGarlandBar({
         ])
       );
 
-    const lA = makeWave(waveA, 850, 950, 0);
-    const lB = makeWave(waveB, 900, 850, 280);
-    const lC = makeWave(waveC, 800, 900, 560);
+    const lA = makeWave(waveA, 820, 920, 0);
+    const lB = makeWave(waveB, 880, 840, 260);
+    const lC = makeWave(waveC, 780, 880, 520);
     lA.start();
     lB.start();
     lC.start();
@@ -102,12 +103,12 @@ export default function SeasonalGarlandBar({
   const barWidth =
     widthOverride ||
     (variant === 'button'
-      ? 112
+      ? 110
       : variant === 'card'
-      ? Math.max(200, winW - 64)
+      ? Math.max(220, Math.min(winW - 56, 360))
       : Math.max(220, winW - 52));
 
-  const svgHeight = variant === 'button' ? 22 : 28;
+  const svgHeight = variant === 'button' ? 24 : 30;
   const isIslamic = theme?.visualStyle === 'islamic_lanterns';
 
   const palette = useMemo(() => {
@@ -115,16 +116,15 @@ export default function SeasonalGarlandBar({
     return FESTIVE_BULB_PALETTES[theme.visualStyle] || FESTIVE_BULB_PALETTES.fireworks_gold;
   }, [theme]);
 
-  // Compute realistic scalloped cable path & bulb positions along the curve
+  // Compute realistic tightly-spaced scalloped cable & glowing pearl bulbs matching the reference design
   const { wirePath, bulbs, charms } = useMemo(() => {
-    const padX = variant === 'button' ? 6 : 10;
+    const padX = variant === 'button' ? 5 : 8;
     const usableW = barWidth - padX * 2;
-    const scallops = variant === 'button' ? 2 : 4;
+    const scallops = variant === 'button' ? 3 : 5;
     const segW = usableW / scallops;
-    const topY = variant === 'button' ? 5 : 6;
+    const topY = variant === 'button' ? 4.5 : 5.5;
     const sagY = variant === 'button' ? 11.5 : 14.5;
 
-    // Build smooth quadratic scalloped wire path
     let d = `M ${padX} ${topY}`;
     for (let s = 0; s < scallops; s++) {
       const x1 = padX + s * segW;
@@ -133,7 +133,7 @@ export default function SeasonalGarlandBar({
       d += ` Q ${cx.toFixed(1)} ${sagY.toFixed(1)} ${x2.toFixed(1)} ${topY.toFixed(1)}`;
     }
 
-    const totalBulbs = variant === 'button' ? 7 : variant === 'card' ? 11 : 13;
+    const totalBulbs = variant === 'button' ? 11 : 19;
     const bulbItems: {
       idx: number;
       x: number;
@@ -146,7 +146,6 @@ export default function SeasonalGarlandBar({
     for (let i = 0; i < totalBulbs; i++) {
       const u = i / (totalBulbs - 1);
       const x = padX + u * usableW;
-      // Evaluate exact quadratic Bézier height for the active scallop segment
       const segPos = u * scallops;
       const segIdx = Math.min(scallops - 1, Math.floor(segPos));
       const t = Math.min(1, Math.max(0, segPos - segIdx));
@@ -157,23 +156,21 @@ export default function SeasonalGarlandBar({
         x,
         y,
         color: palette[i % palette.length],
-        radius: variant === 'button' ? 2.8 : 3.4,
+        radius: variant === 'button' ? 2.5 : 3.1,
         waveGroup: (i % 3) as 0 | 1 | 2,
       });
     }
 
-    // Hanging golden 5-point stars / miniature crescents at each scallop valley
-    const charmItems: { idx: number; x: number; topY: number; bottomY: number; color: string }[] = [];
+    // Dangling 5-point golden stars at scallop valleys
+    const charmItems: { idx: number; x: number; topY: number; bottomY: number }[] = [];
     for (let s = 0; s < scallops; s++) {
       const cx = padX + (s + 0.5) * segW;
-      // Midpoint of quadratic Bézier is (topY + sagY) / 2
       const valleyY = (topY + sagY) / 2;
       charmItems.push({
         idx: s,
         x: cx,
         topY: valleyY + 1,
-        bottomY: valleyY + (variant === 'button' ? 6.5 : 8.5),
-        color: s % 2 === 0 ? SEASONAL_BRAND.goldBright : '#38BDF8',
+        bottomY: valleyY + (variant === 'button' ? 7 : 9.5),
       });
     }
 
@@ -186,41 +183,41 @@ export default function SeasonalGarlandBar({
 
   return (
     <View pointerEvents="none" style={[styles.wrap, { width: barWidth, height: svgHeight }]}>
-      {/* Layer 1: Realistic Scalloped Cable + Socket Caps + Hanging Golden Stars */}
+      {/* Layer 1: Realistic Thin Scalloped Wire + Glowing Pearl Bulbs + Hanging 5-Point Golden Stars */}
       <Svg width={barWidth} height={svgHeight} viewBox={`0 0 ${barWidth} ${svgHeight}`}>
         <Defs>
-          <SvgGradient id="festoonCord" x1="0" y1="0" x2="1" y2="0">
-            <Stop offset="0%" stopColor="#94A3B8" stopOpacity="0.65" />
-            <Stop offset="25%" stopColor="#F5B82E" stopOpacity="0.95" />
-            <Stop offset="50%" stopColor="#E2E8F0" stopOpacity="0.9" />
-            <Stop offset="75%" stopColor="#F5B82E" stopOpacity="0.95" />
-            <Stop offset="100%" stopColor="#94A3B8" stopOpacity="0.65" />
+          <SvgGradient id="festoonCordExact" x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0%" stopColor="#334155" stopOpacity="0.85" />
+            <Stop offset="25%" stopColor="#F5B82E" stopOpacity="0.92" />
+            <Stop offset="50%" stopColor="#475569" stopOpacity="0.9" />
+            <Stop offset="75%" stopColor="#F5B82E" stopOpacity="0.92" />
+            <Stop offset="100%" stopColor="#334155" stopOpacity="0.85" />
           </SvgGradient>
-          <RadialGradient id="goldStarGlow" cx="50%" cy="50%" r="50%">
+          <RadialGradient id="goldStarBloom" cx="50%" cy="50%" r="50%">
             <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
-            <Stop offset="45%" stopColor="#FDE047" stopOpacity="0.85" />
+            <Stop offset="45%" stopColor="#FDE047" stopOpacity="0.82" />
             <Stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
           </RadialGradient>
         </Defs>
 
-        {/* Subtle dark shadow cord underneath for 3D depth */}
+        {/* Charcoal shadow backing wire for realistic depth against light & dark surfaces */}
         <Path
           d={wirePath}
           fill="none"
-          stroke="rgba(4, 16, 54, 0.55)"
-          strokeWidth={variant === 'button' ? '2.1' : '2.4'}
+          stroke="rgba(4, 16, 54, 0.72)"
+          strokeWidth={variant === 'button' ? '1.9' : '2.2'}
           strokeLinecap="round"
         />
-        {/* Metallic Gold/Silver Festoon Wire */}
+        {/* Metallic Gold/Slate Cord */}
         <Path
           d={wirePath}
           fill="none"
-          stroke="url(#festoonCord)"
-          strokeWidth={variant === 'button' ? '1.15' : '1.35'}
+          stroke="url(#festoonCordExact)"
+          strokeWidth={variant === 'button' ? '1.0' : '1.2'}
           strokeLinecap="round"
         />
 
-        {/* Hanging 5-Point Golden Stars (or Islamic Mini Crescents) from Scallop Valleys */}
+        {/* Dangling 5-Point Yellow-Gold Stars (or Mini Islamic Crescent) */}
         {charms.map((c) => (
           <G key={`charm-${c.idx}`}>
             <Line
@@ -230,17 +227,22 @@ export default function SeasonalGarlandBar({
               y2={c.bottomY - 2}
               stroke="#F5B82E"
               strokeWidth="0.9"
-              strokeOpacity="0.85"
+              strokeOpacity="0.88"
             />
-            <Circle cx={c.x} cy={c.bottomY} r={variant === 'button' ? 4.5 : 5.8} fill="url(#goldStarGlow)" />
+            <Circle cx={c.x} cy={c.bottomY} r={variant === 'button' ? 4.8 : 6.2} fill="url(#goldStarBloom)" />
             {isIslamic && c.idx % 2 === 1 ? (
               <Path
-                d={`M ${c.x + 2} ${c.bottomY - 3.2} A 3.6 3.6 0 1 0 ${c.x + 2} ${c.bottomY + 3.2} A 2.6 2.6 0 1 1 ${c.x + 2} ${c.bottomY - 3.2} Z`}
+                d={`M ${c.x + 2} ${c.bottomY - 3.4} A 3.8 3.8 0 1 0 ${c.x + 2} ${c.bottomY + 3.4} A 2.7 2.7 0 1 1 ${c.x + 2} ${c.bottomY - 3.4} Z`}
                 fill="#FDE047"
               />
             ) : (
               <Polygon
-                points={buildFivePointStar(c.x, c.bottomY, variant === 'button' ? 3.2 : 4.2, variant === 'button' ? 1.4 : 1.9)}
+                points={buildFivePointStar(
+                  c.x,
+                  c.bottomY,
+                  variant === 'button' ? 3.5 : 4.6,
+                  variant === 'button' ? 1.5 : 2.1
+                )}
                 fill="#FDE047"
                 stroke="#FFFFFF"
                 strokeWidth="0.4"
@@ -249,23 +251,26 @@ export default function SeasonalGarlandBar({
           </G>
         ))}
 
-        {/* Individual 3D Bulb Socket Caps & Luminous Glass Cores */}
+        {/* Tightly-Spaced 3D Luminous Glass Bulbs with Specular Glint */}
         {bulbs.map((b) => (
           <G key={`bulb-${b.idx}`}>
-            {/* Mini dark metallic cap */}
-            <Circle cx={b.x} cy={b.y - 0.8} r={b.radius * 0.55} fill="#0F172A" />
-            {/* Bulb colored body */}
-            <Circle cx={b.x} cy={b.y + 1.4} r={b.radius} fill={b.color} />
-            {/* White specular glass reflection dot */}
-            <Circle cx={b.x - b.radius * 0.3} cy={b.y + 0.6} r={b.radius * 0.35} fill="#FFFFFF" opacity="0.92" />
+            <Circle cx={b.x} cy={b.y - 0.7} r={b.radius * 0.48} fill="#0F172A" />
+            <Circle cx={b.x} cy={b.y + 1.2} r={b.radius} fill={b.color} />
+            <Circle
+              cx={b.x - b.radius * 0.28}
+              cy={b.y + 0.45}
+              r={b.radius * 0.36}
+              fill="#FFFFFF"
+              opacity="0.95"
+            />
           </G>
         ))}
       </Svg>
 
-      {/* Layer 2: Staggered Animated Radiant Light Halos (60fps Native Opacity) */}
+      {/* Layer 2: Soft Staggered Radiant Glow Halos around Every Bulb (60fps Native Driver) */}
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         {bulbs.map((b) => {
-          const glowSize = variant === 'button' ? 11 : 14;
+          const glowSize = variant === 'button' ? 10 : 13;
           const animOp = getWave(b.waveGroup);
           return (
             <Animated.View
@@ -277,17 +282,17 @@ export default function SeasonalGarlandBar({
                   height: glowSize,
                   borderRadius: glowSize / 2,
                   left: b.x - glowSize / 2,
-                  top: b.y + 1.4 - glowSize / 2,
+                  top: b.y + 1.2 - glowSize / 2,
                   backgroundColor: b.color,
                   opacity: animOp.interpolate({
-                    inputRange: [0.35, 1],
-                    outputRange: [0.22, 0.72],
+                    inputRange: [0.38, 1],
+                    outputRange: [0.24, 0.74],
                   }),
                   transform: [
                     {
                       scale: animOp.interpolate({
-                        inputRange: [0.35, 1],
-                        outputRange: [0.75, 1.25],
+                        inputRange: [0.38, 1],
+                        outputRange: [0.78, 1.28],
                       }),
                     },
                   ],

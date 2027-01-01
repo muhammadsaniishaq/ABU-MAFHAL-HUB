@@ -12,6 +12,7 @@ import { useAppSettings, formatWhatsAppPhone } from '../../hooks/useAppSettings'
 import GlobalAnnouncementModal from '../../components/GlobalAnnouncementModal';
 import CelebrationConfetti, { CelebrationSettings, triggerGlobalConfetti } from '../../components/CelebrationConfetti';
 import SeasonalGarlandBar from '../../components/SeasonalGarlandBar';
+import SeasonalBalanceCardDecor from '../../components/SeasonalBalanceCardDecor';
 import DynamicBanners from '../../components/DynamicBanners';
 import OfferAlertBanner from '../../components/OfferAlertBanner';
 import ScreenErrorBoundary from '../../components/ScreenErrorBoundary';
@@ -1302,19 +1303,22 @@ function DashboardContent() {
             </TouchableOpacity>
           </View>
 
-          {/* ── Floating 3D ATM Balance Card ── */}
-          <View style={[s.balanceCard, {
-            borderRadius: 22,
-            borderWidth: 1.5,
-            borderColor: 'rgba(245, 166, 35, 0.45)',
-            marginTop: 14,
-            overflow: 'hidden',
-            shadowColor: '#F5A623',
-            shadowOffset: { width: 0, height: 10 },
-            shadowOpacity: 0.25,
-            shadowRadius: 18,
-            elevation: 10,
-          }]}>
+          {/* ── Floating 3D ATM Balance Card (with Festive Garland & Glossy 3D Balloons when active) ── */}
+          <View style={{ position: 'relative', marginTop: 14 }}>
+            <View style={[s.balanceCard, {
+              borderRadius: 22,
+              borderWidth: 1.5,
+              borderColor: 'rgba(245, 166, 35, 0.45)',
+              marginTop: 0,
+              overflow: 'hidden',
+              shadowColor: '#F5A623',
+              shadowOffset: { width: 0, height: 10 },
+              shadowOpacity: 0.25,
+              shadowRadius: 18,
+              elevation: 10,
+            }]}>
+              {/* Subtle 3D Glossy Festive Balloons & Sparkles inside Balance Card */}
+              <SeasonalBalanceCardDecor />
             {/* 3D ATM Glossy Animated Shine & Geometric Rings */}
             <Animated.View
               pointerEvents="none"
@@ -1486,6 +1490,11 @@ function DashboardContent() {
                   <Text style={[s.historyBtnTxt, { color: '#4ade80', fontWeight: '800' }]}>WA Bot</Text>
                 </TouchableOpacity>
               </Animated.View>
+            </View>
+          </View>
+            {/* Realistic Glowing String-Light Garland draped cleanly along the top edge of the Balance Card */}
+            <View pointerEvents="none" style={{ position: 'absolute', top: -7, left: 8, right: 8, alignItems: 'center', zIndex: 25 }}>
+              <SeasonalGarlandBar variant="card" />
             </View>
           </View>
         </LinearGradient>
