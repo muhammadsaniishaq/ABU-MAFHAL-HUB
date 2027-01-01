@@ -98,9 +98,9 @@ async function parseInvokeResponse(res: { data: any; error: any }): Promise<{ da
     if (!errorMessage) {
       const raw = String(res.error.message || '');
       if (raw.toLowerCase().includes('non-2xx')) {
-        errorMessage = 'Identity verification service is undergoing brief routine network maintenance. Please try again shortly or proceed with your registration.';
+        errorMessage = 'PayVessel verification gateway is temporarily unavailable. Your wallet was NOT charged. Please try again shortly.';
       } else {
-        errorMessage = raw || 'Could not communicate with identity verification service.';
+        errorMessage = raw || 'Could not communicate with PayVessel identity verification gateway.';
       }
     }
   }
@@ -187,8 +187,8 @@ export const payvesselKYCService = {
       console.error('[Payvessel KYC Service] NIN verification error:', err);
       const raw = String(err?.message || '');
       const cleanMsg = raw.toLowerCase().includes('non-2xx')
-        ? 'Identity verification service is undergoing brief routine network maintenance. Please try again shortly or proceed with your registration.'
-        : (raw || 'Network error reaching identity verification service. Please check your internet connection and try again.');
+        ? 'PayVessel NIN verification gateway is temporarily unavailable. Your wallet was NOT charged. Please try again shortly.'
+        : (raw || 'Network error reaching PayVessel identity verification gateway. Please check your internet connection and try again.');
       return {
         success: false,
         verified: false,
@@ -274,8 +274,8 @@ export const payvesselKYCService = {
       console.error('[Payvessel KYC Service] BVN verification error:', err);
       const raw = String(err?.message || '');
       const cleanMsg = raw.toLowerCase().includes('non-2xx')
-        ? 'Bank verification service is undergoing brief routine network maintenance. Please try again shortly or proceed with your registration.'
-        : (raw || 'Network error reaching bank verification service. Please try again.');
+        ? 'PayVessel BVN verification gateway is temporarily unavailable. Your wallet was NOT charged. Please try again shortly.'
+        : (raw || 'Network error reaching PayVessel bank verification gateway. Please try again.');
       return {
         success: false,
         verified: false,

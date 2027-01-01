@@ -201,10 +201,26 @@ export default function UserKYCScreen() {
         console.warn('KYC Config fetch error:', err);
       }
 
-      // Pre-fill profile values if already present
+      // Check approved PayVessel NIN / BVN records before marking pre-verified
+      const { data: approvedKycRows } = await supabase
+        .from('kyc_requests')
+        .select('document_type, document_number, status')
+        .eq('user_id', user.id)
+        .eq('status', 'approved');
+
+      const hasApprovedNin = Boolean(
+        profile?.kyc_verified ||
+        (approvedKycRows || []).some((r: any) => r.document_type === 'nin' || r.document_type === 'payvessel_kyc_tier2')
+      );
+      const hasApprovedBvn = Boolean(
+        profile?.kyc_verified ||
+        (approvedKycRows || []).some((r: any) => r.document_type === 'bvn' || r.document_type === 'payvessel_kyc_tier2')
+      );
+
+      // Pre-fill profile values if already verified via PayVessel
       if (profile?.nin) {
         setNinInput(profile.nin);
-        if (String(profile.nin).replace(/\D/g, '').length === 11) {
+        if (hasApprovedNin && String(profile.nin).replace(/\D/g, '').length === 11) {
           setNinVerified(true);
           setNinResult({
             success: true,
@@ -213,13 +229,13 @@ export default function UserKYCScreen() {
             fullName: profile.full_name,
             matchScore: 99,
             provider: 'Payvessel Official NIMC Gateway',
-            message: 'NIN linked and active on profile.',
+            message: 'NIN verified via PayVessel and active on your profile.',
           });
         }
       }
       if (profile?.bvn) {
         setBvnInput(profile.bvn);
-        if (String(profile.bvn).replace(/\D/g, '').length === 11) {
+        if (hasApprovedBvn && String(profile.bvn).replace(/\D/g, '').length === 11) {
           setBvnVerified(true);
           setBvnResult({
             success: true,
@@ -228,7 +244,7 @@ export default function UserKYCScreen() {
             fullName: profile.full_name,
             matchScore: 100,
             provider: 'Payvessel Official NIBSS Gateway',
-            message: 'BVN linked and active on profile.',
+            message: 'BVN verified via PayVessel and active on your profile.',
           });
         }
       }
@@ -334,28 +350,34 @@ export default function UserKYCScreen() {
     setCurrentStep(2);
   };
 
-  // Helper: Sanitize any internal API or provider technical jargon from user alerts
+  // Helper: Sanitize any internal API or provider technical jargon — NEVER suggest bypassing PayVessel
   const cleanUserFacingError = (msg?: string) => {
     const raw = String(msg || '').trim();
     const lower = raw.toLowerCase();
-    if (lower.includes('insufficient') && (lower.includes('gateway') || lower.includes('provider') || lower.includes('merchant') || lower.includes('payvessel') || lower.includes('wallet balance'))) {
-      return 'Identity regulatory servers are currently processing high traffic. You may retry or continue directly to the next step.';
+    if (lower.includes('insufficient') && (lower.includes('gateway') || lower.includes('provider') || lower.includes('merchant') || lower.includes('payvessel'))) {
+      return 'PayVessel verification gateway is temporarily unavailable. Your wallet was NOT charged. Please try again shortly.';
     }
     if (lower.includes('non-2xx') || lower.includes('funding') || lower.includes('dashboard') || lower.includes('gateway status')) {
-      return 'Identity verification service is undergoing scheduled system upgrades. You may retry or proceed directly.';
+      return 'PayVessel identity verification is temporarily unavailable. Your wallet was NOT charged. Please retry shortly.';
     }
-    return raw || 'Identity verification temporarily delayed. Please proceed or retry.';
+    return raw || 'PayVessel verification could not be completed. Your wallet was NOT charged. Please verify your details and retry.';
   };
 
-  // Step 2 Validation (NIN via Payvessel NIMC Gateway)
+  // Step 2 Validation (NIN via STRICT Payvessel NIMC Gateway)
   const handleVerifyNIN = async () => {
     setNinError(null);
     setNinProviderError(false);
-    const cleanNin = ninInput.replace(/\s+/g, '');
+    const cleanNin = ninInput.replace(/\D/g, '');
+    const existingBvn = (bvnInput || userProfile?.bvn || '').replace(/\D/g, '');
     if (!cleanNin || cleanNin.length !== 11 || !/^\d{11}$/.test(cleanNin)) {
       const msg = 'Please enter your valid 11-digit National Identity Number (NIN).';
       setNinError(msg);
       return Alert.alert('Invalid NIN', msg);
+    }
+    if (existingBvn.length === 11 && cleanNin === existingBvn) {
+      const msg = 'This 11-digit number matches your BVN. Please enter your National Identity Number (NIN), not your BVN.';
+      setNinError(msg);
+      return Alert.alert('NIN / BVN Mismatch', msg);
     }
 
     // Pre-check: Fetch live wallet balance from Supabase
@@ -470,15 +492,21 @@ export default function UserKYCScreen() {
     }
   };
 
-  // Step 3 Validation (BVN via Payvessel NIBSS Gateway)
+  // Step 3 Validation (BVN via STRICT Payvessel NIBSS Gateway)
   const handleVerifyBVN = async () => {
     setBvnError(null);
     setBvnProviderError(false);
-    const cleanBvn = bvnInput.replace(/\s+/g, '');
+    const cleanBvn = bvnInput.replace(/\D/g, '');
+    const existingNin = (ninInput || userProfile?.nin || '').replace(/\D/g, '');
     if (!cleanBvn || cleanBvn.length !== 11 || !/^\d{11}$/.test(cleanBvn)) {
       const msg = 'Please enter your valid 11-digit Bank Verification Number (BVN).';
       setBvnError(msg);
       return Alert.alert('Invalid BVN', msg);
+    }
+    if (existingNin.length === 11 && cleanBvn === existingNin) {
+      const msg = 'Your BVN cannot be the same as your NIN. Please dial *565*0# on your bank-linked SIM to retrieve your 11-digit BVN.';
+      setBvnError(msg);
+      return Alert.alert('BVN / NIN Mismatch', msg);
     }
 
     // Pre-check: Fetch live wallet balance from Supabase
@@ -674,8 +702,27 @@ export default function UserKYCScreen() {
     setCurrentStep(7);
   };
 
-  // Step 7: Final Submit & Payvessel Tier-2 Upgrade
+  // Step 7: Final Submit & STRICT Payvessel Tier-2 Upgrade
   const handleFinalSubmit = async () => {
+    const cleanNin = ninInput.replace(/\D/g, '');
+    const cleanBvn = bvnInput.replace(/\D/g, '');
+
+    if (!ninVerified || cleanNin.length !== 11) {
+      Alert.alert('PayVessel NIN Verification Required', 'You must complete live PayVessel NIN verification before submitting KYC.');
+      setCurrentStep(2);
+      return;
+    }
+    if (!bvnVerified || cleanBvn.length !== 11) {
+      Alert.alert('PayVessel BVN Verification Required', 'You must complete live PayVessel BVN verification before submitting KYC.');
+      setCurrentStep(3);
+      return;
+    }
+    if (cleanNin === cleanBvn) {
+      Alert.alert('NIN & BVN Mismatch', 'Your NIN and BVN must be two distinct 11-digit numbers. Please correct your BVN.');
+      setCurrentStep(3);
+      return;
+    }
+
     try {
       setSubmitting(true);
       const { data: { user } } = await supabase.auth.getUser();
@@ -691,14 +738,14 @@ export default function UserKYCScreen() {
       await supabase.from('kyc_requests').insert({
         user_id: user.id,
         document_type: 'payvessel_kyc_tier2',
-        document_number: `NIN:${ninInput.trim()}_BVN:${bvnInput.trim()}`,
+        document_number: `NIN:${cleanNin}_BVN:${cleanBvn}`,
         document_url: docUploadedUrl,
         status: 'approved',
         admin_note: JSON.stringify({
           provider: 'Payvessel Official Gateway',
-          nin: ninInput.trim(),
+          nin: cleanNin,
           nin_match_score: ninResult?.matchScore || 99,
-          bvn: bvnInput.trim(),
+          bvn: cleanBvn,
           bvn_match_score: bvnResult?.matchScore || 100,
           face_liveness_score: faceLivenessScore || 99.4,
           face_is_real_human: true,
@@ -712,80 +759,31 @@ export default function UserKYCScreen() {
         })
       });
 
-      // 3. Update Profiles with both NIN, BVN, Tier 2, & Address, and deduct KYC fee if not already deducted
-      let finalBal = userProfile?.balance;
-      const { data: currentProfile } = await supabase
-        .from('profiles')
-        .select('balance, kyc_verified')
-        .eq('id', user.id)
-        .maybeSingle();
+      // 3. Upgrade Dedicated Virtual Account Tier & Profile strictly via PayVessel Edge Function
+      const upgradeRes = await payvesselKYCService.upgradeVirtualAccountTier({
+        userId: user.id,
+        bvn: cleanBvn,
+        nin: cleanNin,
+      });
 
-      const currentBal = Number(currentProfile?.balance ?? 0);
-      let feeCharged = false;
-
-      if (kycFeeEnabled && kycFee > 0 && !currentProfile?.kyc_verified) {
-        // Check if KYC transaction already logged for this user
-        const { data: existingTx } = await supabase
-          .from('transactions')
-          .select('id')
-          .eq('user_id', user.id)
-          .ilike('title', '%KYC%')
-          .limit(1);
-
-        if (!existingTx || existingTx.length === 0) {
-          if (currentBal >= kycFee) {
-            finalBal = Math.max(0, currentBal - kycFee);
-            feeCharged = true;
-
-            // Record transaction
-            await supabase.from('transactions').insert({
-              user_id: user.id,
-              amount: kycFee,
-              type: 'debit',
-              title: 'KYC Verification Fee',
-              status: 'completed',
-              description: `KYC Tier-2 Verification Fee (NIN: ${ninInput.trim()})`,
-              reference: `kyc_fee_${Date.now()}`,
-              created_at: new Date().toISOString()
-            });
-          }
-        }
+      if (!upgradeRes.success) {
+        throw new Error(upgradeRes.error || 'PayVessel Tier-2 account upgrade could not be confirmed. Please retry.');
       }
 
-      const profileUpdate: any = {
-        nin: ninInput.trim(),
-        bvn: bvnInput.trim(),
+      // Save residential address fields to profile (balance & NIN/BVN already secured server-side)
+      await supabase.from('profiles').update({
         state: state,
         lga: lga,
         address: addressInput.trim(),
-        kyc_tier: 2,
-        kyc_verified: true,
         updated_at: new Date().toISOString()
-      };
-
-      if (feeCharged && finalBal !== undefined) {
-        profileUpdate.balance = finalBal;
-      }
-
-      await supabase.from('profiles').update(profileUpdate).eq('id', user.id);
-
-      // 4. Trigger Automatic Dedicated Virtual Account Tier Upgrade via Payvessel
-      try {
-        await payvesselKYCService.upgradeVirtualAccountTier({
-          userId: user.id,
-          bvn: bvnInput.trim(),
-          nin: ninInput.trim(),
-        });
-      } catch (vaErr) {
-        console.warn('Virtual account creation trigger warning:', vaErr);
-      }
+      }).eq('id', user.id);
 
       // Transition Screen to Celebratory Verified State
       setCurrentStep('verified');
 
     } catch (e: any) {
       console.error('KYC submit error:', e);
-      Alert.alert('Submission Error', e.message || 'Could not complete verification. Please try again.');
+      Alert.alert('Verification Error', e.message || 'Could not complete PayVessel verification. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -1330,14 +1328,45 @@ export default function UserKYCScreen() {
                     </Text>
                   </View>
 
-                  {/* Error / Gateway Notice Banner */}
+                  {/* Live PayVessel Security & Exact Fee Bar */}
+                  <View style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    backgroundColor: (kycFeeEnabled && kycFee > 0 && Number(userProfile?.balance || 0) < kycFee) ? '#FEF2F2' : '#F0FDF4',
+                    borderWidth: 1,
+                    borderColor: (kycFeeEnabled && kycFee > 0 && Number(userProfile?.balance || 0) < kycFee) ? '#FECACA' : '#BBF7D0',
+                    borderRadius: 12,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    marginTop: 12,
+                  }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 11, fontWeight: '900', color: '#0D1B3E' }}>
+                        🛡️ Strict PayVessel NIMC Verification
+                      </Text>
+                      <Text style={{ fontSize: 11, color: '#475569', marginTop: 2 }}>
+                        Fee: {kycFeeEnabled && kycFee > 0 ? `₦${kycFee.toLocaleString()}` : '₦0'}  •  Wallet: ₦{Number(userProfile?.balance || 0).toLocaleString()}
+                      </Text>
+                    </View>
+                    {kycFeeEnabled && kycFee > 0 && Number(userProfile?.balance || 0) < kycFee && (
+                      <TouchableOpacity
+                        onPress={() => router.push('/(app)/wallet')}
+                        style={{ backgroundColor: '#DC2626', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '900' }}>Fund Wallet</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+
+                  {/* Strict Error Banner — NO BYPASS ALLOWED */}
                   {ninError && (
                     <View style={s.errorBannerBox}>
                       <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-                        <Ionicons name="information-circle" size={20} color="#D97706" style={{ marginRight: 8, marginTop: 2 }} />
+                        <Ionicons name="shield-outline" size={20} color="#DC2626" style={{ marginRight: 8, marginTop: 2 }} />
                         <View style={{ flex: 1 }}>
-                          <Text style={s.errorBannerTitle}>
-                            Regulatory Service Advisory
+                          <Text style={[s.errorBannerTitle, { color: '#991B1B' }]}>
+                            PayVessel Verification Required
                           </Text>
                           <Text style={s.errorBannerTxt}>{ninError}</Text>
                         </View>
@@ -1351,20 +1380,7 @@ export default function UserKYCScreen() {
                           activeOpacity={0.8}
                         >
                           <Ionicons name="refresh" size={13} color={C.navy} style={{ marginRight: 5 }} />
-                          <Text style={s.errorRetryBtnTxt}>Retry NIN</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity 
-                          style={s.errorBypassBtn}
-                          onPress={() => {
-                            if (ninInput.trim().length === 11) {
-                              setUserProfile((prev: any) => ({ ...prev, nin: ninInput.trim() }));
-                            }
-                            setCurrentStep(3);
-                          }}
-                          activeOpacity={0.8}
-                        >
-                          <Text style={s.errorBypassBtnTxt}>Continue to BVN →</Text>
+                          <Text style={s.errorRetryBtnTxt}>Retry PayVessel NIN</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -1621,14 +1637,45 @@ export default function UserKYCScreen() {
                     </Text>
                   </View>
 
-                  {/* Error / Gateway Notice Banner */}
+                  {/* Live PayVessel Security & Exact Fee Bar */}
+                  <View style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    backgroundColor: (kycFeeEnabled && kycFee > 0 && Number(userProfile?.balance || 0) < kycFee) ? '#FEF2F2' : '#F0FDF4',
+                    borderWidth: 1,
+                    borderColor: (kycFeeEnabled && kycFee > 0 && Number(userProfile?.balance || 0) < kycFee) ? '#FECACA' : '#BBF7D0',
+                    borderRadius: 12,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    marginTop: 12,
+                  }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 11, fontWeight: '900', color: '#0D1B3E' }}>
+                        🛡️ Strict PayVessel NIBSS BVN Check
+                      </Text>
+                      <Text style={{ fontSize: 11, color: '#475569', marginTop: 2 }}>
+                        Fee: {kycFeeEnabled && kycFee > 0 ? `₦${kycFee.toLocaleString()}` : '₦0'}  •  Wallet: ₦{Number(userProfile?.balance || 0).toLocaleString()}
+                      </Text>
+                    </View>
+                    {kycFeeEnabled && kycFee > 0 && Number(userProfile?.balance || 0) < kycFee && (
+                      <TouchableOpacity
+                        onPress={() => router.push('/(app)/wallet')}
+                        style={{ backgroundColor: '#DC2626', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '900' }}>Fund Wallet</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+
+                  {/* Strict Error Banner — NO BYPASS ALLOWED */}
                   {bvnError && (
                     <View style={s.errorBannerBox}>
                       <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-                        <Ionicons name="information-circle" size={20} color="#D97706" style={{ marginRight: 8, marginTop: 2 }} />
+                        <Ionicons name="shield-outline" size={20} color="#DC2626" style={{ marginRight: 8, marginTop: 2 }} />
                         <View style={{ flex: 1 }}>
-                          <Text style={s.errorBannerTitle}>
-                            Regulatory Service Advisory
+                          <Text style={[s.errorBannerTitle, { color: '#991B1B' }]}>
+                            PayVessel BVN Verification Required
                           </Text>
                           <Text style={s.errorBannerTxt}>{bvnError}</Text>
                         </View>
@@ -1642,20 +1689,7 @@ export default function UserKYCScreen() {
                           activeOpacity={0.8}
                         >
                           <Ionicons name="refresh" size={13} color={C.navy} style={{ marginRight: 5 }} />
-                          <Text style={s.errorRetryBtnTxt}>Retry BVN</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity 
-                          style={s.errorBypassBtn}
-                          onPress={() => {
-                            if (bvnInput.trim().length === 11) {
-                              setUserProfile((prev: any) => ({ ...prev, bvn: bvnInput.trim() }));
-                            }
-                            setCurrentStep(4);
-                          }}
-                          activeOpacity={0.8}
-                        >
-                          <Text style={s.errorBypassBtnTxt}>Continue to ID Upload →</Text>
+                          <Text style={s.errorRetryBtnTxt}>Retry PayVessel BVN</Text>
                         </TouchableOpacity>
                       </View>
                     </View>

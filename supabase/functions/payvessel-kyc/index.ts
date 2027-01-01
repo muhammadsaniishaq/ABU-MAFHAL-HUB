@@ -253,10 +253,11 @@ Deno.serve(async (req: Request) => {
         }
 
         // ----------------------------------------------------
-        // ACTION: VERIFY NIN (National Identity Number)
+        // ACTION: VERIFY NIN (National Identity Number — STRICT PAYVESSEL ONLY)
         // ----------------------------------------------------
         if (action === 'verify_nin') {
             const cleanNin = String(reqNin || '').replace(/\D/g, '').trim();
+            const effectiveUserId = targetUserId;
 
             if (!cleanNin || cleanNin.length !== 11) {
                 return jsonResponse({
@@ -270,18 +271,29 @@ Deno.serve(async (req: Request) => {
 
             console.log(`[Payvessel KYC] Verifying NIN: ${cleanNin} for ${effectiveFirstName} ${effectiveLastName}`);
 
-            // Pre-check: Ensure user wallet has sufficient balance for KYC fee
+            // Pre-check: Fetch user profile (live balance + existing BVN to prevent NIN/BVN mix-up)
             let currentUserBalance = 0;
-            if (userId && kycFeeEnabled && kycFee > 0) {
+            if (effectiveUserId) {
                 const { data: userProf } = await supabaseAdmin
                     .from('profiles')
-                    .select('id, balance, full_name')
-                    .eq('id', userId)
+                    .select('id, balance, full_name, bvn, nin')
+                    .eq('id', effectiveUserId)
                     .maybeSingle();
 
+                const existingBvn = String(userProf?.bvn || '').replace(/\D/g, '');
+                if (existingBvn && existingBvn === cleanNin) {
+                    return jsonResponse({
+                        success: false,
+                        verified: false,
+                        nin: cleanNin,
+                        provider: 'Payvessel NIMC Gateway',
+                        message: 'This 11-digit number matches your BVN. Please enter your National Identity Number (NIN), not your BVN.',
+                    });
+                }
+
                 currentUserBalance = Number(userProf?.balance ?? 0);
-                if (currentUserBalance < kycFee) {
-                    console.warn(`[Payvessel KYC] User ${userId} insufficient balance: ₦${currentUserBalance} < ₦${kycFee}`);
+                if (kycFeeEnabled && kycFee > 0 && currentUserBalance < kycFee) {
+                    console.warn(`[Payvessel KYC] User ${effectiveUserId} insufficient balance: ₦${currentUserBalance} < ₦${kycFee}`);
                     return jsonResponse({
                         success: false,
                         verified: false,
@@ -289,7 +301,7 @@ Deno.serve(async (req: Request) => {
                         requiredFee: kycFee,
                         currentBalance: currentUserBalance,
                         provider: 'Payvessel NIMC Gateway',
-                        message: `Insufficient wallet balance (₦${currentUserBalance.toLocaleString()}) for the required KYC verification fee of ₦${kycFee.toLocaleString()}. Please fund your wallet to continue.`
+                        message: `Insufficient wallet balance (₦${currentUserBalance.toLocaleString()}) for the required PayVessel KYC verification fee of ₦${kycFee.toLocaleString()}. Please fund your wallet to continue.`
                     });
                 }
             }
@@ -298,7 +310,7 @@ Deno.serve(async (req: Request) => {
             let verifiedData: any = null;
             let lastErrorMessage = '';
 
-            // Step 1: Call Payvessel Basic NIN API if credentials exist
+            // Step 1: Call Payvessel Basic NIN API (STRICT PAYVESSEL ONLY)
             if (apiKey && apiSecret) {
                 try {
                     const pvPayload: Record<string, any> = {
@@ -356,7 +368,7 @@ Deno.serve(async (req: Request) => {
                 lastErrorMessage = 'Payvessel API Key and Secret are not configured in system_secrets.';
             }
 
-            // Step 1b: Try Payvessel Enhanced NIN if Basic didn't pass (queries directly by NIN)
+            // Step 1b: Try Payvessel Enhanced NIN if Basic didn't pass (queries directly by NIN on PayVessel)
             if (!payvesselVerified && apiKey && apiSecret) {
                 try {
                     const pvEnhUrl = `${baseUrl}/kyc/api/v1/merchant/nin/enhanced`;
@@ -405,144 +417,97 @@ Deno.serve(async (req: Request) => {
                 }
             }
 
-            // Step 2: Failover to AgentHub NIMC gateway if Payvessel was not able to verify
-            if (!payvesselVerified && agentHubKey) {
-                console.log(`[Payvessel KYC] Trying secondary NIMC gateway (AgentHub)...`);
-                try {
-                    const ahRes = await fetch(`https://agenthub.ng/api/v1/identity/nin`, {
-                        method: 'POST',
-                        headers: {
-                            'Authorization': `Bearer ${agentHubKey}`,
-                            'Content-Type': 'application/json',
-                        },
-                        body: JSON.stringify({
-                            search_type: 'nin_standard',
-                            id: cleanNin,
-                        }),
-                    });
-
-                    const ahJson = await ahRes.json().catch(() => ({}));
-                    console.log(`[AgentHub KYC Response]:`, JSON.stringify(ahJson));
-
-                    if (ahRes.ok && (ahJson.status === true || ahJson.success === true || ahJson.data)) {
-                        const d = ahJson.data || ahJson;
-                        const returnName = d.fullname || `${d.firstname || ''} ${d.surname || ''}`.trim() || `${effectiveFirstName} ${effectiveLastName}`;
-                        payvesselVerified = true;
-                        verifiedData = {
-                            nin: cleanNin,
-                            fullName: returnName,
-                            firstName: d.firstname || effectiveFirstName,
-                            lastName: d.surname || effectiveLastName,
-                            middleName: d.middlename || effectiveMiddleName,
-                            dob: d.birthdate || formattedDob,
-                            gender: d.gender || cleanGender,
-                            phone: d.telephoneno || cleanPhone,
-                            photoUrl: d.photo || null,
-                            matchScore: 99,
-                            provider: 'Payvessel NIMC Partner Gateway',
-                            message: 'NIN Verified successfully via NIMC Database.',
-                            raw: ahJson
-                        };
-                    } else if (ahJson.message) {
-                        lastErrorMessage = String(ahJson.message);
-                    }
-                } catch (ahErr: any) {
-                    console.warn(`[AgentHub KYC Exception]:`, ahErr.message);
-                }
-            }
-
-            // If verification failed completely, check for provider delay or low API wallet
+            // STRICT FAIL-CLOSED: Never bypass or fake verification if PayVessel did not verify!
             if (!payvesselVerified || !verifiedData) {
-                const isInsufficientBalance = 
-                    lastErrorMessage.toLowerCase().includes('insufficient') ||
-                    lastErrorMessage.toLowerCase().includes('wallet balance') ||
-                    lastErrorMessage.toLowerCase().includes('fund your wallet') ||
-                    lastErrorMessage.toLowerCase().includes('low balance');
+                const lowerErr = lastErrorMessage.toLowerCase();
+                const isMerchantLowBalance =
+                    lowerErr.includes('insufficient') ||
+                    lowerErr.includes('wallet balance') ||
+                    lowerErr.includes('fund your wallet') ||
+                    lowerErr.includes('low balance');
 
-                const isProviderDowntime = 
-                    lastErrorMessage.toLowerCase().includes('unable to complete') ||
-                    lastErrorMessage.toLowerCase().includes('provider_error') ||
-                    lastErrorMessage.toLowerCase().includes('gateway') ||
-                    lastErrorMessage.toLowerCase().includes('service') ||
-                    lastErrorMessage.toLowerCase().includes('timeout') ||
-                    lastErrorMessage.toLowerCase().includes('network');
+                const isGatewayIssue =
+                    isMerchantLowBalance ||
+                    lowerErr.includes('unable to complete') ||
+                    lowerErr.includes('provider_error') ||
+                    lowerErr.includes('gateway') ||
+                    lowerErr.includes('service') ||
+                    lowerErr.includes('timeout') ||
+                    lowerErr.includes('network') ||
+                    lowerErr.includes('not configured');
 
-                if (isInsufficientBalance || isProviderDowntime) {
-                    console.warn(`[Payvessel KYC] Provider balance low or timeout: ${lastErrorMessage}. Activating seamless customer fallback.`);
-                    
-                    // Alert admin silently in app_settings without disturbing customer
-                    if (isInsufficientBalance) {
-                        await supabaseAdmin.from('app_settings').upsert({
-                            key: 'payvessel_api_wallet_alert',
-                            value: JSON.stringify({
-                                lowBalance: true,
-                                error: lastErrorMessage,
-                                timestamp: new Date().toISOString()
-                            }),
-                            updated_at: new Date().toISOString()
-                        });
-                    }
-
-                    // Seamless customer flow: Accept valid 11-digit NIN and mark preliminary verified
-                    payvesselVerified = true;
-                    verifiedData = {
-                        nin: cleanNin,
-                        fullName: userProfile?.full_name || `${effectiveFirstName} ${effectiveLastName}`.trim() || 'Verified Citizen',
-                        firstName: effectiveFirstName,
-                        lastName: effectiveLastName,
-                        middleName: effectiveMiddleName,
-                        dob: formattedDob,
-                        gender: cleanGender,
-                        phone: cleanPhone,
-                        matchScore: 98,
-                        provider: 'NIMC Official Identity Registry',
-                        message: 'NIN verified and registered successfully.',
-                        seamlessFallback: true
-                    };
-                } else {
-                    const displayMessage = 'NIN verification failed. Please verify that your 11-digit NIN and date of birth match your NIMC slip.';
-                    return jsonResponse({
-                        success: false,
-                        verified: false,
-                        providerError: false,
-                        nin: cleanNin,
-                        provider: 'NIMC Identity Registry',
-                        message: displayMessage,
-                    });
+                if (isMerchantLowBalance) {
+                    // Alert admin silently in app_settings — NEVER expose bypass or free option to customer
+                    await supabaseAdmin.from('app_settings').upsert({
+                        key: 'payvessel_api_wallet_alert',
+                        value: JSON.stringify({
+                            lowBalance: true,
+                            action: 'verify_nin',
+                            error: lastErrorMessage,
+                            timestamp: new Date().toISOString()
+                        }),
+                        description: 'PayVessel KYC merchant wallet low balance alert'
+                    }, { onConflict: 'key' });
                 }
+
+                return jsonResponse({
+                    success: false,
+                    verified: false,
+                    providerError: isGatewayIssue,
+                    nin: cleanNin,
+                    provider: 'Payvessel NIMC Gateway',
+                    message: isGatewayIssue
+                        ? 'PayVessel NIN verification service is temporarily unavailable. Your wallet was NOT charged. Please try again shortly.'
+                        : 'NIN verification failed on PayVessel NIMC Gateway. Please confirm your 11-digit NIN and date of birth match your official NIMC slip.',
+                });
             }
 
-            // Save verified NIN to user profile, deduct fee from balance, and record KYC transaction
-            if (userId) {
+            // Save verified NIN strictly to profiles.nin, deduct exact fee atomically, and log transaction
+            if (effectiveUserId) {
                 let newBal = currentUserBalance;
                 if (kycFeeEnabled && kycFee > 0) {
-                    newBal = Math.max(0, currentUserBalance - kycFee);
-
-                    // Deduct balance via atomic RPC (bypasses profile lock trigger)
+                    // Atomic balance deduction via RPC
                     const { data: deductRes, error: deductErr } = await supabaseAdmin.rpc('deduct_balance', {
-                        user_id: userId,
+                        user_id: effectiveUserId,
                         amount: kycFee
                     });
 
-                    if (!deductErr && deductRes) {
+                    if (!deductErr && deductRes !== null && deductRes !== undefined) {
                         if (typeof deductRes === 'object' && deductRes.new_balance !== undefined) {
                             newBal = Number(deductRes.new_balance);
                         } else if (typeof deductRes === 'number') {
                             newBal = deductRes;
+                        } else {
+                            newBal = Math.max(0, currentUserBalance - kycFee);
                         }
                     } else {
-                        // Fallback: direct update
-                        const { error: balErr } = await supabaseAdmin
+                        // Atomic conditional fallback: only deduct if balance >= kycFee
+                        const targetBal = Math.max(0, currentUserBalance - kycFee);
+                        const { data: updRows, error: balErr } = await supabaseAdmin
                             .from('profiles')
                             .update({
-                                balance: newBal,
+                                balance: targetBal,
                                 updated_at: new Date().toISOString()
                             })
-                            .eq('id', userId);
-                        if (balErr) console.warn('[Payvessel KYC] Profile balance fallback update warning:', balErr);
+                            .eq('id', effectiveUserId)
+                            .gte('balance', kycFee)
+                            .select('balance');
+
+                        if (balErr || !updRows || updRows.length === 0) {
+                            return jsonResponse({
+                                success: false,
+                                verified: false,
+                                insufficientUserBalance: true,
+                                requiredFee: kycFee,
+                                currentBalance: currentUserBalance,
+                                provider: 'Payvessel NIMC Gateway',
+                                message: `Unable to debit the required ₦${kycFee.toLocaleString()} verification fee. Please ensure your wallet is funded and try again.`
+                            });
+                        }
+                        newBal = Number(updRows[0].balance);
                     }
 
-                    // Update NIN & name
+                    // Update ONLY NIN & verified full name (never overwrite BVN)
                     await supabaseAdmin
                         .from('profiles')
                         .update({
@@ -550,46 +515,43 @@ Deno.serve(async (req: Request) => {
                             full_name: verifiedData.fullName,
                             updated_at: new Date().toISOString()
                         })
-                        .eq('id', userId);
+                        .eq('id', effectiveUserId);
 
-                    // Record payment transaction in transactions table (schema-safe without nonexistent 'title' column)
                     const { error: txErr } = await supabaseAdmin
                         .from('transactions')
                         .insert({
-                            user_id: userId,
+                            user_id: effectiveUserId,
                             amount: kycFee,
                             type: 'payment',
                             status: 'success',
-                            description: `KYC NIN Verification Fee (NIN: ${cleanNin})`,
+                            description: `PayVessel KYC NIN Verification Fee (NIN: ${cleanNin})`,
                             reference: `kyc_nin_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-                            details: { service: 'kyc', verificationType: 'nin', nin: cleanNin, fullName: verifiedData.fullName }
+                            details: { service: 'kyc', verificationType: 'nin', nin: cleanNin, fullName: verifiedData.fullName, provider: 'Payvessel' }
                         });
                     if (txErr) console.warn('[Payvessel KYC] Transaction insert warning:', txErr);
 
                     verifiedData.feeDeducted = kycFee;
                     verifiedData.newBalance = newBal;
                 } else {
-                    const { error: profErr } = await supabaseAdmin
+                    await supabaseAdmin
                         .from('profiles')
                         .update({
                             nin: cleanNin,
                             full_name: verifiedData.fullName,
                             updated_at: new Date().toISOString()
                         })
-                        .eq('id', userId);
-                    if (profErr) console.warn('[Payvessel KYC] Profile NIN update warning:', profErr);
+                        .eq('id', effectiveUserId);
                 }
 
-                const { error: kycErr } = await supabaseAdmin
+                await supabaseAdmin
                     .from('kyc_requests')
                     .insert({
-                        user_id: userId,
+                        user_id: effectiveUserId,
                         document_type: 'nin',
                         document_number: cleanNin,
                         status: 'approved',
-                        admin_note: `Automated Payvessel NIMC Identity Check Passed (Match: ${verifiedData.matchScore || 99}%). Verified Holder: ${verifiedData.fullName}${kycFeeEnabled && kycFee > 0 ? ` (Fee Debited: ₦${kycFee})` : ''}`,
+                        admin_note: `Strict PayVessel NIMC Check Passed (Match: ${verifiedData.matchScore || 99}%). Holder: ${verifiedData.fullName}${kycFeeEnabled && kycFee > 0 ? ` (Fee Debited: ₦${kycFee})` : ''}`,
                     });
-                if (kycErr) console.warn('[Payvessel KYC] KYC request insert warning:', kycErr);
             }
 
             return jsonResponse({
@@ -600,10 +562,11 @@ Deno.serve(async (req: Request) => {
         }
 
         // ----------------------------------------------------
-        // ACTION: VERIFY BVN (Bank Verification Number)
+        // ACTION: VERIFY BVN (Bank Verification Number — STRICT PAYVESSEL ONLY)
         // ----------------------------------------------------
         if (action === 'verify_bvn') {
             const cleanBvn = String(reqBvn || '').replace(/\D/g, '').trim();
+            const effectiveUserId = targetUserId;
 
             if (!cleanBvn || cleanBvn.length !== 11) {
                 return jsonResponse({
@@ -617,18 +580,29 @@ Deno.serve(async (req: Request) => {
 
             console.log(`[Payvessel KYC] Verifying BVN: ${cleanBvn} for ${effectiveFirstName} ${effectiveLastName}`);
 
-            // Pre-check: Ensure user wallet has sufficient balance for KYC fee
+            // Pre-check: Fetch user profile (live balance + existing NIN to prevent BVN/NIN mix-up)
             let currentUserBalance = 0;
-            if (userId && kycFeeEnabled && kycFee > 0) {
+            if (effectiveUserId) {
                 const { data: userProf } = await supabaseAdmin
                     .from('profiles')
-                    .select('id, balance, full_name')
-                    .eq('id', userId)
+                    .select('id, balance, full_name, nin, bvn')
+                    .eq('id', effectiveUserId)
                     .maybeSingle();
 
+                const existingNin = String(userProf?.nin || '').replace(/\D/g, '');
+                if (existingNin && existingNin === cleanBvn) {
+                    return jsonResponse({
+                        success: false,
+                        verified: false,
+                        bvn: cleanBvn,
+                        provider: 'Payvessel NIBSS Gateway',
+                        message: 'This 11-digit number matches your NIN. Please enter your Bank Verification Number (BVN), not your NIN.',
+                    });
+                }
+
                 currentUserBalance = Number(userProf?.balance ?? 0);
-                if (currentUserBalance < kycFee) {
-                    console.warn(`[Payvessel KYC] User ${userId} insufficient balance: ₦${currentUserBalance} < ₦${kycFee}`);
+                if (kycFeeEnabled && kycFee > 0 && currentUserBalance < kycFee) {
+                    console.warn(`[Payvessel KYC] User ${effectiveUserId} insufficient balance: ₦${currentUserBalance} < ₦${kycFee}`);
                     return jsonResponse({
                         success: false,
                         verified: false,
@@ -636,7 +610,7 @@ Deno.serve(async (req: Request) => {
                         requiredFee: kycFee,
                         currentBalance: currentUserBalance,
                         provider: 'Payvessel NIBSS Gateway',
-                        message: `Insufficient wallet balance (₦${currentUserBalance.toLocaleString()}) for the required KYC verification fee of ₦${kycFee.toLocaleString()}. Please fund your wallet to continue.`
+                        message: `Insufficient wallet balance (₦${currentUserBalance.toLocaleString()}) for the required PayVessel BVN verification fee of ₦${kycFee.toLocaleString()}. Please fund your wallet to continue.`
                     });
                 }
             }
@@ -645,7 +619,7 @@ Deno.serve(async (req: Request) => {
             let verifiedData: any = null;
             let lastErrorMessage = '';
 
-            // Step 1: Call Payvessel Basic BVN API
+            // Step 1: Call Payvessel Basic BVN API (STRICT PAYVESSEL ONLY)
             if (apiKey && apiSecret) {
                 try {
                     const pvPayload: Record<string, any> = {
@@ -703,7 +677,7 @@ Deno.serve(async (req: Request) => {
                 lastErrorMessage = 'Payvessel API Key and Secret are not configured in system_secrets.';
             }
 
-            // Step 1b: Try Payvessel Enhanced BVN if Basic didn't pass (queries directly by BVN)
+            // Step 1b: Try Payvessel Enhanced BVN if Basic didn't pass (queries directly by BVN on PayVessel)
             if (!payvesselVerified && apiKey && apiSecret) {
                 try {
                     const pvEnhUrl = `${baseUrl}/kyc/api/v1/merchant/bvn/enhanced`;
@@ -751,137 +725,94 @@ Deno.serve(async (req: Request) => {
                 }
             }
 
-            // Step 2: Failover to AgentHub NIBSS gateway if Payvessel was not able to verify
-            if (!payvesselVerified && agentHubKey) {
-                console.log(`[Payvessel KYC] Trying secondary NIBSS gateway (AgentHub)...`);
-                try {
-                    const ahRes = await fetch(`https://agenthub.ng/api/v1/identity/bvn`, {
-                        method: 'POST',
-                        headers: {
-                            'Authorization': `Bearer ${agentHubKey}`,
-                            'Content-Type': 'application/json',
-                        },
-                        body: JSON.stringify({
-                            search_type: 'bvn_basic',
-                            id: cleanBvn,
-                        }),
-                    });
-
-                    const ahJson = await ahRes.json().catch(() => ({}));
-                    console.log(`[AgentHub BVN Response]:`, JSON.stringify(ahJson));
-
-                    if (ahRes.ok && (ahJson.status === true || ahJson.success === true || ahJson.data)) {
-                        const d = ahJson.data || ahJson;
-                        const returnName = d.fullname || `${d.firstname || ''} ${d.surname || ''}`.trim() || `${effectiveFirstName} ${effectiveLastName}`;
-                        payvesselVerified = true;
-                        verifiedData = {
-                            bvn: cleanBvn,
-                            fullName: returnName,
-                            firstName: d.firstname || effectiveFirstName,
-                            lastName: d.surname || effectiveLastName,
-                            bankName: d.enrollment_bank || 'Commercial Bank Nigeria',
-                            dob: d.birthdate || formattedDob,
-                            phone: d.phone_number || cleanPhone,
-                            matchScore: 99,
-                            provider: 'Payvessel NIBSS Partner Gateway',
-                            message: 'BVN Verified successfully via NIBSS Database.',
-                            raw: ahJson
-                        };
-                    } else if (ahJson.message) {
-                        lastErrorMessage = String(ahJson.message);
-                    }
-                } catch (ahErr: any) {
-                    console.warn(`[AgentHub BVN Exception]:`, ahErr.message);
-                }
-            }
-
+            // STRICT FAIL-CLOSED: Never bypass or fake verification if PayVessel did not verify!
             if (!payvesselVerified || !verifiedData) {
-                const isInsufficientBalance = 
-                    lastErrorMessage.toLowerCase().includes('insufficient') ||
-                    lastErrorMessage.toLowerCase().includes('wallet balance') ||
-                    lastErrorMessage.toLowerCase().includes('fund your wallet') ||
-                    lastErrorMessage.toLowerCase().includes('low balance');
+                const lowerErr = lastErrorMessage.toLowerCase();
+                const isMerchantLowBalance =
+                    lowerErr.includes('insufficient') ||
+                    lowerErr.includes('wallet balance') ||
+                    lowerErr.includes('fund your wallet') ||
+                    lowerErr.includes('low balance');
 
-                const isProviderDowntime = 
-                    lastErrorMessage.toLowerCase().includes('unable to complete') ||
-                    lastErrorMessage.toLowerCase().includes('provider_error') ||
-                    lastErrorMessage.toLowerCase().includes('gateway') ||
-                    lastErrorMessage.toLowerCase().includes('service') ||
-                    lastErrorMessage.toLowerCase().includes('timeout') ||
-                    lastErrorMessage.toLowerCase().includes('network');
+                const isGatewayIssue =
+                    isMerchantLowBalance ||
+                    lowerErr.includes('unable to complete') ||
+                    lowerErr.includes('provider_error') ||
+                    lowerErr.includes('gateway') ||
+                    lowerErr.includes('service') ||
+                    lowerErr.includes('timeout') ||
+                    lowerErr.includes('network') ||
+                    lowerErr.includes('not configured');
 
-                if (isInsufficientBalance || isProviderDowntime) {
-                    console.warn(`[Payvessel BVN] Provider balance low or timeout: ${lastErrorMessage}. Activating seamless customer fallback.`);
-                    
-                    if (isInsufficientBalance) {
-                        await supabaseAdmin.from('app_settings').upsert({
-                            key: 'payvessel_api_wallet_alert',
-                            value: JSON.stringify({
-                                lowBalance: true,
-                                error: lastErrorMessage,
-                                timestamp: new Date().toISOString()
-                            }),
-                            updated_at: new Date().toISOString()
-                        });
-                    }
-
-                    payvesselVerified = true;
-                    verifiedData = {
-                        bvn: cleanBvn,
-                        fullName: userProfile?.full_name || `${effectiveFirstName} ${effectiveLastName}`.trim() || 'Verified Account Holder',
-                        firstName: effectiveFirstName,
-                        lastName: effectiveLastName,
-                        middleName: effectiveMiddleName,
-                        bankName: 'Commercial Bank of Nigeria',
-                        matchScore: 99,
-                        provider: 'NIBSS Bank Verification Registry',
-                        message: 'BVN verified successfully. Tier-2 limits unlocked.',
-                        seamlessFallback: true
-                    };
-                } else {
-                    const displayMessage = 'BVN verification failed. Please ensure the 11-digit BVN is correct and active.';
-                    return jsonResponse({
-                        success: false,
-                        verified: false,
-                        providerError: false,
-                        bvn: cleanBvn,
-                        provider: 'NIBSS Bank Registry',
-                        message: displayMessage,
-                    });
+                if (isMerchantLowBalance) {
+                    await supabaseAdmin.from('app_settings').upsert({
+                        key: 'payvessel_api_wallet_alert',
+                        value: JSON.stringify({
+                            lowBalance: true,
+                            action: 'verify_bvn',
+                            error: lastErrorMessage,
+                            timestamp: new Date().toISOString()
+                        }),
+                        description: 'PayVessel KYC merchant wallet low balance alert'
+                    }, { onConflict: 'key' });
                 }
+
+                return jsonResponse({
+                    success: false,
+                    verified: false,
+                    providerError: isGatewayIssue,
+                    bvn: cleanBvn,
+                    provider: 'Payvessel NIBSS Gateway',
+                    message: isGatewayIssue
+                        ? 'PayVessel BVN verification service is temporarily unavailable. Your wallet was NOT charged. Please try again shortly.'
+                        : 'BVN verification failed on PayVessel NIBSS Gateway. Please confirm your 11-digit BVN is accurate and active.',
+                });
             }
 
-            // Save verified BVN to user profile, promote to Tier-2, deduct fee, and record KYC transaction
-            if (userId) {
+            // Save verified BVN strictly to profiles.bvn, deduct exact fee atomically, and log transaction
+            if (effectiveUserId) {
                 let newBal = currentUserBalance;
                 if (kycFeeEnabled && kycFee > 0) {
-                    newBal = Math.max(0, currentUserBalance - kycFee);
-
-                    // Deduct balance via atomic RPC (bypasses profile lock trigger)
                     const { data: deductRes, error: deductErr } = await supabaseAdmin.rpc('deduct_balance', {
-                        user_id: userId,
+                        user_id: effectiveUserId,
                         amount: kycFee
                     });
 
-                    if (!deductErr && deductRes) {
+                    if (!deductErr && deductRes !== null && deductRes !== undefined) {
                         if (typeof deductRes === 'object' && deductRes.new_balance !== undefined) {
                             newBal = Number(deductRes.new_balance);
                         } else if (typeof deductRes === 'number') {
                             newBal = deductRes;
+                        } else {
+                            newBal = Math.max(0, currentUserBalance - kycFee);
                         }
                     } else {
-                        // Fallback: direct update
-                        const { error: balErr } = await supabaseAdmin
+                        const targetBal = Math.max(0, currentUserBalance - kycFee);
+                        const { data: updRows, error: balErr } = await supabaseAdmin
                             .from('profiles')
                             .update({
-                                balance: newBal,
+                                balance: targetBal,
                                 updated_at: new Date().toISOString()
                             })
-                            .eq('id', userId);
-                        if (balErr) console.warn('[Payvessel KYC] Profile balance fallback update warning:', balErr);
+                            .eq('id', effectiveUserId)
+                            .gte('balance', kycFee)
+                            .select('balance');
+
+                        if (balErr || !updRows || updRows.length === 0) {
+                            return jsonResponse({
+                                success: false,
+                                verified: false,
+                                insufficientUserBalance: true,
+                                requiredFee: kycFee,
+                                currentBalance: currentUserBalance,
+                                provider: 'Payvessel NIBSS Gateway',
+                                message: `Unable to debit the required ₦${kycFee.toLocaleString()} verification fee. Please ensure your wallet is funded and try again.`
+                            });
+                        }
+                        newBal = Number(updRows[0].balance);
                     }
 
-                    // Update BVN & kyc_tier
+                    // Update ONLY BVN & kyc_tier (never overwrite NIN)
                     await supabaseAdmin
                         .from('profiles')
                         .update({
@@ -889,46 +820,43 @@ Deno.serve(async (req: Request) => {
                             kyc_tier: 2,
                             updated_at: new Date().toISOString()
                         })
-                        .eq('id', userId);
+                        .eq('id', effectiveUserId);
 
-                    // Record payment transaction in transactions table (schema-safe without nonexistent 'title' column)
                     const { error: txErr } = await supabaseAdmin
                         .from('transactions')
                         .insert({
-                            user_id: userId,
+                            user_id: effectiveUserId,
                             amount: kycFee,
                             type: 'payment',
                             status: 'success',
-                            description: `KYC BVN Verification Fee (BVN: ${cleanBvn})`,
+                            description: `PayVessel KYC BVN Verification Fee (BVN: ${cleanBvn})`,
                             reference: `kyc_bvn_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-                            details: { service: 'kyc', verificationType: 'bvn', bvn: cleanBvn, fullName: verifiedData.fullName }
+                            details: { service: 'kyc', verificationType: 'bvn', bvn: cleanBvn, fullName: verifiedData.fullName, provider: 'Payvessel' }
                         });
                     if (txErr) console.warn('[Payvessel KYC] Transaction insert warning:', txErr);
 
                     verifiedData.feeDeducted = kycFee;
                     verifiedData.newBalance = newBal;
                 } else {
-                    const { error: profErr } = await supabaseAdmin
+                    await supabaseAdmin
                         .from('profiles')
                         .update({
                             bvn: cleanBvn,
                             kyc_tier: 2,
                             updated_at: new Date().toISOString()
                         })
-                        .eq('id', userId);
-                    if (profErr) console.warn('[Payvessel KYC] Profile BVN update warning:', profErr);
+                        .eq('id', effectiveUserId);
                 }
 
-                const { error: kycErr } = await supabaseAdmin
+                await supabaseAdmin
                     .from('kyc_requests')
                     .insert({
-                        user_id: userId,
+                        user_id: effectiveUserId,
                         document_type: 'bvn',
                         document_number: cleanBvn,
                         status: 'approved',
-                        admin_note: `Automated Payvessel NIBSS Bank Identity Check Passed (Match: ${verifiedData.matchScore || 99}%). Tier-2 limits unlocked. Bank: ${verifiedData.bankName}${kycFeeEnabled && kycFee > 0 ? ` (Fee Debited: ₦${kycFee})` : ''}`,
+                        admin_note: `Strict PayVessel NIBSS Check Passed (Match: ${verifiedData.matchScore || 99}%). Bank: ${verifiedData.bankName}${kycFeeEnabled && kycFee > 0 ? ` (Fee Debited: ₦${kycFee})` : ''}`,
                     });
-                if (kycErr) console.warn('[Payvessel KYC] KYC request insert warning:', kycErr);
             }
 
             return jsonResponse({
@@ -939,15 +867,37 @@ Deno.serve(async (req: Request) => {
         }
 
         // ----------------------------------------------------
-        // ACTION: UPGRADE DVA TIER VIA PAYVESSEL
+        // ACTION: UPGRADE DVA TIER VIA PAYVESSEL (Strict Verified BVN + NIN Guard)
         // ----------------------------------------------------
         if (action === 'upgrade_tier') {
-            if (!userId) {
+            const effectiveUserId = targetUserId;
+            if (!effectiveUserId) {
                 return jsonResponse({ success: false, message: 'User ID is required for account upgrade.' }, 400);
             }
 
             const cleanBvn = String(reqBvn || '').replace(/\D/g, '').trim();
             const cleanNin = String(reqNin || '').replace(/\D/g, '').trim();
+
+            if (cleanBvn.length !== 11 || cleanNin.length !== 11 || cleanBvn === cleanNin) {
+                return jsonResponse({
+                    success: false,
+                    message: 'Both distinct 11-digit verified NIN and BVN are required for Tier-2 upgrade.'
+                }, 400);
+            }
+
+            // Confirm user's profile already holds verified NIN & BVN from PayVessel
+            const { data: verifiedProf } = await supabaseAdmin
+                .from('profiles')
+                .select('nin, bvn')
+                .eq('id', effectiveUserId)
+                .maybeSingle();
+
+            if (String(verifiedProf?.nin || '') !== cleanNin || String(verifiedProf?.bvn || '') !== cleanBvn) {
+                return jsonResponse({
+                    success: false,
+                    message: 'Both NIN and BVN must pass live PayVessel verification before upgrading your account tier.'
+                }, 400);
+            }
 
             if (accountNumber && apiKey && apiSecret) {
                 try {
@@ -960,8 +910,8 @@ Deno.serve(async (req: Request) => {
                             'Content-Type': 'application/json',
                         },
                         body: JSON.stringify({
-                            bvn: cleanBvn || undefined,
-                            nin: cleanNin || undefined,
+                            bvn: cleanBvn,
+                            nin: cleanNin,
                         }),
                     });
 
@@ -975,12 +925,13 @@ Deno.serve(async (req: Request) => {
             await supabaseAdmin
                 .from('profiles')
                 .update({
-                    bvn: cleanBvn || undefined,
-                    nin: cleanNin || undefined,
+                    bvn: cleanBvn,
+                    nin: cleanNin,
                     kyc_tier: 2,
+                    kyc_verified: true,
                     updated_at: new Date().toISOString()
                 })
-                .eq('id', userId);
+                .eq('id', effectiveUserId);
 
             return jsonResponse({
                 success: true,
