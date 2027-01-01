@@ -2063,7 +2063,15 @@ export default function TransferScreen() {
                 });
 
                 if (error) throw new Error(error.message || 'Bank settlement connection failed. No funds were debited from your wallet.');
-                if (!data || data.success !== true || !data.dispatched) throw new Error(data?.message || 'Bank transfer was not accepted by the payment gateway. Your wallet was NOT charged.');
+                if (!data || data.success !== true || !data.dispatched) {
+                    const baseErr = data?.message || 'Bank transfer was not accepted by the payment gateway. Your wallet was NOT charged.';
+                    if (data?.admin_diagnostic) {
+                        setTransferError(`${baseErr}\n\n[Admin]: ${data.admin_diagnostic}`);
+                        setIsSubmitting(false);
+                        return;
+                    }
+                    throw new Error(baseErr);
+                }
                 if (String(data.status || '').toUpperCase() === 'FAILED' || String(data.status || '').toUpperCase() === 'REJECTED') {
                     throw new Error(data?.message || 'Bank gateway rejected the transfer. Your wallet was NOT charged.');
                 }

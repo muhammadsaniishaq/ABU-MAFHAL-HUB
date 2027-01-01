@@ -1470,6 +1470,14 @@ $$ language plpgsql security definer;
                 '50211': ['090267', '50211'],   // Kuda
                 '090267': ['090267', '50211'],
             };
+            const PAYSTACK_BANK_CODE_MAP: Record<string, string> = {
+                '100004': '999992', // OPay
+                '100033': '999991', // PalmPay
+                '090405': '50515',  // Moniepoint
+                '090267': '50211',  // Kuda
+            };
+            const isAdminCaller = ['admin', 'super_admin', 'owner'].includes(String(userProfile?.role || '').toLowerCase());
+            const diagNotes: string[] = [];
 
             // ROUTE A: FLUTTERWAVE TRANSFER
             if (provider === 'flutterwave' || (!paystackSecret && flutterwaveSecret)) {
@@ -1510,38 +1518,44 @@ $$ language plpgsql security definer;
                     let trfData: any = null;
 
                     if (flwLiquidityOk) {
-                        // Candidate code for Flutterwave
+                        // Try candidate bank codes for Flutterwave (e.g. 100004 then 999992 for OPay)
                         const candidateCodes = FLW_BANK_CODE_MAP[bankCode] || [bankCode];
-                        const flwBankCode = candidateCodes[0];
-                        const internalRef = `WTH_FLW_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+                        for (let ci = 0; ci < candidateCodes.length; ci++) {
+                            const flwBankCode = candidateCodes[ci];
+                            const internalRef = `WTH_FLW_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
 
-                        // Step B: Dispatch Transfer to Flutterwave
-                        const trfRes = await fetch('https://api.flutterwave.com/v3/transfers', {
-                            method: 'POST',
-                            headers: {
-                                Authorization: `Bearer ${flutterwaveSecret}`,
-                                'Content-Type': 'application/json'
-                            },
-                            body: JSON.stringify({
-                                account_bank: flwBankCode,
-                                account_number: String(accountNumber).trim(),
-                                amount: numAmount,
-                                narration: narration || `Transfer to ${accountName} (${bankName})`,
-                                currency: 'NGN',
-                                reference: internalRef,
-                                debit_currency: 'NGN'
-                            })
-                        });
+                            const trfRes = await fetch('https://api.flutterwave.com/v3/transfers', {
+                                method: 'POST',
+                                headers: {
+                                    Authorization: `Bearer ${flutterwaveSecret}`,
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({
+                                    account_bank: flwBankCode,
+                                    account_number: String(accountNumber).trim(),
+                                    amount: numAmount,
+                                    narration: narration || `Transfer to ${accountName} (${bankName})`,
+                                    currency: 'NGN',
+                                    reference: internalRef,
+                                    debit_currency: 'NGN'
+                                })
+                            });
 
-                        trfData = await trfRes.json();
-                        console.log("[Flutterwave Transfer] Dispatch response:", trfData);
+                            trfData = await trfRes.json();
+                            console.log(`[Flutterwave Transfer] Dispatch response (code ${flwBankCode}):`, trfData);
 
-                        // VERIFY THAT FLUTTERWAVE TRULY ACCEPTED AND DISPATCHED THE TRANSFER
-                        isFlwDispatched = trfRes.ok && trfData.status === 'success' && trfData.data && trfData.data.id && String(trfData.data.status || '').toUpperCase() !== 'FAILED' && String(trfData.data.status || '').toUpperCase() !== 'REJECTED';
+                            isFlwDispatched = trfRes.ok && trfData.status === 'success' && trfData.data && trfData.data.id && String(trfData.data.status || '').toUpperCase() !== 'FAILED' && String(trfData.data.status || '').toUpperCase() !== 'REJECTED';
+                            if (isFlwDispatched) break;
+
+                            const errStr = String(trfData?.message || trfData?.data?.complete_message || '').toLowerCase();
+                            // Only retry alternate bank code if it looks like a bank/account code rejection
+                            if (!errStr.includes('bank') && !errStr.includes('code') && !errStr.includes('account')) break;
+                        }
                     }
 
                     if (!isFlwDispatched) {
-                        const rawFlwErr = trfData?.message || trfData?.data?.complete_message || "Bank payout rejected by Flutterwave.";
+                        const rawFlwErr = trfData?.message || trfData?.data?.complete_message || (!flwLiquidityOk ? `Insufficient FLW balance (₦${flwNgnBalance})` : "Bank payout rejected by Flutterwave.");
+                        diagNotes.push(`FLW(bal:₦${flwNgnBalance}): ${rawFlwErr}`);
                         console.error("[Flutterwave Transfer] Transfer not dispatched via Flutterwave:", {
                             rawError: rawFlwErr,
                             flwLiquidityOk,
@@ -1564,7 +1578,8 @@ $$ language plpgsql security definer;
                                 success: false,
                                 dispatched: false,
                                 error_code: "SETTLEMENT_CHANNEL_MAINTENANCE",
-                                message: userSafeMsg
+                                message: userSafeMsg,
+                                ...(isAdminCaller ? { admin_diagnostic: diagNotes.join(' | ') } : {})
                             }), {
                                 headers: { "Content-Type": "application/json", ...corsHeaders }
                             });
@@ -1739,18 +1754,21 @@ $$ language plpgsql security definer;
                 console.log(`[Paystack Transfer] User Wallet: ₦${currentWalletBal}, Requested: ₦${numAmount}, Fee: ₦${transferFee}, Paystack Balance: ₦${paystackNgnBalance}`);
 
                 if (paystackNgnBalance < numAmount) {
+                    diagNotes.push(`Paystack(bal:₦${paystackNgnBalance}): Low merchant balance (need ₦${numAmount})`);
                     console.error(`[PAYOUT_LIQUIDITY_ALERT] Low Paystack merchant payout liquidity (Available: ₦${paystackNgnBalance}, Required: ₦${numAmount}). Safe abort.`);
                     return new Response(JSON.stringify({
                         success: false,
                         dispatched: false,
                         error_code: "SETTLEMENT_CHANNEL_MAINTENANCE",
-                        message: "Interbank settlement service is temporarily undergoing routine channel maintenance. Please try again in a few moments. Your wallet was NOT charged."
+                        message: "Interbank settlement service is temporarily undergoing routine channel maintenance. Please try again in a few moments. Your wallet was NOT charged.",
+                        ...(isAdminCaller ? { admin_diagnostic: diagNotes.join(' | ') } : {})
                     }), {
                         headers: { "Content-Type": "application/json", ...corsHeaders }
                     });
                 }
 
-                // Step B: Create Transfer Recipient on Paystack
+                // Step B: Create Transfer Recipient on Paystack (map FLW codes to Paystack codes)
+                const psBankCode = PAYSTACK_BANK_CODE_MAP[String(bankCode).trim()] || String(bankCode).trim();
                 const recRes = await fetch('https://api.paystack.co/transferrecipient', {
                     method: 'POST',
                     headers: {
@@ -1761,7 +1779,7 @@ $$ language plpgsql security definer;
                         type: 'nuban',
                         name: accountName || 'Valued User',
                         account_number: String(accountNumber).trim(),
-                        bank_code: String(bankCode).trim(),
+                        bank_code: psBankCode,
                         currency: 'NGN'
                     })
                 });
@@ -1770,6 +1788,7 @@ $$ language plpgsql security definer;
                 console.log("[Paystack Transfer] Recipient response:", recData);
 
                 if (!recData.status || !recData.data?.recipient_code) {
+                    diagNotes.push(`Paystack Recipient(${psBankCode}): ${recData.message || 'failed'}`);
                     console.error("[Paystack Transfer] Recipient registration failed:", recData);
                     let userSafeMsg = "Interbank settlement service is temporarily undergoing routine channel maintenance. Please try again in a few moments. Your wallet was NOT charged.";
                     const rawMsg = String(recData.message || '').toLowerCase();
@@ -1780,7 +1799,8 @@ $$ language plpgsql security definer;
                         success: false,
                         dispatched: false,
                         error_code: "SETTLEMENT_CHANNEL_MAINTENANCE",
-                        message: userSafeMsg
+                        message: userSafeMsg,
+                        ...(isAdminCaller ? { admin_diagnostic: diagNotes.join(' | ') } : {})
                     }), {
                         headers: { "Content-Type": "application/json", ...corsHeaders }
                     });
@@ -1812,6 +1832,7 @@ $$ language plpgsql security definer;
                 const isPaystackDispatched = trfRes.ok && trfData.status === true && trfData.data && String(trfData.data.status || '').toLowerCase() !== 'failed' && String(trfData.data.status || '').toLowerCase() !== 'rejected';
 
                 if (!isPaystackDispatched) {
+                    diagNotes.push(`Paystack Transfer: ${trfData.message || 'rejected'}`);
                     console.error("[Paystack Transfer] Paystack transfer rejected:", trfData);
                     let userSafeMsg = "Interbank settlement service is temporarily undergoing routine channel maintenance. Please try again in a few moments. Your wallet was NOT charged.";
                     const rawMsg = String(trfData.message || '').toLowerCase();
@@ -1822,7 +1843,8 @@ $$ language plpgsql security definer;
                         success: false,
                         dispatched: false,
                         error_code: "SETTLEMENT_CHANNEL_MAINTENANCE",
-                        message: userSafeMsg
+                        message: userSafeMsg,
+                        ...(isAdminCaller ? { admin_diagnostic: diagNotes.join(' | ') } : {})
                     }), {
                         headers: { "Content-Type": "application/json", ...corsHeaders }
                     });
