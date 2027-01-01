@@ -14,6 +14,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '../services/supabase';
+import { triggerSeasonalTapBurst } from '../services/seasonalEngine';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -191,6 +192,7 @@ export const triggerGlobalConfetti = (x?: number, y?: number, force?: boolean) =
     if (activeBurstHandler) {
       activeBurstHandler(x, y, force);
     }
+    triggerSeasonalTapBurst(x, y, Boolean(force));
   }
 };
 

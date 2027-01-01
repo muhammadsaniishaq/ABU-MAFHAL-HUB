@@ -6,6 +6,7 @@ import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { triggerGlobalConfetti } from './CelebrationConfetti';
+import SeasonalGarlandBar from './SeasonalGarlandBar';
 import Animated, {
     useSharedValue,
     useAnimatedStyle,
@@ -57,6 +58,11 @@ export default function ModernTabBar({ state, descriptors, navigation }: any) {
                 isMobileWeb && s.tabBarContainerMobileWeb,
             ]}
         >
+            {/* Animated Decorative Seasonal Garland above Bottom Navigation (non-blocking) */}
+            <View pointerEvents="none" style={s.seasonalGarlandWrap}>
+                <SeasonalGarlandBar />
+            </View>
+
             {/* Frosted Pearl Luxury Shell */}
             <View style={s.shellClip}>
                 {Platform.OS === 'ios' ? (
@@ -261,6 +267,14 @@ const s = StyleSheet.create({
         ...StyleSheet.absoluteFillObject,
         borderRadius: 26,
         overflow: 'hidden',
+    },
+    seasonalGarlandWrap: {
+        position: 'absolute',
+        top: -15,
+        left: 0,
+        right: 0,
+        alignItems: 'center',
+        zIndex: 60,
     },
     absoluteBlur: {
         ...StyleSheet.absoluteFillObject,

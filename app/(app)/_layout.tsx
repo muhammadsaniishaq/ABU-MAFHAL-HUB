@@ -14,6 +14,8 @@ import { useAppSettings, formatWhatsAppPhone } from '../../hooks/useAppSettings'
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppRatingModal from '../../components/AppRatingModal';
 import { supabase } from '../../services/supabase';
+import { SeasonalProvider } from '../../contexts/SeasonalContext';
+import SeasonalOverlay from '../../components/SeasonalOverlay';
 
 const LOCK_TIMEOUT = 10 * 60 * 1000; // 10 minutes in milliseconds
 
@@ -313,35 +315,39 @@ export default function AppLayout() {
 
     if (isDesktopWeb) {
         return (
-            <View style={{ flex: 1, flexDirection: 'row', backgroundColor: '#f8fafc', minHeight: '100%' }}>
-                {/* Modern Desktop Sidebar */}
-                <WebDesktopSidebar 
-                    collapsed={sidebarCollapsed || (width < 1024)} 
-                    onToggleCollapse={() => setSidebarCollapsed(prev => !prev)} 
-                />
-
-                {/* Main Content Area */}
-                <View style={{ flex: 1, flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-                    <WebDesktopHeader 
-                        onToggleSidebar={() => setSidebarCollapsed(prev => !prev)}
-                        showToggle={width < 1024}
+            <SeasonalProvider>
+                <View style={{ flex: 1, flexDirection: 'row', backgroundColor: '#f8fafc', minHeight: '100%' }}>
+                    {/* Modern Desktop Sidebar */}
+                    <WebDesktopSidebar 
+                        collapsed={sidebarCollapsed || (width < 1024)} 
+                        onToggleCollapse={() => setSidebarCollapsed(prev => !prev)} 
                     />
-                    <View style={{ flex: 1, width: '100%', maxWidth: contentMaxWidth, alignSelf: 'center' }}>
-                        {tabsComponent}
-                        {isCurrentRouteHidden && (
-                            <View style={[StyleSheet.absoluteFill, { zIndex: 100, backgroundColor: '#f8fafc' }]}>
-                                {disabledServiceFallback}
-                            </View>
-                        )}
+
+                    {/* Main Content Area */}
+                    <View style={{ flex: 1, flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+                        <WebDesktopHeader 
+                            onToggleSidebar={() => setSidebarCollapsed(prev => !prev)}
+                            showToggle={width < 1024}
+                        />
+                        <View style={{ flex: 1, width: '100%', maxWidth: contentMaxWidth, alignSelf: 'center' }}>
+                            {tabsComponent}
+                            {isCurrentRouteHidden && (
+                                <View style={[StyleSheet.absoluteFill, { zIndex: 100, backgroundColor: '#f8fafc' }]}>
+                                    {disabledServiceFallback}
+                                </View>
+                            )}
+                        </View>
                     </View>
+                    <SeasonalOverlay />
                 </View>
-            </View>
+            </SeasonalProvider>
         );
     }
 
     return (
-        <View style={{ flex: 1 }}>
-            {tabsComponent}
+        <SeasonalProvider>
+            <View style={{ flex: 1 }}>
+                {tabsComponent}
 
             {/* In-place maintenance overlay without destroying tab navigation */}
             {isCurrentRouteHidden && (
@@ -600,7 +606,11 @@ export default function AppLayout() {
 
             {/* In-App Google Play Rating & Feedback Modal */}
             <AppRatingModal customPlayStoreUrl={settings?.play_store_url} />
-        </View>
+
+            {/* Smart Seasonal Celebration Overlay (Non-blocking, 60fps, Reduced-Motion aware) */}
+            <SeasonalOverlay />
+            </View>
+        </SeasonalProvider>
     );
 }
 

@@ -100,6 +100,7 @@ const ALL_MODULES = [
   { t: 'Reports & Export', i: 'bar-chart', r: '/manage/reports', c: '#0284c7', tag: 'Reports' },
   { t: 'Affiliate Referrals', i: 'share', r: '/manage/referral-settings', c: '#ea580c', tag: 'Referrals' },
   { t: 'App Appearance', i: 'color-palette', r: '/manage/appearance', c: '#d946ef', tag: 'Theme' },
+  { t: 'Seasonal Engine', i: 'sparkles', r: '/manage/celebrations', c: '#f5a623', tag: 'Festive' },
   { t: 'Localization', i: 'language', r: '/manage/localization', c: '#3b82f6', tag: 'Languages' },
   { t: 'Legal & Policy', i: 'document-attach', r: '/manage/legal', c: '#475569', tag: 'Legal' },
   { t: 'File Repository', i: 'folder', r: '/manage/files', c: '#64748b', tag: 'Storage' },
