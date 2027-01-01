@@ -591,7 +591,12 @@ export default function AdminSeasonalCelebrationsScreen() {
                     key={id}
                     onPress={() => {
                       setPreviewSelectionId(id);
-                      setConfig((prev) => ({ ...prev, manualCelebrationId: id }));
+                      setConfig((prev) => ({
+                        ...prev,
+                        enabled: true,
+                        overrideMode: 'manual',
+                        manualCelebrationId: id,
+                      }));
                     }}
                     activeOpacity={0.85}
                     style={[

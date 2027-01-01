@@ -297,7 +297,8 @@ const CelebrationConfetti = forwardRef<CelebrationConfettiRef, Props>(
 
     const activeSettings = liveSettings !== null ? liveSettings : propSettings;
     const isEnabled = Boolean(activeSettings && activeSettings.is_enabled === true);
-    const showBanner = isEnabled && Boolean(activeSettings?.show_banner) && !bannerDismissed;
+    // Top greeting banner permanently disabled per design spec — seasonal visuals run via SeasonalOverlay & SeasonalGarlandBar
+    const showBanner = false;
 
     // Smooth native-only shimmer & floating crest animations on the 3D Festive Banner
     useEffect(() => {

@@ -13,9 +13,9 @@ import Svg, {
 import { useSeasonalCelebration } from '../contexts/SeasonalContext';
 
 /**
- * Luxury 3D Glossy Metallic Festive Balloons & Sparkles accent for the Dashboard Balance Card.
- * Floats gracefully in the subtle top-right/center-right atmosphere of the Navy Balance Card
- * with smooth 60fps bobbing motion, strictly pointerEvents="none" so it never blocks touches.
+ * Luxury 3D Glossy Metallic Festive Balloons & Sparkles for the Dashboard Balance Card.
+ * Dynamically adapts colors and ornaments to the active celebration (Ramadan, Eid, New Year, Christmas, Anniversary, Custom).
+ * Positioned cleanly in the open top-center-right space so it NEVER overlaps balance text or buttons.
  */
 export default function SeasonalBalanceCardDecor() {
   const ctx = useSeasonalCelebration();
@@ -100,70 +100,69 @@ export default function SeasonalBalanceCardDecor() {
 
   if (!visible || !ctx.activeTheme) return null;
 
-  const isIslamic = ctx.activeTheme.visualStyle === 'islamic_lanterns';
+  const theme = ctx.activeTheme;
+  const isIslamic = theme.visualStyle === 'islamic_lanterns';
+  const primaryColor = theme.accentGold || '#FDE047';
+  const secondaryColor = theme.accentSecondary || '#38BDF8';
 
-  const translateYA = floatA.interpolate({ inputRange: [0, 1], outputRange: [0, -5.5] });
+  const translateYA = floatA.interpolate({ inputRange: [0, 1], outputRange: [0, -5] });
   const rotateA = floatA.interpolate({ inputRange: [0, 1], outputRange: ['-4deg', '3deg'] });
-  const translateYB = floatB.interpolate({ inputRange: [0, 1], outputRange: [0, -4.5] });
+  const translateYB = floatB.interpolate({ inputRange: [0, 1], outputRange: [0, -4] });
   const rotateB = floatB.interpolate({ inputRange: [0, 1], outputRange: ['4deg', '-3deg'] });
 
   return (
     <View pointerEvents="none" style={styles.container}>
-      {/* Left-side 3D Glossy Gold Balloon Cluster (Floats subtly near center-right behind buttons) */}
+      {/* Primary 3D Glossy Metallic Balloon (Theme Accent Primary) */}
       <Animated.View
         style={[
-          styles.balloonGoldWrap,
+          styles.balloonPrimaryWrap,
           { transform: [{ translateY: translateYA }, { rotate: rotateA }] },
         ]}
       >
-        <Svg width={44} height={64} viewBox="0 0 44 64">
+        <Svg width={40} height={58} viewBox="0 0 44 64">
           <Defs>
-            <RadialGradient id="goldBalloon3D" cx="35%" cy="28%" r="68%">
-              <Stop offset="0%" stopColor="#FFFBEB" />
-              <Stop offset="28%" stopColor="#FDE047" />
-              <Stop offset="70%" stopColor="#F59E0B" />
-              <Stop offset="100%" stopColor="#92400E" />
+            <RadialGradient id="balloonPrim3D" cx="34%" cy="26%" r="68%">
+              <Stop offset="0%" stopColor="#FFFFFF" />
+              <Stop offset="26%" stopColor={primaryColor} />
+              <Stop offset="76%" stopColor="#D97706" />
+              <Stop offset="100%" stopColor="#451A03" />
             </RadialGradient>
           </Defs>
-          {/* Curly Golden String */}
           <Path
             d="M22 39 Q19 46 23 52 Q26 57 21 63"
             fill="none"
             stroke="#FDE047"
-            strokeWidth="1.15"
-            strokeOpacity="0.72"
+            strokeWidth="1.2"
+            strokeOpacity="0.75"
           />
-          {/* Knot */}
-          <Polygon points="20,38 24,38 22,35" fill="#D97706" />
-          {/* 3D Glossy Balloon Body */}
-          <Ellipse cx="22" cy="20" rx="14.5" ry="17.5" fill="url(#goldBalloon3D)" />
-          {/* Curved Specular Glass Highlight */}
+          <Polygon points="20,38 24,38 22,35" fill={primaryColor} />
+          <Ellipse cx="22" cy="20" rx="14.5" ry="17.5" fill="url(#balloonPrim3D)" />
           <Path
             d="M14 12 C13.5 8.5 16.5 6 19.5 6.5"
             fill="none"
             stroke="#FFFFFF"
-            strokeWidth="2.2"
+            strokeWidth="2.3"
             strokeLinecap="round"
-            opacity="0.85"
+            opacity="0.88"
           />
-          <Circle cx="13.5" cy="15.8" r="1.3" fill="#FFFFFF" opacity="0.75" />
+          <Circle cx="13.5" cy="15.8" r="1.4" fill="#FFFFFF" opacity="0.78" />
         </Svg>
       </Animated.View>
 
-      {/* Secondary 3D Sky-Blue / Pearl-Silver Balloon (Slight overlap for 3D depth) */}
+      {/* Secondary 3D Glossy Balloon (Theme Accent Secondary) */}
       <Animated.View
         style={[
-          styles.balloonBlueWrap,
+          styles.balloonSecondaryWrap,
           { transform: [{ translateY: translateYB }, { rotate: rotateB }] },
         ]}
       >
-        <Svg width={36} height={54} viewBox="0 0 36 54">
+        <Svg width={32} height={48} viewBox="0 0 36 54">
           <Defs>
-            <RadialGradient id="blueBalloon3D" cx="35%" cy="28%" r="68%">
-              <Stop offset="0%" stopColor="#F0F9FF" />
-              <Stop offset="30%" stopColor={isIslamic ? '#E2E8F0' : '#38BDF8'} />
-              <Stop offset="72%" stopColor={isIslamic ? '#94A3B8' : '#0284C7'} />
-              <Stop offset="100%" stopColor={isIslamic ? '#334155' : '#1E3A8A'} />
+            <RadialGradient id="balloonSec3D" cx="34%" cy="26%" r="68%">
+              <Stop offset="0%" stopColor="#FFFFFF" />
+              <Stop offset="30%" stopColor={secondaryColor} />
+              <Stop offset="76%" stopColor="#0369A1" />
+              <Stop offset="100%" stopColor="#0F172A" />
             </RadialGradient>
           </Defs>
           <Path
@@ -173,29 +172,32 @@ export default function SeasonalBalanceCardDecor() {
             strokeWidth="1"
             strokeOpacity="0.65"
           />
-          <Polygon points="16.5,31.5 19.5,31.5 18,29" fill={isIslamic ? '#94A3B8' : '#0284C7'} />
-          <Ellipse cx="18" cy="16.5" rx="11.5" ry="14" fill="url(#blueBalloon3D)" />
+          <Polygon points="16.5,31.5 19.5,31.5 18,29" fill={secondaryColor} />
+          <Ellipse cx="18" cy="16.5" rx="11.5" ry="14" fill="url(#balloonSec3D)" />
           <Path
             d="M12 10.5 C11.8 7.8 14 6 16.5 6.3"
             fill="none"
             stroke="#FFFFFF"
-            strokeWidth="1.9"
+            strokeWidth="2"
             strokeLinecap="round"
-            opacity="0.88"
+            opacity="0.9"
           />
         </Svg>
       </Animated.View>
 
-      {/* Twinkling Micro Gold Stars / Mini Crescent Accent */}
+      {/* Twinkling Gold Star / Islamic Crescent Accent */}
       <Animated.View style={[styles.sparkleAccent, { opacity: sparkleOp }]}>
-        <Svg width={24} height={24} viewBox="0 0 24 24">
+        <Svg width={22} height={22} viewBox="0 0 24 24">
           {isIslamic ? (
             <G>
               <Path
                 d="M16 4 C10.5 4.6 6.8 9.2 7.5 14.5 C8.2 19.6 13.2 22.8 18.2 20.6 C14.5 21 11.2 18.4 10.8 14.6 C10.4 10.8 12.8 6.8 16 4 Z"
                 fill="#FDE047"
               />
-              <Polygon points="18.5,7 19.2,9 21.2,9.2 19.6,10.5 20.1,12.5 18.5,11.4 16.9,12.5 17.4,10.5 15.8,9.2 17.8,9" fill="#FFFFFF" />
+              <Polygon
+                points="18.5,7 19.2,9 21.2,9.2 19.6,10.5 20.1,12.5 18.5,11.4 16.9,12.5 17.4,10.5 15.8,9.2 17.8,9"
+                fill="#FFFFFF"
+              />
             </G>
           ) : (
             <G>
@@ -212,26 +214,26 @@ export default function SeasonalBalanceCardDecor() {
 const styles = StyleSheet.create({
   container: {
     position: 'absolute',
-    top: 4,
-    right: 112,
-    width: 78,
-    height: 70,
+    top: 6,
+    right: 118,
+    width: 72,
+    height: 62,
     zIndex: 2,
-    opacity: 0.9,
+    opacity: 0.92,
   },
-  balloonGoldWrap: {
+  balloonPrimaryWrap: {
     position: 'absolute',
-    right: 18,
+    right: 16,
     top: 0,
   },
-  balloonBlueWrap: {
+  balloonSecondaryWrap: {
     position: 'absolute',
     right: 0,
-    top: 10,
+    top: 9,
   },
   sparkleAccent: {
     position: 'absolute',
-    left: 2,
+    left: 0,
     top: 6,
   },
 });

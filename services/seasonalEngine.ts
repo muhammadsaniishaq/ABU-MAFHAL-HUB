@@ -117,7 +117,7 @@ export interface ResolvedSeasonalState {
 export const SEASONAL_SETTINGS_KEY = 'seasonal_celebration_config';
 const LOCAL_CACHE_KEY = '@abumafhal_seasonal_engine_config_v1';
 
-// ─── Built-In Luxury Presets (All anchored to ABU MAFHAL Navy, Gold, White & Silver) ───
+// ─── Built-In Luxury Presets (Distinct Per-Celebration Palettes anchored to ABU MAFHAL Navy & Gold) ───
 export const SEASONAL_PRESETS: Record<BuiltInCelebrationId, SeasonalThemePreset> = {
   ramadan: {
     id: 'ramadan',
@@ -128,11 +128,11 @@ export const SEASONAL_PRESETS: Record<BuiltInCelebrationId, SeasonalThemePreset>
     calendarType: 'hijri',
     visualStyle: 'islamic_lanterns',
     icon: 'moon',
-    gradientColors: ['#041036', '#0A1C4E', '#132A6B'],
-    accentGold: '#F5B82E',
-    accentSecondary: '#E2E8F0',
-    particleColors: ['#FDE047', '#F5B82E', '#FFFFFF', '#CBD5E1', '#FBBF24'],
-    garlandColors: ['#F5B82E', '#FDE047', '#FFFFFF', '#CBD5E1'],
+    gradientColors: ['#041036', '#063B32', '#0A1C4E'],
+    accentGold: '#FDE047',
+    accentSecondary: '#10B981',
+    particleColors: ['#FDE047', '#10B981', '#F5B82E', '#FFFFFF', '#34D399'],
+    garlandColors: ['#FACC15', '#10B981', '#FFFFFF', '#F59E0B', '#34D399'],
     defaultWindowLabel: '1–30 Ramadan (Hijri)',
   },
   eid_fitr: {
@@ -144,11 +144,11 @@ export const SEASONAL_PRESETS: Record<BuiltInCelebrationId, SeasonalThemePreset>
     calendarType: 'hijri',
     visualStyle: 'islamic_lanterns',
     icon: 'sparkles',
-    gradientColors: ['#041036', '#0D2258', '#1A3478'],
+    gradientColors: ['#041036', '#0C3559', '#1A3478'],
     accentGold: '#FDE047',
-    accentSecondary: '#FFFFFF',
-    particleColors: ['#FDE047', '#F5B82E', '#FFFFFF', '#E2E8F0', '#38BDF8'],
-    garlandColors: ['#FDE047', '#FFFFFF', '#F5B82E', '#E2E8F0'],
+    accentSecondary: '#2DD4BF',
+    particleColors: ['#FDE047', '#2DD4BF', '#38BDF8', '#FFFFFF', '#F5B82E'],
+    garlandColors: ['#FACC15', '#2DD4BF', '#FFFFFF', '#38BDF8', '#F59E0B'],
     defaultWindowLabel: '1–4 Shawwal (Hijri)',
   },
   eid_adha: {
@@ -160,11 +160,11 @@ export const SEASONAL_PRESETS: Record<BuiltInCelebrationId, SeasonalThemePreset>
     calendarType: 'hijri',
     visualStyle: 'islamic_lanterns',
     icon: 'star',
-    gradientColors: ['#041036', '#0B1D4F', '#1E2F66'],
-    accentGold: '#F5B82E',
-    accentSecondary: '#E2E8F0',
-    particleColors: ['#F5B82E', '#FDE047', '#FFFFFF', '#CBD5E1', '#FBBF24'],
-    garlandColors: ['#F5B82E', '#FFFFFF', '#FDE047', '#94A3B8'],
+    gradientColors: ['#041036', '#2A1B3D', '#0A1C4E'],
+    accentGold: '#F59E0B',
+    accentSecondary: '#FB7185',
+    particleColors: ['#F59E0B', '#FDE047', '#FB7185', '#FFFFFF', '#FDBA74'],
+    garlandColors: ['#F59E0B', '#FB7185', '#FFFFFF', '#FACC15', '#FDBA74'],
     defaultWindowLabel: '9–13 Dhul-Hijjah (Hijri)',
   },
   muharram: {
@@ -176,11 +176,11 @@ export const SEASONAL_PRESETS: Record<BuiltInCelebrationId, SeasonalThemePreset>
     calendarType: 'hijri',
     visualStyle: 'islamic_lanterns',
     icon: 'moon-outline',
-    gradientColors: ['#041036', '#091844', '#162862'],
+    gradientColors: ['#041036', '#0B1E52', '#172E6E'],
     accentGold: '#F5B82E',
-    accentSecondary: '#E2E8F0',
-    particleColors: ['#E2E8F0', '#FFFFFF', '#F5B82E', '#FDE047', '#93C5FD'],
-    garlandColors: ['#E2E8F0', '#F5B82E', '#FFFFFF', '#FDE047'],
+    accentSecondary: '#60A5FA',
+    particleColors: ['#E2E8F0', '#60A5FA', '#FDE047', '#FFFFFF', '#93C5FD'],
+    garlandColors: ['#E2E8F0', '#60A5FA', '#FFFFFF', '#FACC15', '#93C5FD'],
     defaultWindowLabel: '1–3 Muharram (Hijri)',
   },
   new_year: {
@@ -194,9 +194,9 @@ export const SEASONAL_PRESETS: Record<BuiltInCelebrationId, SeasonalThemePreset>
     icon: 'sparkles',
     gradientColors: ['#041036', '#0E1F54', '#1E3170'],
     accentGold: '#FDE047',
-    accentSecondary: '#E2E8F0',
-    particleColors: ['#FDE047', '#F5B82E', '#FFFFFF', '#E2E8F0', '#60A5FA'],
-    garlandColors: ['#FDE047', '#FFFFFF', '#F5B82E', '#CBD5E1'],
+    accentSecondary: '#38BDF8',
+    particleColors: ['#FDE047', '#38BDF8', '#FFFFFF', '#FB923C', '#60A5FA'],
+    garlandColors: ['#38BDF8', '#FACC15', '#FFFFFF', '#FB923C', '#60A5FA'],
     defaultWindowLabel: 'Dec 30 – Jan 3',
   },
   christmas: {
@@ -208,11 +208,11 @@ export const SEASONAL_PRESETS: Record<BuiltInCelebrationId, SeasonalThemePreset>
     calendarType: 'gregorian',
     visualStyle: 'festive_lights',
     icon: 'gift',
-    gradientColors: ['#041036', '#0A1C4E', '#152C6B'],
-    accentGold: '#F5B82E',
-    accentSecondary: '#FFFFFF',
-    particleColors: ['#FFFFFF', '#E2E8F0', '#FDE047', '#F5B82E', '#93C5FD'],
-    garlandColors: ['#FFFFFF', '#FDE047', '#E2E8F0', '#F5B82E'],
+    gradientColors: ['#041036', '#3B0F26', '#0A2E2A'],
+    accentGold: '#EF4444',
+    accentSecondary: '#22C55E',
+    particleColors: ['#EF4444', '#22C55E', '#FDE047', '#FFFFFF', '#38BDF8'],
+    garlandColors: ['#EF4444', '#FACC15', '#22C55E', '#FFFFFF', '#38BDF8'],
     defaultWindowLabel: 'Dec 20 – Dec 26',
   },
   anniversary: {
@@ -224,11 +224,11 @@ export const SEASONAL_PRESETS: Record<BuiltInCelebrationId, SeasonalThemePreset>
     calendarType: 'gregorian',
     visualStyle: 'royal_anniversary',
     icon: 'trophy',
-    gradientColors: ['#041036', '#0D205A', '#1B347A'],
+    gradientColors: ['#041036', '#1D1554', '#0A1C4E'],
     accentGold: '#FDE047',
-    accentSecondary: '#E2E8F0',
-    particleColors: ['#FDE047', '#F5B82E', '#FFFFFF', '#CBD5E1', '#F59E0B'],
-    garlandColors: ['#FDE047', '#F5B82E', '#FFFFFF', '#E2E8F0'],
+    accentSecondary: '#A855F7',
+    particleColors: ['#FDE047', '#A855F7', '#38BDF8', '#FFFFFF', '#F5B82E'],
+    garlandColors: ['#FACC15', '#A855F7', '#FFFFFF', '#38BDF8', '#F59E0B'],
     defaultWindowLabel: 'Oct 1 – Oct 3 (Configurable)',
   },
 };
@@ -636,13 +636,14 @@ export async function saveRemoteSeasonalConfig(
   };
 
   try {
+    // Match app_settings exact schema: { key, value (JSON string), description }
     const { error } = await supabase
       .from('app_settings')
       .upsert(
         {
           key: SEASONAL_SETTINGS_KEY,
-          value: payload,
-          updated_at: new Date().toISOString(),
+          value: JSON.stringify(payload),
+          description: 'ABU MAFHAL Smart Seasonal Celebration Engine configuration',
         },
         { onConflict: 'key' }
       );
@@ -650,6 +651,26 @@ export async function saveRemoteSeasonalConfig(
     if (error) {
       return { ok: false, error: error.message };
     }
+
+    // Keep legacy celebration_event_settings cleanly in sync with show_banner forced OFF
+    try {
+      const legacyPayload = {
+        is_enabled: payload.enabled,
+        event_type: payload.manualCelebrationId || 'new_year',
+        event_title: '',
+        event_subtitle: '',
+        confetti_on_tap: payload.enableButtonEffects,
+        show_banner: false,
+      };
+      await supabase.from('app_settings').upsert(
+        {
+          key: 'celebration_event_settings',
+          value: JSON.stringify(legacyPayload),
+          description: 'Active holiday celebration and button confetti configuration',
+        },
+        { onConflict: 'key' }
+      );
+    } catch {}
 
     await AsyncStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(payload)).catch(() => {});
     notifyConfigListeners(payload);

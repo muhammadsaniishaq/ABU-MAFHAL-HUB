@@ -16,6 +16,11 @@ import CelebrationConfetti, {
 } from '../../components/CelebrationConfetti';
 import { safeLaunchPicker } from '../../services/systemPickerTracker';
 import { uploadMediaFile } from '../../services/mediaUpload';
+import {
+  BuiltInCelebrationId,
+  fetchRemoteSeasonalConfig,
+  saveRemoteSeasonalConfig,
+} from '../../services/seasonalEngine';
 
 const { width: W } = Dimensions.get('window');
 
@@ -744,7 +749,8 @@ export default function AppDesigner() {
   const saveCelebrationSettings = async () => {
     setSavingCelebration(true);
     try {
-      const payload = JSON.stringify(celebrationSettings);
+      const normalized = { ...celebrationSettings, show_banner: false };
+      const payload = JSON.stringify(normalized);
       const { error } = await supabase
         .from('app_settings')
         .upsert({
@@ -754,8 +760,36 @@ export default function AppDesigner() {
         }, { onConflict: 'key' });
 
       if (error) throw error;
+
+      // Sync with Smart Seasonal Celebration Engine so all garlands, balloons & fireworks update immediately
+      const LEGACY_TO_SEASONAL: Record<string, BuiltInCelebrationId | 'custom'> = {
+        ramadan: 'ramadan',
+        eid: 'eid_fitr',
+        eid_fitr: 'eid_fitr',
+        eid_adha: 'eid_adha',
+        maulid: 'muharram',
+        jummah: 'muharram',
+        muharram: 'muharram',
+        new_year: 'new_year',
+        holiday: 'christmas',
+        christmas: 'christmas',
+        company_anniversary: 'anniversary',
+        milestone: 'anniversary',
+        anniversary: 'anniversary',
+        custom: 'custom',
+      };
+      const mappedId = LEGACY_TO_SEASONAL[celebrationSettings.event_type] || 'new_year';
+      const currentSeasonal = await fetchRemoteSeasonalConfig();
+      await saveRemoteSeasonalConfig({
+        ...currentSeasonal,
+        enabled: Boolean(celebrationSettings.is_enabled),
+        overrideMode: 'manual',
+        manualCelebrationId: mappedId,
+        enableButtonEffects: celebrationSettings.confetti_on_tap !== false,
+      });
+
       triggerGlobalConfetti(W / 2, 100, true);
-      Alert.alert('Celebration Mode Published! 🎉', 'Event settings and button confetti are now live for all app users.');
+      Alert.alert('Celebration Mode Published! 🎉', 'Seasonal theme, garland, balloons and fireworks are now live for all app users.');
     } catch (e: any) {
       Alert.alert('Error', e.message);
     } finally {
