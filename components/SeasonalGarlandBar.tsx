@@ -296,7 +296,31 @@ export default function SeasonalGarlandBar({
                 strokeOpacity="0.8"
               />
 
-              {isAnniversary ? (
+              {isRamadan ? (
+                // Ramadan: Hanging 3D Illuminated Mini Moroccan Lanterns (NO party balloons!)
+                <G>
+                  <Path
+                    d={`M ${(o.x - 2.6 * o.scale).toFixed(1)} ${(o.cy - ry * 0.55).toFixed(1)} Q ${o.x.toFixed(1)} ${(o.cy - ry * 1.15).toFixed(1)} ${(o.x + 2.6 * o.scale).toFixed(1)} ${(o.cy - ry * 0.55).toFixed(1)} Z`}
+                    fill="#F5B82E"
+                  />
+                  <Path
+                    d={`M ${(o.x - 3 * o.scale).toFixed(1)} ${(o.cy - ry * 0.55).toFixed(1)} L ${(o.x + 3 * o.scale).toFixed(1)} ${(o.cy - ry * 0.55).toFixed(1)} L ${(o.x + 2.2 * o.scale).toFixed(1)} ${(o.cy + ry * 0.75).toFixed(1)} L ${(o.x - 2.2 * o.scale).toFixed(1)} ${(o.cy + ry * 0.75).toFixed(1)} Z`}
+                    fill="#041036"
+                    stroke="#FDE047"
+                    strokeWidth={0.9 * o.scale}
+                  />
+                  <Circle cx={o.x} cy={o.cy + ry * 0.1} r={2.0 * o.scale} fill="#FEF08A" />
+                </G>
+              ) : isEid || isMuharram ? (
+                // Eid & Muharram: Hanging 3D 8-Point Islamic Star Jewels & Lantern Drops (distinct from New Year!)
+                <G>
+                  <Polygon
+                    points={`${o.x.toFixed(1)},${(o.cy - ry * 0.95).toFixed(1)} ${(o.x + rx * 0.35).toFixed(1)},${(o.cy - ry * 0.35).toFixed(1)} ${(o.x + rx * 0.95).toFixed(1)},${o.cy.toFixed(1)} ${(o.x + rx * 0.35).toFixed(1)},${(o.cy + ry * 0.35).toFixed(1)} ${o.x.toFixed(1)},${(o.cy + ry * 0.95).toFixed(1)} ${(o.x - rx * 0.35).toFixed(1)},${(o.cy + ry * 0.35).toFixed(1)} ${(o.x - rx * 0.95).toFixed(1)},${o.cy.toFixed(1)} ${(o.x - rx * 0.35).toFixed(1)},${(o.cy - ry * 0.35).toFixed(1)}`}
+                    fill={`url(#${uid}_orb_${pi})`}
+                  />
+                  <Circle cx={o.x} cy={o.cy} r={1.3 * o.scale} fill="#FFFFFF" opacity="0.95" />
+                </G>
+              ) : isAnniversary ? (
                 // Anniversary: Hanging 3D Faceted Diamond Gems
                 <G>
                   <Polygon

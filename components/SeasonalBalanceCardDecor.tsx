@@ -15,13 +15,13 @@ import Svg, {
 import { useSeasonalCelebration } from '../contexts/SeasonalContext';
 
 /**
- * Celebration-Specific 3D Luxury Artwork for the Dashboard Balance Card:
- * - Ramadan Kareem: Hanging Illuminated 3D Gold Moroccan Lantern (Fanous) + Glowing Crescent Moon (NO party balloons!)
- * - Eid al-Fitr / Eid al-Adha: Golden Mosque Dome Silhouette + Glowing Crescent + Shimmering Eid Starburst
- * - Islamic New Year (Muharram): Celestial Silver & Gold Crescent Moon + 8-Point Star Constellation
- * - Gregorian New Year: Ultra-Modern Photorealistic 3D Teardrop Glossy Metallic Balloons (Gold + Sky Blue) + 3D Faceted Star
- * - App Launch Anniversary: 3D Metallic 24K Gold Trophy & Royal Crown Milestone Crest (completely distinct from New Year!)
- * - Christmas: Glossy 3D Crimson & Gold Bauble Ornaments + Snowflakes
+ * Ultra-Modern Celebration-Specific 3D Luxury Artwork for the Dashboard Balance Card:
+ * - Ramadan Kareem: Twin Hanging 3D Illuminated Moroccan Filigree Lanterns (Fanous) + 3D Gold Crescent & Rub el Hizb Star
+ * - Eid al-Fitr / Eid al-Adha: 3D Grand Royal Mosque Dome + Twin Minarets + Glowing Warm Arch + Large Radiant Crescent
+ * - Islamic New Year (Muharram): 3D Sculpted Liquid-Silver Crescent + Celestial 8-Point Islamic Star Constellation
+ * - App Launch Anniversary: 3D Sculpted 24K Gold Trophy + Floating Royal Crown + Diamond-Violet Sparkles
+ * - Christmas: Twin 3D Glossy Crimson & Gold Bauble Ornaments + Crystal Snowflake
+ * - Gregorian New Year & Custom: Real 3D Teardrop Glossy Metallic Balloons + 3D Faceted Gold Star
  * Strictly pointerEvents="none" — never blocks touches or overlaps balance text.
  */
 export default function SeasonalBalanceCardDecor() {
@@ -37,7 +37,7 @@ export default function SeasonalBalanceCardDecor() {
     if (!shouldAnimate) {
       floatA.setValue(0);
       floatB.setValue(0);
-      sparkleOp.setValue(0.9);
+      sparkleOp.setValue(0.92);
       return;
     }
 
@@ -61,7 +61,7 @@ export default function SeasonalBalanceCardDecor() {
 
     const loopB = Animated.loop(
       Animated.sequence([
-        Animated.delay(450),
+        Animated.delay(480),
         Animated.timing(floatB, {
           toValue: 1,
           duration: 2500,
@@ -86,7 +86,7 @@ export default function SeasonalBalanceCardDecor() {
           useNativeDriver: useNative,
         }),
         Animated.timing(sparkleOp, {
-          toValue: 0.38,
+          toValue: 0.36,
           duration: 1150,
           easing: Easing.inOut(Easing.quad),
           useNativeDriver: useNative,
@@ -111,184 +111,264 @@ export default function SeasonalBalanceCardDecor() {
   const id = theme.id;
 
   const translateYA = floatA.interpolate({ inputRange: [0, 1], outputRange: [0, -5] });
-  const rotateA = floatA.interpolate({ inputRange: [0, 1], outputRange: ['-4deg', '4deg'] });
+  const rotateA = floatA.interpolate({ inputRange: [0, 1], outputRange: ['-4.5deg', '4.5deg'] });
   const translateYB = floatB.interpolate({ inputRange: [0, 1], outputRange: [0, -4] });
-  const rotateB = floatB.interpolate({ inputRange: [0, 1], outputRange: ['4deg', '-3deg'] });
+  const rotateB = floatB.interpolate({ inputRange: [0, 1], outputRange: ['4deg', '-3.5deg'] });
 
-  // ── 1. RAMADAN KAREEM: Swinging 3D Moroccan Lantern (Fanous) + Warm Crescent Moon ──
+  // ── 1. RAMADAN KAREEM: Twin Hanging 3D Moroccan Filigree Lanterns (Fanous) + 3D Gold Crescent ──
   if (id === 'ramadan') {
     return (
       <View pointerEvents="none" style={styles.container}>
+        {/* Primary Tall 3D Moroccan Fanous Lantern */}
         <Animated.View style={[styles.primarySlot, { transform: [{ rotate: rotateA }] }]}>
-          <Svg width={44} height={64} viewBox="0 0 44 64">
+          <Svg width={42} height={66} viewBox="0 0 44 68">
             <Defs>
-              <SvgGradient id="ramLanternGold" x1="0" y1="0" x2="1" y2="1">
-                <Stop offset="0%" stopColor="#FEF08A" />
-                <Stop offset="50%" stopColor="#F5B82E" />
-                <Stop offset="100%" stopColor="#92400E" />
+              <SvgGradient id="ramFiligreeGold" x1="0" y1="0" x2="1" y2="1">
+                <Stop offset="0%" stopColor="#FFFBEB" />
+                <Stop offset="35%" stopColor="#FDE047" />
+                <Stop offset="75%" stopColor="#D97706" />
+                <Stop offset="100%" stopColor="#78350F" />
               </SvgGradient>
-              <RadialGradient id="ramCandleGlow" cx="50%" cy="50%" r="50%">
+              <RadialGradient id="ramGlassGlow" cx="50%" cy="50%" r="52%">
                 <Stop offset="0%" stopColor="#FFFFFF" />
-                <Stop offset="45%" stopColor="#FDE047" />
-                <Stop offset="100%" stopColor="#F59E0B" stopOpacity="0.15" />
+                <Stop offset="38%" stopColor="#FEF08A" />
+                <Stop offset="78%" stopColor="#F59E0B" stopOpacity="0.85" />
+                <Stop offset="100%" stopColor="#10B981" stopOpacity="0.25" />
               </RadialGradient>
             </Defs>
-            <Line x1="22" y1="0" x2="22" y2="11" stroke="#FDE047" strokeWidth="1.5" />
-            <Circle cx="22" cy="12" r="2.4" fill="url(#ramLanternGold)" />
-            <Path d="M13 21 C13 14 31 14 31 21 Z" fill="url(#ramLanternGold)" />
-            <Path d="M12 21 L32 21 L28.5 46 L15.5 46 Z" fill="#041036" stroke="url(#ramLanternGold)" strokeWidth="1.7" />
-            <Circle cx="22" cy="34" r="9.5" fill="url(#ramCandleGlow)" />
-            <Path d="M14.5 46 L29.5 46 L25 52 L19 52 Z" fill="url(#ramLanternGold)" />
-            <Line x1="22" y1="52" x2="22" y2="60" stroke="#FDE047" strokeWidth="1.3" />
-            <Circle cx="22" cy="61" r="1.8" fill="#FEF08A" />
+            {/* Hanging Gold Chain & Top Ring */}
+            <Line x1="22" y1="0" x2="22" y2="10" stroke="#FDE047" strokeWidth="1.4" />
+            <Circle cx="22" cy="11.5" r="2.6" fill="none" stroke="url(#ramFiligreeGold)" strokeWidth="1.5" />
+            {/* Pointed Moorish Dome & Finial */}
+            <Path d="M22 13 L25 17 C29 18 32 20 33 23 L11 23 C12 20 15 18 19 17 Z" fill="url(#ramFiligreeGold)" />
+            {/* Lantern Body with Warm Candlelight & Arch Window */}
+            <Path d="M11 23 L33 23 L29.5 47 L14.5 47 Z" fill="#041036" stroke="url(#ramFiligreeGold)" strokeWidth="1.6" />
+            <Path d="M15 26 C15 24 29 24 29 26 L27 44 L17 44 Z" fill="url(#ramGlassGlow)" />
+            {/* Filigree Lattice Crossbars */}
+            <Line x1="22" y1="23" x2="22" y2="47" stroke="#D97706" strokeWidth="1.1" />
+            <Path d="M16 33 Q22 28 28 33" fill="none" stroke="#B45309" strokeWidth="0.9" />
+            {/* Sculpted Base & Silk Tassel */}
+            <Path d="M13 47 L31 47 L26 53 L18 53 Z" fill="url(#ramFiligreeGold)" />
+            <Line x1="22" y1="53" x2="22" y2="62" stroke="#FDE047" strokeWidth="1.4" />
+            <Polygon points="20,62 24,62 22,67" fill="#10B981" />
           </Svg>
         </Animated.View>
-        <Animated.View style={[styles.secondarySlot, { opacity: sparkleOp, transform: [{ translateY: translateYB }] }]}>
-          <Svg width={28} height={28} viewBox="0 0 32 32">
+
+        {/* Secondary Smaller Hanging Lantern + Glowing Crescent */}
+        <Animated.View style={[styles.secondarySlot, { transform: [{ rotate: rotateB }] }]}>
+          <Svg width={32} height={50} viewBox="0 0 34 52">
+            <Line x1="17" y1="0" x2="17" y2="9" stroke="#FDE047" strokeWidth="1.1" />
+            <Path d="M10 17 C10 12 24 12 24 17 Z" fill="#F5B82E" />
+            <Path d="M9.5 17 L24.5 17 L22 35 L12 35 Z" fill="#041036" stroke="#FDE047" strokeWidth="1.3" />
+            <Circle cx="17" cy="26" r="5.5" fill="#FEF08A" opacity="0.92" />
+            <Path d="M11 35 L23 35 L19.5 39 L14.5 39 Z" fill="#D97706" />
+            <Line x1="17" y1="39" x2="17" y2="46" stroke="#34D399" strokeWidth="1.2" />
+          </Svg>
+        </Animated.View>
+
+        {/* Glowing Crescent & 8-Point Emerald Star */}
+        <Animated.View style={[styles.sparkleSlot, { opacity: sparkleOp, transform: [{ translateY: translateYA }] }]}>
+          <Svg width={26} height={26} viewBox="0 0 32 32">
             <Path
-              d="M21 5 C13.5 5.8 8.5 12.2 9.6 19.6 C10.7 26.8 17.6 31 24.5 28 C19.4 28.6 15 24.9 14.4 19.7 C13.8 14.4 16.9 8.9 21 5 Z"
+              d="M20 4 C12.5 4.8 7.5 11.4 8.6 18.8 C9.7 26 16.6 30.2 23.5 27.2 C18.4 27.8 14 24.1 13.4 18.9 C12.8 13.6 15.9 8.1 20 4 Z"
               fill="#FDE047"
             />
-            <Polygon points="24,8 24.9,10.2 27.3,10.4 25.5,11.9 26,14.2 24,13 22,14.2 22.5,11.9 20.7,10.4 23.1,10.2" fill="#34D399" />
+            <Polygon points="23,8 24.4,11.2 27.8,12 24.8,14 25.4,17.4 22.8,15.2 20,16.8 21,13.6 18.6,11.4 21.8,11.2" fill="#34D399" />
           </Svg>
         </Animated.View>
       </View>
     );
   }
 
-  // ── 2. EID AL-FITR & EID AL-ADHA: Golden Mosque Dome + Glowing Crescent + Turquoise/Rose Glow ──
+  // ── 2. EID AL-FITR & EID AL-ADHA: 3D Grand Royal Mosque Dome + Twin Minarets + Radiant Crescent ──
   if (id === 'eid_fitr' || id === 'eid_adha') {
     const jewel = id === 'eid_fitr' ? '#2DD4BF' : '#FB7185';
+    const jewelLight = id === 'eid_fitr' ? '#99F6E4' : '#FECDD3';
     return (
       <View pointerEvents="none" style={styles.container}>
-        <Animated.View style={[styles.primarySlot, { transform: [{ translateY: translateYA }] }]}>
-          <Svg width={56} height={58} viewBox="0 0 56 58">
+        <Animated.View style={[styles.mosqueSlot, { transform: [{ translateY: translateYA }] }]}>
+          <Svg width={72} height={64} viewBox="0 0 76 66">
             <Defs>
-              <SvgGradient id="eidDomeGold" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0%" stopColor="#FEF08A" />
-                <Stop offset="55%" stopColor="#F5B82E" />
-                <Stop offset="100%" stopColor="#B45309" />
-              </SvgGradient>
-            </Defs>
-            {/* Glowing Crescent Above Dome */}
-            <Path
-              d="M32 6 C26.5 6.6 23 11 23.8 16.2 C24.6 21.2 29.5 24 34.4 22 C30.8 22.4 27.7 19.8 27.3 16.2 C26.9 12.6 29.1 8.8 32 6 Z"
-              fill="#FDE047"
-            />
-            {/* Royal Mosque Dome Silhouette */}
-            <Line x1="28" y1="22" x2="28" y2="27" stroke="#FEF08A" strokeWidth="1.5" />
-            <Path d="M12 45 C12 31 20 27 28 24 C36 27 44 31 44 45 Z" fill="url(#eidDomeGold)" />
-            {/* Twin Minarets */}
-            <Rect x="6" y="34" width="4.5" height="18" rx="1.5" fill={jewel} opacity="0.85" />
-            <Polygon points="8.25,28 5.5,34 11,34" fill="#FDE047" />
-            <Rect x="45.5" y="34" width="4.5" height="18" rx="1.5" fill={jewel} opacity="0.85" />
-            <Polygon points="47.75,28 45,34 50.5,34" fill="#FDE047" />
-            {/* Base */}
-            <Rect x="4" y="45" width="48" height="7" rx="2.5" fill="#041036" stroke="#FDE047" strokeWidth="1.1" />
-          </Svg>
-        </Animated.View>
-      </View>
-    );
-  }
-
-  // ── 3. ISLAMIC NEW YEAR (MUHARRAM): Celestial Silver & Sapphire Crescent + 8-Point Star ──
-  if (id === 'muharram') {
-    return (
-      <View pointerEvents="none" style={styles.container}>
-        <Animated.View style={[styles.primarySlot, { transform: [{ translateY: translateYA }, { rotate: rotateA }] }]}>
-          <Svg width={52} height={52} viewBox="0 0 52 52">
-            <Defs>
-              <SvgGradient id="muharramSilver" x1="0" y1="0" x2="1" y2="1">
-                <Stop offset="0%" stopColor="#FFFFFF" />
-                <Stop offset="50%" stopColor="#E2E8F0" />
-                <Stop offset="100%" stopColor="#60A5FA" />
-              </SvgGradient>
-            </Defs>
-            <Path
-              d="M32 7 C20 8.5 12 18.8 13.8 30.8 C15.6 42.5 26.8 49.4 38 44.6 C29.8 45.6 22.5 39.6 21.5 31 C20.5 22.4 25.5 13.4 32 7 Z"
-              fill="url(#muharramSilver)"
-            />
-            <Polygon points="36,14 38,20 44,22 38,24 36,30 34,24 28,22 34,20" fill="#FDE047" />
-            <Circle cx="42" cy="12" r="1.8" fill="#FFFFFF" />
-          </Svg>
-        </Animated.View>
-      </View>
-    );
-  }
-
-  // ── 4. APP LAUNCH ANNIVERSARY: 3D Metallic 24K Gold Trophy & Royal Crown Milestone Crest ──
-  if (id === 'anniversary') {
-    return (
-      <View pointerEvents="none" style={styles.container}>
-        <Animated.View style={[styles.primarySlot, { transform: [{ translateY: translateYA }] }]}>
-          <Svg width={52} height={60} viewBox="0 0 52 60">
-            <Defs>
-              <SvgGradient id="trophyGold3D" x1="0" y1="0" x2="1" y2="1">
+              <SvgGradient id="eidGrandGold" x1="0" y1="0" x2="1" y2="1">
                 <Stop offset="0%" stopColor="#FFFBEB" />
                 <Stop offset="35%" stopColor="#FDE047" />
                 <Stop offset="75%" stopColor="#F59E0B" />
                 <Stop offset="100%" stopColor="#92400E" />
               </SvgGradient>
+              <RadialGradient id="eidMoonAura" cx="50%" cy="50%" r="50%">
+                <Stop offset="0%" stopColor="#FEF08A" stopOpacity="0.65" />
+                <Stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
+              </RadialGradient>
             </Defs>
-            {/* Trophy Handles */}
-            <Path d="M14 16 C6 16 6 29 15 30" fill="none" stroke="#FDE047" strokeWidth="2.6" />
-            <Path d="M38 16 C46 16 46 29 37 30" fill="none" stroke="#F59E0B" strokeWidth="2.6" />
-            {/* Trophy Cup */}
-            <Path d="M13 12 L39 12 L36 30 C35 37 31 41 26 41 C21 41 17 37 16 30 Z" fill="url(#trophyGold3D)" />
-            {/* Specular Cup Highlight */}
-            <Path d="M18 15 L21 15 L20 31 C19 33 18 30 18 15 Z" fill="#FFFFFF" opacity="0.45" />
-            {/* Stem & Pedestal */}
-            <Rect x="23" y="40" width="6" height="9" fill="#D97706" />
-            <Path d="M15 49 L37 49 L40 55 L12 55 Z" fill="url(#trophyGold3D)" />
-            {/* Diamond Crown Sparkle Above */}
-            <Polygon points="26,1 28,6 33,7.5 28,9 26,14 24,9 19,7.5 24,6" fill="#A855F7" />
-            <Circle cx="26" cy="7.5" r="1.8" fill="#FFFFFF" />
+            {/* Soft Moon Halo Behind Dome */}
+            <Circle cx="38" cy="18" r="17" fill="url(#eidMoonAura)" />
+            {/* Radiant 3D Crescent Moon */}
+            <Path
+              d="M44 4 C36.5 4.8 31.8 10.6 32.8 17.6 C33.8 24.4 40.4 28.2 47 25.4 C42.2 26 38 22.4 37.4 17.6 C36.8 12.8 39.8 7.6 44 4 Z"
+              fill="url(#eidGrandGold)"
+            />
+            {/* 8-Point Eid Star */}
+            <Polygon points="53,8 54.4,11.6 58,13 54.4,14.4 53,18 51.6,14.4 48,13 51.6,11.6" fill={jewelLight} />
+
+            {/* Left Minaret */}
+            <Rect x="9" y="34" width="6" height="24" rx="1.5" fill="#0B1E4F" stroke={jewel} strokeWidth="1" />
+            <Polygon points="12,26 8,34 16,34" fill="url(#eidGrandGold)" />
+            <Circle cx="12" cy="24.5" r="1.4" fill="#FEF08A" />
+
+            {/* Right Minaret */}
+            <Rect x="61" y="34" width="6" height="24" rx="1.5" fill="#0B1E4F" stroke={jewel} strokeWidth="1" />
+            <Polygon points="64,26 60,34 68,34" fill="url(#eidGrandGold)" />
+            <Circle cx="64" cy="24.5" r="1.4" fill="#FEF08A" />
+
+            {/* Main Sculpted Onion Dome */}
+            <Line x1="38" y1="22" x2="38" y2="27" stroke="#FEF08A" strokeWidth="1.6" />
+            <Circle cx="38" cy="21" r="1.6" fill="#FEF08A" />
+            <Path
+              d="M20 48 C19 36 27 30 38 26 C49 30 57 36 56 48 Z"
+              fill="url(#eidGrandGold)"
+            />
+            {/* Specular Dome Highlight */}
+            <Path
+              d="M27 44 C27.5 36 31.5 31.5 36 29.5"
+              fill="none"
+              stroke="#FFFFFF"
+              strokeWidth="2"
+              strokeLinecap="round"
+              opacity="0.55"
+            />
+            {/* Warm Illuminated Mosque Archway */}
+            <Path d="M32 58 L32 48 Q38 42 44 48 L44 58 Z" fill={jewel} opacity="0.9" />
+            <Path d="M34.5 58 L34.5 49.5 Q38 45.5 41.5 49.5 L41.5 58 Z" fill="#FEF08A" />
+            {/* Royal Base Plinth */}
+            <Rect x="6" y="56" width="64" height="5.5" rx="2.5" fill="#041036" stroke="#FDE047" strokeWidth="1.1" />
           </Svg>
         </Animated.View>
       </View>
     );
   }
 
-  // ── 5. CHRISTMAS: 3D Glossy Crimson & Gold Bauble Ornaments + Snowflake ──
+  // ── 3. ISLAMIC NEW YEAR (MUHARRAM): Celestial Liquid-Silver Crescent + 8-Point Rub el Hizb Star ──
+  if (id === 'muharram') {
+    return (
+      <View pointerEvents="none" style={styles.container}>
+        <Animated.View style={[styles.primarySlot, { transform: [{ translateY: translateYA }, { rotate: rotateA }] }]}>
+          <Svg width={56} height={58} viewBox="0 0 58 58">
+            <Defs>
+              <SvgGradient id="muharramLiquidSilver" x1="0" y1="0" x2="1" y2="1">
+                <Stop offset="0%" stopColor="#FFFFFF" />
+                <Stop offset="42%" stopColor="#E2E8F0" />
+                <Stop offset="78%" stopColor="#60A5FA" />
+                <Stop offset="100%" stopColor="#1E3A8A" />
+              </SvgGradient>
+              <RadialGradient id="muhHalo" cx="50%" cy="50%" r="50%">
+                <Stop offset="0%" stopColor="#93C5FD" stopOpacity="0.45" />
+                <Stop offset="100%" stopColor="#1E3A8A" stopOpacity="0" />
+              </RadialGradient>
+            </Defs>
+            <Circle cx="28" cy="29" r="24" fill="url(#muhHalo)" />
+            <Path
+              d="M35 7 C21.5 8.5 12.5 19.5 14.5 32.5 C16.5 45.2 28.5 52.8 41 47.4 C32 48.6 24 42.2 22.8 32.8 C21.6 23.4 27.2 13.8 35 7 Z"
+              fill="url(#muharramLiquidSilver)"
+            />
+            {/* 8-Point Islamic Star (Two Overlapping Rotated Squares) */}
+            <Rect x="34" y="16" width="10" height="10" fill="#FDE047" opacity="0.92" />
+            <G rotation="45" origin="39, 21">
+              <Rect x="34" y="16" width="10" height="10" fill="#FEF08A" opacity="0.92" />
+            </G>
+            <Circle cx="39" cy="21" r="2" fill="#FFFFFF" />
+            <Circle cx="48" cy="11" r="1.6" fill="#FFFFFF" />
+            <Circle cx="46" cy="34" r="1.4" fill="#93C5FD" />
+          </Svg>
+        </Animated.View>
+      </View>
+    );
+  }
+
+  // ── 4. APP LAUNCH ANNIVERSARY: 3D Metallic 24K Gold Trophy + Floating Royal Crown ──
+  if (id === 'anniversary') {
+    return (
+      <View pointerEvents="none" style={styles.container}>
+        <Animated.View style={[styles.primarySlot, { transform: [{ translateY: translateYA }] }]}>
+          <Svg width={56} height={64} viewBox="0 0 56 64">
+            <Defs>
+              <SvgGradient id="annTrophyGold" x1="0" y1="0" x2="1" y2="1">
+                <Stop offset="0%" stopColor="#FFFBEB" />
+                <Stop offset="32%" stopColor="#FDE047" />
+                <Stop offset="72%" stopColor="#F59E0B" />
+                <Stop offset="100%" stopColor="#92400E" />
+              </SvgGradient>
+            </Defs>
+            {/* Floating Royal Crown Above Trophy */}
+            <Path
+              d="M21 11 L20 4.5 L24.5 7.5 L28 3 L31.5 7.5 L36 4.5 L35 11 Z"
+              fill="#FDE047"
+              stroke="#B45309"
+              strokeWidth="0.7"
+            />
+            <Circle cx="28" cy="3" r="1.3" fill="#A855F7" />
+            {/* Trophy Handles */}
+            <Path d="M15 20 C6 20 6 33 16 34" fill="none" stroke="#FDE047" strokeWidth="2.8" />
+            <Path d="M41 20 C50 20 50 33 40 34" fill="none" stroke="#F59E0B" strokeWidth="2.8" />
+            {/* Sculpted 3D Trophy Cup */}
+            <Path d="M14 15 L42 15 L39 34 C38 41 33.5 45 28 45 C22.5 45 18 41 17 34 Z" fill="url(#annTrophyGold)" />
+            <Path d="M19 18 L22.5 18 L21.5 34 C20.5 36.5 19 33 19 18 Z" fill="#FFFFFF" opacity="0.52" />
+            {/* Stem & Pedestal */}
+            <Rect x="25" y="44" width="6" height="9" fill="#D97706" />
+            <Path d="M16 53 L40 53 L43 59 L13 59 Z" fill="url(#annTrophyGold)" />
+            <Polygon points="48,10 49.5,14 53.5,15.5 49.5,17 48,21 46.5,17 42.5,15.5 46.5,14" fill="#38BDF8" />
+          </Svg>
+        </Animated.View>
+      </View>
+    );
+  }
+
+  // ── 5. CHRISTMAS: Twin 3D Glossy Crimson & Gold Bauble Ornaments + Crystal Snowflake ──
   if (id === 'christmas') {
     return (
       <View pointerEvents="none" style={styles.container}>
         <Animated.View style={[styles.primarySlot, { transform: [{ rotate: rotateA }] }]}>
-          <Svg width={44} height={58} viewBox="0 0 44 58">
+          <Svg width={44} height={60} viewBox="0 0 44 60">
             <Defs>
-              <RadialGradient id="xmasRed3D" cx="35%" cy="30%" r="65%">
-                <Stop offset="0%" stopColor="#FCA5A5" />
-                <Stop offset="35%" stopColor="#EF4444" />
-                <Stop offset="85%" stopColor="#991B1B" />
+              <RadialGradient id="xmasCrimson3D" cx="34%" cy="28%" r="68%">
+                <Stop offset="0%" stopColor="#FECACA" />
+                <Stop offset="32%" stopColor="#EF4444" />
+                <Stop offset="82%" stopColor="#991B1B" />
                 <Stop offset="100%" stopColor="#450A0A" />
               </RadialGradient>
             </Defs>
             <Line x1="22" y1="0" x2="22" y2="14" stroke="#FDE047" strokeWidth="1.3" />
-            <Rect x="18" y="13" width="8" height="4.5" rx="1.5" fill="#FDE047" />
-            <Circle cx="22" cy="31" r="14.5" fill="url(#xmasRed3D)" />
-            <Path d="M14 24 C14.5 20.5 17.5 18.5 20.5 19" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.85" />
-            <Polygon points="22,25 23.5,29.5 28,31 23.5,32.5 22,37 20.5,32.5 16,31 20.5,29.5" fill="#FDE047" opacity="0.9" />
+            <Rect x="18" y="13" width="8" height="4.8" rx="1.5" fill="#FDE047" />
+            <Circle cx="22" cy="32" r="15" fill="url(#xmasCrimson3D)" />
+            <Path d="M14 25 C14.5 21 17.5 19 20.5 19.5" fill="none" stroke="#FFFFFF" strokeWidth="2.3" strokeLinecap="round" opacity="0.88" />
+            <Polygon points="22,26 23.6,30.4 28,32 23.6,33.6 22,38 20.4,33.6 16,32 20.4,30.4" fill="#FEF08A" opacity="0.92" />
           </Svg>
         </Animated.View>
-        <Animated.View style={[styles.secondarySlot, { opacity: sparkleOp }]}>
-          <Svg width={24} height={24} viewBox="0 0 24 24">
-            <Line x1="12" y1="2" x2="12" y2="22" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" />
-            <Line x1="2" y1="12" x2="22" y2="12" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" />
-            <Line x1="5" y1="5" x2="19" y2="19" stroke="#38BDF8" strokeWidth="1.3" strokeLinecap="round" />
-            <Line x1="19" y1="5" x2="5" y2="19" stroke="#38BDF8" strokeWidth="1.3" strokeLinecap="round" />
+        <Animated.View style={[styles.secondarySlot, { transform: [{ rotate: rotateB }] }]}>
+          <Svg width={32} height={46} viewBox="0 0 34 48">
+            <Defs>
+              <RadialGradient id="xmasPineGold3D" cx="34%" cy="28%" r="68%">
+                <Stop offset="0%" stopColor="#BBF7D0" />
+                <Stop offset="35%" stopColor="#22C55E" />
+                <Stop offset="85%" stopColor="#166534" />
+                <Stop offset="100%" stopColor="#052E16" />
+              </RadialGradient>
+            </Defs>
+            <Line x1="17" y1="0" x2="17" y2="12" stroke="#FDE047" strokeWidth="1.1" />
+            <Rect x="14" y="11" width="6" height="3.5" rx="1" fill="#FDE047" />
+            <Circle cx="17" cy="25" r="11" fill="url(#xmasPineGold3D)" />
+            <Path d="M11 20 C11.4 17.5 13.5 16 15.8 16.4" fill="none" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" opacity="0.85" />
           </Svg>
         </Animated.View>
       </View>
     );
   }
 
-  // ── 6. GREGORIAN NEW YEAR & CUSTOM: Ultra-Modern Real 3D Teardrop Glossy Metallic Balloons + 3D Faceted Gold Star ──
+  // ── 6. GREGORIAN NEW YEAR & CUSTOM: Ultra-Modern Real 3D Teardrop Glossy Metallic Balloons + 3D Faceted Star ──
   const primaryBalloon = theme.accentGold || '#FDE047';
   const secondaryBalloon = theme.accentSecondary || '#38BDF8';
 
   return (
     <View pointerEvents="none" style={styles.container}>
-      {/* Primary Real 3D Teardrop Metallic Gold Balloon */}
       <Animated.View
         style={[
           styles.primarySlot,
@@ -297,7 +377,7 @@ export default function SeasonalBalanceCardDecor() {
       >
         <Svg width={44} height={64} viewBox="0 0 44 64">
           <Defs>
-            <RadialGradient id="realBalloonGold" cx="32%" cy="24%" r="72%">
+            <RadialGradient id="realBalloonGold2" cx="32%" cy="24%" r="72%">
               <Stop offset="0%" stopColor="#FFFFFF" />
               <Stop offset="22%" stopColor="#FEF08A" />
               <Stop offset="58%" stopColor={primaryBalloon} />
@@ -305,7 +385,6 @@ export default function SeasonalBalanceCardDecor() {
               <Stop offset="100%" stopColor="#78350F" />
             </RadialGradient>
           </Defs>
-          {/* Realistic S-Curved Metallic Ribbon String */}
           <Path
             d="M22 40 C18 46 25 51 20 57 C18 60 21 62 23 64"
             fill="none"
@@ -313,15 +392,12 @@ export default function SeasonalBalanceCardDecor() {
             strokeWidth="1.25"
             strokeOpacity="0.82"
           />
-          {/* Realistic Pinched Neck & Collar */}
           <Path d="M19.5 39.5 L24.5 39.5 L23 36.5 L21 36.5 Z" fill="#D97706" />
           <Rect x="20.2" y="36.2" width="3.6" height="1.4" rx="0.7" fill="#FEF08A" />
-          {/* Authentic Teardrop / Ovoid 3D Balloon Silhouette */}
           <Path
             d="M22 4 C31.5 4 37.5 11.5 37.5 20.5 C37.5 29.8 30.2 35.8 22 36.8 C13.8 35.8 6.5 29.8 6.5 20.5 C6.5 11.5 12.5 4 22 4 Z"
-            fill="url(#realBalloonGold)"
+            fill="url(#realBalloonGold2)"
           />
-          {/* Curved Glossy Window Reflection Specular Highlight */}
           <Path
             d="M13 13 C13.5 9.2 16.5 6.8 20 6.8"
             fill="none"
@@ -331,19 +407,9 @@ export default function SeasonalBalanceCardDecor() {
             opacity="0.92"
           />
           <Circle cx="12.5" cy="17.2" r="1.5" fill="#FFFFFF" opacity="0.82" />
-          {/* Subtle Rim Bounce Light on Bottom-Right */}
-          <Path
-            d="M33.5 23 C33 27 30.5 30.5 27.5 32"
-            fill="none"
-            stroke="#FEF08A"
-            strokeWidth="1.3"
-            strokeLinecap="round"
-            opacity="0.5"
-          />
         </Svg>
       </Animated.View>
 
-      {/* Secondary Real 3D Teardrop Electric Sky-Blue Balloon */}
       <Animated.View
         style={[
           styles.secondarySlot,
@@ -352,7 +418,7 @@ export default function SeasonalBalanceCardDecor() {
       >
         <Svg width={36} height={54} viewBox="0 0 36 54">
           <Defs>
-            <RadialGradient id="realBalloonSky" cx="32%" cy="24%" r="72%">
+            <RadialGradient id="realBalloonSky2" cx="32%" cy="24%" r="72%">
               <Stop offset="0%" stopColor="#FFFFFF" />
               <Stop offset="24%" stopColor="#BAE6FD" />
               <Stop offset="60%" stopColor={secondaryBalloon} />
@@ -370,7 +436,7 @@ export default function SeasonalBalanceCardDecor() {
           <Path d="M16 32.5 L20 32.5 L18.8 30 L17.2 30 Z" fill="#0284C7" />
           <Path
             d="M18 3.5 C25.8 3.5 30.8 9.8 30.8 17 C30.8 24.6 24.8 29.4 18 30.2 C11.2 29.4 5.2 24.6 5.2 17 C5.2 9.8 10.2 3.5 18 3.5 Z"
-            fill="url(#realBalloonSky)"
+            fill="url(#realBalloonSky2)"
           />
           <Path
             d="M10.8 11 C11.2 8 13.5 6 16.2 6"
@@ -384,7 +450,6 @@ export default function SeasonalBalanceCardDecor() {
         </Svg>
       </Animated.View>
 
-      {/* Real 3D Faceted Beveled Gold Star Floating Beside Balloons */}
       <Animated.View style={[styles.sparkleSlot, { opacity: sparkleOp }]}>
         <Svg width={22} height={22} viewBox="0 0 24 24">
           <Polygon points="12,12 12,2 14.8,8.8" fill="#FEF08A" />
@@ -408,15 +473,20 @@ const styles = StyleSheet.create({
   container: {
     position: 'absolute',
     top: 4,
-    right: 118,
-    width: 78,
-    height: 66,
+    right: 116,
+    width: 82,
+    height: 68,
     zIndex: 2,
-    opacity: 0.94,
+    opacity: 0.95,
+  },
+  mosqueSlot: {
+    position: 'absolute',
+    right: 4,
+    top: 0,
   },
   primarySlot: {
     position: 'absolute',
-    right: 18,
+    right: 20,
     top: 0,
   },
   secondarySlot: {
