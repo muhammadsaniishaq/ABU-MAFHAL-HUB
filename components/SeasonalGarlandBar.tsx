@@ -192,6 +192,7 @@ export default function SeasonalGarlandBar({
   const isMuharram = celebrationId === 'muharram';
   const isAnniversary = celebrationId === 'anniversary';
   const isChristmas = celebrationId === 'christmas';
+  const isIndependence = celebrationId === 'independence';
 
   // Unique gradient ID prefix per variant so multiple mounted garlands never collide in SVG Defs
   const uid = `g_${variant}_${celebrationId}`;
@@ -243,11 +244,11 @@ export default function SeasonalGarlandBar({
             <Stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
           </RadialGradient>
           <SvgGradient id={`${uid}_goldCord`} x1="0" y1="0" x2="1" y2="0">
-            <Stop offset="0%" stopColor="#B45309" />
-            <Stop offset="30%" stopColor="#FDE047" />
-            <Stop offset="50%" stopColor="#FFFFFF" />
-            <Stop offset="70%" stopColor="#FDE047" />
-            <Stop offset="100%" stopColor="#B45309" />
+            <Stop offset="0%" stopColor={isIndependence ? '#008751' : '#B45309'} />
+            <Stop offset="30%" stopColor={isIndependence ? '#FFFFFF' : '#FDE047'} />
+            <Stop offset="50%" stopColor={isIndependence ? '#22C55E' : '#FFFFFF'} />
+            <Stop offset="70%" stopColor={isIndependence ? '#FFFFFF' : '#FDE047'} />
+            <Stop offset="100%" stopColor={isIndependence ? '#008751' : '#B45309'} />
           </SvgGradient>
           {/* Per-palette 3D Metallic Gloss Radial Gradients for Realistic Hanging Balloons */}
           {palette.map((hex, pi) => (
@@ -430,6 +431,31 @@ export default function SeasonalGarlandBar({
                   stroke="#B45309"
                   strokeWidth="0.7"
                 />
+              ) : (
+                <FacetedStar3D cx={st.x} cy={st.y} outerR={st.outerR} innerR={st.innerR} />
+              )
+            ) : isIndependence ? (
+              st.idx % 2 === 0 ? (
+                /* Hanging Mini 3D Nigerian Flag Pennant (Green-White-Green) */
+                <G>
+                  <Path
+                    d={`M ${(st.x - 6).toFixed(1)} ${(st.y - 4.5).toFixed(1)} L ${(st.x - 2).toFixed(1)} ${(st.y - 4.5).toFixed(1)} L ${(st.x - 2).toFixed(1)} ${(st.y + 4.5).toFixed(1)} L ${(st.x - 6).toFixed(1)} ${(st.y + 4.5).toFixed(1)} Z`}
+                    fill="#008751"
+                  />
+                  <Path
+                    d={`M ${(st.x - 2).toFixed(1)} ${(st.y - 4.5).toFixed(1)} L ${(st.x + 2).toFixed(1)} ${(st.y - 4.5).toFixed(1)} L ${(st.x + 2).toFixed(1)} ${(st.y + 4.5).toFixed(1)} L ${(st.x - 2).toFixed(1)} ${(st.y + 4.5).toFixed(1)} Z`}
+                    fill="#FFFFFF"
+                  />
+                  <Path
+                    d={`M ${(st.x + 2).toFixed(1)} ${(st.y - 4.5).toFixed(1)} L ${(st.x + 6).toFixed(1)} ${(st.y - 4.5).toFixed(1)} L ${(st.x + 6).toFixed(1)} ${(st.y + 4.5).toFixed(1)} L ${(st.x + 2).toFixed(1)} ${(st.y + 4.5).toFixed(1)} Z`}
+                    fill="#008751"
+                  />
+                  <Path
+                    d={`M ${(st.x - 6).toFixed(1)} ${(st.y - 4.5).toFixed(1)} L ${(st.x + 6).toFixed(1)} ${(st.y - 4.5).toFixed(1)}`}
+                    stroke="#FDE047"
+                    strokeWidth="1"
+                  />
+                </G>
               ) : (
                 <FacetedStar3D cx={st.x} cy={st.y} outerR={st.outerR} innerR={st.innerR} />
               )

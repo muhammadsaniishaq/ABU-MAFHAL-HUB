@@ -48,6 +48,7 @@ const BUILT_IN_IDS: BuiltInCelebrationId[] = [
   'eid_adha',
   'muharram',
   'new_year',
+  'independence',
   'christmas',
   'anniversary',
 ];

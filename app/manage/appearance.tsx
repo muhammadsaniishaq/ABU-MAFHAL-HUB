@@ -771,6 +771,7 @@ export default function AppDesigner() {
         jummah: 'muharram',
         muharram: 'muharram',
         new_year: 'new_year',
+        independence: 'independence',
         holiday: 'christmas',
         christmas: 'christmas',
         company_anniversary: 'anniversary',

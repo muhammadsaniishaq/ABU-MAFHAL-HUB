@@ -363,6 +363,74 @@ export default function SeasonalBalanceCardDecor() {
     );
   }
 
+  // ── 5b. NIGERIA INDEPENDENCE DAY: Waving 3D Metallic Nigerian Flag + Glossy Green & Pearl-White Balloons ──
+  if (id === 'independence') {
+    return (
+      <View pointerEvents="none" style={styles.container}>
+        {/* Waving 3D Silk Nigerian Flag on 24K Gold Flagpole */}
+        <Animated.View style={[styles.primarySlot, { transform: [{ translateY: translateYA }, { rotate: rotateA }] }]}>
+          <Svg width={52} height={64} viewBox="0 0 54 66">
+            <Defs>
+              <SvgGradient id="ngFlagPole" x1="0" y1="0" x2="1" y2="0">
+                <Stop offset="0%" stopColor="#FEF08A" />
+                <Stop offset="50%" stopColor="#F59E0B" />
+                <Stop offset="100%" stopColor="#92400E" />
+              </SvgGradient>
+              <SvgGradient id="ngGreenSilk" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0%" stopColor="#22C55E" />
+                <Stop offset="55%" stopColor="#008751" />
+                <Stop offset="100%" stopColor="#064E3B" />
+              </SvgGradient>
+              <SvgGradient id="ngWhiteSilk" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0%" stopColor="#FFFFFF" />
+                <Stop offset="70%" stopColor="#F1F5F9" />
+                <Stop offset="100%" stopColor="#CBD5E1" />
+              </SvgGradient>
+            </Defs>
+            {/* 24K Gold Flagpole & Finial */}
+            <Rect x="7" y="9" width="3" height="54" rx="1.5" fill="url(#ngFlagPole)" />
+            <Circle cx="8.5" cy="7.5" r="3" fill="#FDE047" />
+            <Circle cx="7.8" cy="6.8" r="1" fill="#FFFFFF" opacity="0.9" />
+            {/* Left Green Panel (Waving Curve) */}
+            <Path d="M10 12 Q16 9.5 22 12 L22 36 Q16 33.5 10 36 Z" fill="url(#ngGreenSilk)" />
+            {/* Center Pearl-White Panel */}
+            <Path d="M22 12 Q28 14.5 34 12 L34 36 Q28 38.5 22 36 Z" fill="url(#ngWhiteSilk)" />
+            {/* Right Green Panel */}
+            <Path d="M34 12 Q40 9.5 46 12 L46 36 Q40 33.5 34 36 Z" fill="url(#ngGreenSilk)" />
+            {/* Subtle Specular Silk Sheen across Flag */}
+            <Path d="M12 15 Q28 13 44 15" fill="none" stroke="#FFFFFF" strokeWidth="1.3" opacity="0.45" />
+          </Svg>
+        </Animated.View>
+
+        {/* Glossy 3D Nigerian Emerald-Green Balloon Floating Beside Flag */}
+        <Animated.View style={[styles.secondarySlot, { transform: [{ translateY: translateYB }, { rotate: rotateB }] }]}>
+          <Svg width={36} height={54} viewBox="0 0 36 54">
+            <Defs>
+              <RadialGradient id="ngBalloonGreen3D" cx="32%" cy="24%" r="72%">
+                <Stop offset="0%" stopColor="#DCFCE7" />
+                <Stop offset="26%" stopColor="#22C55E" />
+                <Stop offset="70%" stopColor="#008751" />
+                <Stop offset="100%" stopColor="#064E3B" />
+              </RadialGradient>
+            </Defs>
+            <Path d="M18 33 C21 38 15 43 19 48 C20 50 18 52 17 54" fill="none" stroke="#FDE047" strokeWidth="1.15" strokeOpacity="0.85" />
+            <Path d="M16 32.5 L20 32.5 L18.8 30 L17.2 30 Z" fill="#008751" />
+            <Path d="M18 3.5 C25.8 3.5 30.8 9.8 30.8 17 C30.8 24.6 24.8 29.4 18 30.2 C11.2 29.4 5.2 24.6 5.2 17 C5.2 9.8 10.2 3.5 18 3.5 Z" fill="url(#ngBalloonGreen3D)" />
+            <Path d="M10.8 11 C11.2 8 13.5 6 16.2 6" fill="none" stroke="#FFFFFF" strokeWidth="2.1" strokeLinecap="round" opacity="0.92" />
+            <Circle cx="10.4" cy="14.4" r="1.2" fill="#FFFFFF" opacity="0.82" />
+          </Svg>
+        </Animated.View>
+
+        {/* Twinkling 24K Gold Star */}
+        <Animated.View style={[styles.sparkleSlot, { opacity: sparkleOp }]}>
+          <Svg width={20} height={20} viewBox="0 0 24 24">
+            <Polygon points="12,2 14.8,9 22,9.5 16.5,14.2 18.2,21.5 12,17.5 5.8,21.5 7.5,14.2 2,9.5 9.2,9" fill="#FDE047" />
+          </Svg>
+        </Animated.View>
+      </View>
+    );
+  }
+
   // ── 6. GREGORIAN NEW YEAR & CUSTOM: Ultra-Modern Real 3D Teardrop Glossy Metallic Balloons + 3D Faceted Star ──
   const primaryBalloon = theme.accentGold || '#FDE047';
   const secondaryBalloon = theme.accentSecondary || '#38BDF8';

@@ -20,6 +20,7 @@ export type BuiltInCelebrationId =
   | 'eid_adha'
   | 'muharram'
   | 'new_year'
+  | 'independence'
   | 'christmas'
   | 'anniversary';
 
@@ -201,6 +202,22 @@ export const SEASONAL_PRESETS: Record<BuiltInCelebrationId, SeasonalThemePreset>
     garlandColors: ['#38BDF8', '#FACC15', '#FFFFFF', '#FB923C', '#60A5FA'],
     defaultWindowLabel: 'Dec 30 – Jan 3',
   },
+  independence: {
+    id: 'independence',
+    name: 'Independence Day',
+    badge: 'HAPPY INDEPENDENCE DAY',
+    title: 'Happy Independence Day!',
+    subtitle: 'Celebrating Nigerian pride, unity, and seamless financial freedom.',
+    calendarType: 'gregorian',
+    visualStyle: 'fireworks_gold',
+    icon: 'flag',
+    gradientColors: ['#041036', '#064E3B', '#008751'],
+    accentGold: '#22C55E',
+    accentSecondary: '#FFFFFF',
+    particleColors: ['#008751', '#22C55E', '#FFFFFF', '#FDE047', '#86EFAC'],
+    garlandColors: ['#008751', '#FFFFFF', '#22C55E', '#FDE047', '#FFFFFF'],
+    defaultWindowLabel: 'Sep 29 – Oct 3',
+  },
   christmas: {
     id: 'christmas',
     name: 'Christmas',
@@ -360,6 +377,8 @@ function isBuiltInActiveOnDate(
       return hijri.month === 1 && hijri.day >= 1 && hijri.day <= 3;
     case 'new_year':
       return (gMonth === 12 && gDay >= 30) || (gMonth === 1 && gDay <= 3);
+    case 'independence':
+      return (gMonth === 9 && gDay >= 29) || (gMonth === 10 && gDay <= 3);
     case 'christmas':
       return gMonth === 12 && gDay >= 20 && gDay <= 26;
     case 'anniversary': {
@@ -403,6 +422,7 @@ function findUpcomingCelebration(config: SeasonalEngineConfig, now: Date): Upcom
     'eid_adha',
     'muharram',
     'new_year',
+    'independence',
     'christmas',
     'anniversary',
   ];
@@ -534,6 +554,7 @@ export function resolveSeasonalState(
     'eid_adha',
     'ramadan',
     'muharram',
+    'independence',
     'new_year',
     'christmas',
     'anniversary',
