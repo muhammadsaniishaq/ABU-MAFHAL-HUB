@@ -14,7 +14,7 @@ import Svg, {
 import { useSeasonalCelebration } from '../contexts/SeasonalContext';
 import { SeasonalThemePreset } from '../services/seasonalEngine';
 
-export type GarlandVariant = 'tabbar' | 'button' | 'card';
+export type GarlandVariant = 'tabbar' | 'button' | 'card' | 'header';
 
 interface SeasonalGarlandBarProps {
   /** Optional preview theme for Admin live preview */
@@ -25,14 +25,14 @@ interface SeasonalGarlandBarProps {
 }
 
 /**
- * Celebration-Specific Modern 3D Garland Bar:
- * - New Year: Glowing fairy-light balls + 3D Faceted Beveled 5-Point Golden Stars
- * - Ramadan: Delicate gold arch wire with Hanging Mini Moroccan Lanterns (Fanous) & Golden Crescents
- * - Eid al-Fitr / Eid al-Adha: Royal Gold & Turquoise/Emerald Crescent + Faceted Star Garland
- * - Muharram: Celestial Silver & Sapphire Starlight Garland with Moon Charms
- * - App Launch Anniversary: Royal 24K Gold & Diamond-Violet Ribbon Garland with Faceted Diamond Gems
- * - Christmas: Warm Festive Red, Emerald, Gold & Snow-White Lights + 3D Golden Stars
- * Strictly pointerEvents="none" — never blocks touches, taps, or navigation.
+ * Ultra-Modern 3D Hanging Balloons / Glowing Orbs & Faceted 3D Gold Stars Garland.
+ * Renders cleanly along:
+ * - Bottom Navigation Bar (`tabbar`)
+ * - Top header edge of ALL service screens — Data, Airtime, Bills, CAC, NIN, BVN, Transfer (`header`)
+ * - Dashboard Balance Card (`card`) & Fund Wallet button (`button`)
+ * Adapts automatically per celebration (New Year = 3D Glossy Balloons & Stars, Ramadan = 3D Gold Lanterns & Crescents,
+ * Eid = Mosque/Crescents & Stars, Anniversary = Gold Crowns & Diamond Orbs, Christmas = 3D Red/Green/Gold Baubles).
+ * Strictly pointerEvents="none" — never blocks touches, payments, or navigation.
  */
 export default function SeasonalGarlandBar({
   previewTheme,
@@ -50,10 +50,10 @@ export default function SeasonalGarlandBar({
 
   const shouldAnimate = visible && !ctx.isReducedMotion && (forceVisible || ctx.isAppActive);
 
-  // 3 smooth staggered twinkle wave channels (60fps native driver)
-  const waveA = useRef(new Animated.Value(0.6)).current;
+  // 3 smooth staggered twinkle & gentle sway wave channels (60fps native driver)
+  const waveA = useRef(new Animated.Value(0.55)).current;
   const waveB = useRef(new Animated.Value(1)).current;
-  const waveC = useRef(new Animated.Value(0.8)).current;
+  const waveC = useRef(new Animated.Value(0.75)).current;
 
   useEffect(() => {
     if (!shouldAnimate) {
@@ -83,9 +83,9 @@ export default function SeasonalGarlandBar({
         ])
       );
 
-    const lA = makeWave(waveA, 820, 920, 0);
-    const lB = makeWave(waveB, 880, 840, 260);
-    const lC = makeWave(waveC, 780, 880, 520);
+    const lA = makeWave(waveA, 850, 950, 0);
+    const lB = makeWave(waveB, 900, 860, 280);
+    const lC = makeWave(waveC, 800, 900, 560);
     lA.start();
     lB.start();
     lC.start();
@@ -100,12 +100,14 @@ export default function SeasonalGarlandBar({
   const barWidth =
     widthOverride ||
     (variant === 'button'
-      ? 104
+      ? 106
+      : variant === 'header'
+      ? Math.max(260, Math.min(winW - 20, 420))
       : variant === 'card'
-      ? Math.max(210, Math.min(winW - 88, 290))
-      : Math.max(195, Math.min(winW * 0.66, 255)));
+      ? Math.max(220, Math.min(winW - 76, 310))
+      : Math.max(210, Math.min(winW * 0.72, 275)));
 
-  const svgHeight = variant === 'button' ? 26 : 32;
+  const svgHeight = variant === 'button' ? 28 : variant === 'header' ? 38 : 36;
   const celebrationId = theme?.id || 'new_year';
 
   const palette = useMemo(() => {
@@ -113,63 +115,73 @@ export default function SeasonalGarlandBar({
     return ['#38BDF8', '#FACC15', '#FFFFFF', '#FB923C', '#60A5FA'];
   }, [theme]);
 
-  const { wirePath, bulbs, charms } = useMemo(() => {
-    const padX = variant === 'button' ? 7 : 10;
+  // Build graceful scalloped hanging festoon string + 3D hanging mini-balloons/orbs + 3D hanging stars
+  const { wirePath, ornaments, stars } = useMemo(() => {
+    const padX = variant === 'button' ? 6 : 10;
     const usableW = barWidth - padX * 2;
-    const midY = variant === 'button' ? 8.5 : 10;
-    const amp = variant === 'button' ? 2.4 : 3.2;
-    const cycles = variant === 'button' ? 2 : 3;
+    const scallops = variant === 'button' ? 2 : variant === 'header' ? 4 : 3;
+    const segW = usableW / scallops;
+    const topY = variant === 'button' ? 4 : 5;
+    const sagY = variant === 'button' ? 11.5 : variant === 'header' ? 16.5 : 15;
 
-    const steps = 36;
-    let d = '';
-    for (let s = 0; s <= steps; s++) {
-      const u = s / steps;
-      const x = padX + u * usableW;
-      const y = midY + Math.sin(u * Math.PI * 2 * cycles) * amp;
-      d += s === 0 ? `M ${x.toFixed(1)} ${y.toFixed(1)}` : ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
+    let d = `M ${padX} ${topY}`;
+    for (let s = 0; s < scallops; s++) {
+      const x1 = padX + s * segW;
+      const x2 = x1 + segW;
+      const cx = (x1 + x2) / 2;
+      d += ` Q ${cx.toFixed(1)} ${sagY.toFixed(1)} ${x2.toFixed(1)} ${topY.toFixed(1)}`;
     }
 
-    const totalBulbs = variant === 'button' ? 9 : 15;
-    const bulbRadius = variant === 'button' ? 3.2 : 4.0;
-    const bulbItems: {
+    const totalOrbs = variant === 'button' ? 7 : variant === 'header' ? 13 : 11;
+    const orbScale = variant === 'button' ? 0.76 : variant === 'header' ? 1.04 : 0.96;
+
+    const orbItems: {
       idx: number;
       x: number;
-      y: number;
+      wireY: number;
+      dropLen: number;
+      cy: number;
       color: string;
-      r: number;
+      scale: number;
       waveGroup: 0 | 1 | 2;
     }[] = [];
 
-    for (let i = 0; i < totalBulbs; i++) {
-      const u = i / (totalBulbs - 1);
+    for (let i = 0; i < totalOrbs; i++) {
+      const u = i / (totalOrbs - 1);
       const x = padX + u * usableW;
-      const waveY = midY + Math.sin(u * Math.PI * 2 * cycles) * amp;
-      const yOffset = i % 2 === 0 ? -0.9 : 1.1;
-      bulbItems.push({
+      const segPos = u * scallops;
+      const segIdx = Math.min(scallops - 1, Math.floor(segPos));
+      const t = Math.min(1, Math.max(0, segPos - segIdx));
+      const wireY = (1 - t) * (1 - t) * topY + 2 * (1 - t) * t * sagY + t * t * topY;
+      const dropLen = i % 2 === 0 ? 5.5 * orbScale : 9.5 * orbScale;
+
+      orbItems.push({
         idx: i,
         x,
-        y: waveY + yOffset,
+        wireY,
+        dropLen,
+        cy: wireY + dropLen,
         color: palette[i % palette.length],
-        r: i % 3 === 0 ? bulbRadius * 1.08 : bulbRadius * 0.94,
+        scale: (i % 3 === 0 ? 1.08 : 0.94) * orbScale,
         waveGroup: (i % 3) as 0 | 1 | 2,
       });
     }
 
-    const charmPositions = variant === 'button' ? [0.18, 0.5, 0.82] : [0.13, 0.38, 0.64, 0.88];
-    const charmItems = charmPositions.map((u, idx) => {
-      const x = padX + u * usableW;
-      const waveY = midY + Math.sin(u * Math.PI * 2 * cycles) * amp;
+    // Hanging 3D Faceted Golden Stars (or Ramadan Lanterns / Eid Crescents) at scallop valleys
+    const starItems = Array.from({ length: scallops }, (_, s) => {
+      const cx = padX + (s + 0.5) * segW;
+      const valleyY = (topY + sagY) / 2;
       return {
-        idx,
-        x,
-        cordY: waveY,
-        y: waveY + (variant === 'button' ? 8.5 : 11),
-        outerR: variant === 'button' ? 5.2 : 6.6,
-        innerR: variant === 'button' ? 2.2 : 2.8,
+        idx: s,
+        x: cx,
+        wireY: valleyY,
+        y: valleyY + (variant === 'button' ? 10 : variant === 'header' ? 15.5 : 14),
+        outerR: variant === 'button' ? 5.2 : 7.0,
+        innerR: variant === 'button' ? 2.2 : 3.0,
       };
     });
 
-    return { wirePath: d, bulbs: bulbItems, charms: charmItems };
+    return { wirePath: d, ornaments: orbItems, stars: starItems };
   }, [barWidth, variant, palette]);
 
   if (!visible || !theme) return null;
@@ -179,35 +191,39 @@ export default function SeasonalGarlandBar({
   const isEid = celebrationId === 'eid_fitr' || celebrationId === 'eid_adha';
   const isMuharram = celebrationId === 'muharram';
   const isAnniversary = celebrationId === 'anniversary';
+  const isChristmas = celebrationId === 'christmas';
+
+  // Unique gradient ID prefix per variant so multiple mounted garlands never collide in SVG Defs
+  const uid = `g_${variant}_${celebrationId}`;
 
   return (
     <View pointerEvents="none" style={[styles.wrap, { width: barWidth, height: svgHeight }]}>
-      {/* Layer 1: Staggered Radiant Halos Behind Every Glowing Node (60fps Native) */}
+      {/* Layer 1: Radiant Ambient Glow Halos Behind Hanging 3D Balloons/Orbs (60fps Native) */}
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        {bulbs.map((b) => {
-          const haloSize = b.r * 3.1;
-          const animOp = getWave(b.waveGroup);
+        {ornaments.map((o) => {
+          const haloSize = 15 * o.scale;
+          const animOp = getWave(o.waveGroup);
           return (
             <Animated.View
-              key={`halo-${b.idx}`}
+              key={`halo-${o.idx}`}
               style={[
                 styles.haloDot,
                 {
                   width: haloSize,
                   height: haloSize,
                   borderRadius: haloSize / 2,
-                  left: b.x - haloSize / 2,
-                  top: b.y - haloSize / 2,
-                  backgroundColor: b.color,
+                  left: o.x - haloSize / 2,
+                  top: o.cy - haloSize / 2,
+                  backgroundColor: o.color,
                   opacity: animOp.interpolate({
                     inputRange: [0.42, 1],
-                    outputRange: [0.22, 0.58],
+                    outputRange: [0.18, 0.56],
                   }),
                   transform: [
                     {
                       scale: animOp.interpolate({
                         inputRange: [0.42, 1],
-                        outputRange: [0.82, 1.22],
+                        outputRange: [0.82, 1.24],
                       }),
                     },
                   ],
@@ -218,146 +234,193 @@ export default function SeasonalGarlandBar({
         })}
       </View>
 
-      {/* Layer 2: Celebration-Specific Cord, Glowing Nodes & 3D Beveled Charms */}
+      {/* Layer 2: Sleek Scalloped Festoon Cord + Real 3D Glossy Hanging Mini-Balloons & 3D Faceted Stars */}
       <Svg width={barWidth} height={svgHeight} viewBox={`0 0 ${barWidth} ${svgHeight}`}>
         <Defs>
-          <RadialGradient id="starGoldHalo3D" cx="50%" cy="50%" r="50%">
+          <RadialGradient id={`${uid}_starGlow`} cx="50%" cy="50%" r="50%">
             <Stop offset="0%" stopColor="#FFFBEB" stopOpacity="0.95" />
             <Stop offset="48%" stopColor="#FACC15" stopOpacity="0.48" />
             <Stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
           </RadialGradient>
-          <SvgGradient id="royalCordGold" x1="0" y1="0" x2="1" y2="0">
+          <SvgGradient id={`${uid}_goldCord`} x1="0" y1="0" x2="1" y2="0">
             <Stop offset="0%" stopColor="#B45309" />
             <Stop offset="30%" stopColor="#FDE047" />
             <Stop offset="50%" stopColor="#FFFFFF" />
             <Stop offset="70%" stopColor="#FDE047" />
             <Stop offset="100%" stopColor="#B45309" />
           </SvgGradient>
+          {/* Per-palette 3D Metallic Gloss Radial Gradients for Realistic Hanging Balloons */}
+          {palette.map((hex, pi) => (
+            <RadialGradient key={`rg-${pi}`} id={`${uid}_orb_${pi}`} cx="32%" cy="26%" r="70%">
+              <Stop offset="0%" stopColor="#FFFFFF" />
+              <Stop offset="28%" stopColor={hex} />
+              <Stop offset="85%" stopColor={hex} stopOpacity="0.92" />
+              <Stop offset="100%" stopColor="#0F172A" stopOpacity="0.72" />
+            </RadialGradient>
+          ))}
         </Defs>
 
-        {/* Cord style adapts per celebration: metallic gold wire for Islamic/Anniversary, sleek dark wire for New Year/Christmas */}
+        {/* Subtle dark shadow under cord for 3D depth on any background (white, navy, or glass) */}
         <Path
           d={wirePath}
           fill="none"
-          stroke={isRamadan || isEid || isAnniversary ? 'url(#royalCordGold)' : 'rgba(15, 23, 42, 0.8)'}
-          strokeWidth={variant === 'button' ? '1.35' : '1.65'}
+          stroke="rgba(4, 16, 54, 0.55)"
+          strokeWidth={variant === 'button' ? '2.0' : '2.3'}
+          strokeLinecap="round"
+        />
+        {/* Metallic Gold / Sleek Festoon Wire */}
+        <Path
+          d={wirePath}
+          fill="none"
+          stroke={`url(#${uid}_goldCord)`}
+          strokeWidth={variant === 'button' ? '1.05' : '1.3'}
           strokeLinecap="round"
         />
 
-        {/* Luminous Round Pearls / Diamond Gems along the Cord */}
-        {bulbs.map((b) =>
-          isAnniversary ? (
-            // Anniversary uses faceted diamond gems instead of round New Year bulbs
-            <G key={`gem-${b.idx}`}>
-              <Polygon
-                points={`${b.x},${b.y - b.r * 1.15} ${b.x + b.r},${b.y} ${b.x},${b.y + b.r * 1.15} ${b.x - b.r},${b.y}`}
-                fill={b.color}
-              />
-              <Circle cx={b.x} cy={b.y - b.r * 0.3} r={b.r * 0.32} fill="#FFFFFF" opacity="0.9" />
-            </G>
-          ) : (
-            <G key={`bulb-${b.idx}`}>
-              <Circle cx={b.x} cy={b.y} r={b.r} fill={b.color} />
-              <Circle
-                cx={b.x - b.r * 0.28}
-                cy={b.y - b.r * 0.28}
-                r={b.r * 0.36}
-                fill="#FFFFFF"
-                opacity="0.94"
-              />
-            </G>
-          )
-        )}
+        {/* Hanging 3D Glossy Mini-Balloons / Orbs / Diamond Gems */}
+        {ornaments.map((o) => {
+          const pi = o.idx % palette.length;
+          const rx = 4.2 * o.scale;
+          const ry = 5.1 * o.scale;
 
-        {/* Celebration-Specific Hanging 3D Charms */}
-        {charms.map((ch) => {
-          if (isRamadan) {
-            // RAMADAN: Hanging Mini Gold Moroccan Lantern (Fanous) alternating with Glowing Crescent Moon
-            return (
-              <G key={`ram-${ch.idx}`}>
-                <Line x1={ch.x} y1={ch.cordY} x2={ch.x} y2={ch.y - 4.5} stroke="#FDE047" strokeWidth="0.9" />
-                <Circle cx={ch.x} cy={ch.y} r={ch.outerR * 1.3} fill="url(#starGoldHalo3D)" />
-                {ch.idx % 2 === 0 ? (
-                  <G>
-                    {/* Mini Fanous Lantern */}
-                    <Path
-                      d={`M ${ch.x - 3} ${ch.y - 3} L ${ch.x + 3} ${ch.y - 3} L ${ch.x + 2.2} ${ch.y + 4} L ${ch.x - 2.2} ${ch.y + 4} Z`}
-                      fill="#041036"
-                      stroke="#FDE047"
-                      strokeWidth="1"
-                    />
-                    <Path
-                      d={`M ${ch.x - 1.6} ${ch.y - 1.8} L ${ch.x + 1.6} ${ch.y - 1.8} L ${ch.x + 1.2} ${ch.y + 2.8} L ${ch.x - 1.2} ${ch.y + 2.8} Z`}
-                      fill="#FEF08A"
-                    />
-                    <Path d={`M ${ch.x - 2.5} ${ch.y - 3} Q ${ch.x} ${ch.y - 6} ${ch.x + 2.5} ${ch.y - 3} Z`} fill="#F5B82E" />
-                  </G>
-                ) : (
-                  /* Glowing Golden Crescent */
-                  <Path
-                    d={`M ${ch.x + 2.4} ${ch.y - 4.6} A 5 5 0 1 0 ${ch.x + 2.4} ${ch.y + 4.6} A 3.6 3.6 0 1 1 ${ch.x + 2.4} ${ch.y - 4.6} Z`}
-                    fill="#FDE047"
-                  />
-                )}
-              </G>
-            );
-          }
-
-          if (isEid || isMuharram) {
-            // EID & MUHARRAM: Crescent Moon + Real 3D Faceted Golden Star
-            return (
-              <G key={`eid-${ch.idx}`}>
-                <Line x1={ch.x} y1={ch.cordY} x2={ch.x} y2={ch.y - 4} stroke="#FDE047" strokeWidth="0.9" />
-                <Circle cx={ch.x} cy={ch.y} r={ch.outerR * 1.35} fill="url(#starGoldHalo3D)" />
-                {ch.idx % 2 === 0 ? (
-                  <Path
-                    d={`M ${ch.x + 2.4} ${ch.y - 4.6} A 5 5 0 1 0 ${ch.x + 2.4} ${ch.y + 4.6} A 3.6 3.6 0 1 1 ${ch.x + 2.4} ${ch.y - 4.6} Z`}
-                    fill={isMuharram ? '#E2E8F0' : '#FDE047'}
-                  />
-                ) : (
-                  <FacetedStar3D cx={ch.x} cy={ch.y} outerR={ch.outerR} innerR={ch.innerR} />
-                )}
-              </G>
-            );
-          }
-
-          if (isAnniversary) {
-            // APP LAUNCH ANNIVERSARY: Royal 3D Gold Crown / Faceted Diamond Star
-            return (
-              <G key={`ann-${ch.idx}`}>
-                <Line x1={ch.x} y1={ch.cordY} x2={ch.x} y2={ch.y - 4} stroke="#FDE047" strokeWidth="0.9" />
-                <Circle cx={ch.x} cy={ch.y} r={ch.outerR * 1.35} fill="url(#starGoldHalo3D)" />
-                {ch.idx % 2 === 0 ? (
-                  /* Royal Mini Gold Crown */
-                  <Path
-                    d={`M ${ch.x - 4.5} ${ch.y + 3} L ${ch.x - 5} ${ch.y - 2.5} L ${ch.x - 2} ${ch.y} L ${ch.x} ${ch.y - 4} L ${ch.x + 2} ${ch.y} L ${ch.x + 5} ${ch.y - 2.5} L ${ch.x + 4.5} ${ch.y + 3} Z`}
-                    fill="#FDE047"
-                    stroke="#B45309"
-                    strokeWidth="0.6"
-                  />
-                ) : (
-                  <FacetedStar3D cx={ch.x} cy={ch.y} outerR={ch.outerR} innerR={ch.innerR} />
-                )}
-              </G>
-            );
-          }
-
-          // NEW YEAR & CHRISTMAS & CUSTOM: Real 3D Faceted Beveled 5-Point Golden Stars!
           return (
-            <G key={`st-${ch.idx}`}>
-              <Circle cx={ch.x} cy={ch.y} r={ch.outerR * 1.45} fill="url(#starGoldHalo3D)" />
-              <FacetedStar3D cx={ch.x} cy={ch.y} outerR={ch.outerR} innerR={ch.innerR} />
+            <G key={`orn-${o.idx}`}>
+              {/* Fine metallic hanging thread */}
+              <Line
+                x1={o.x}
+                y1={o.wireY}
+                x2={o.x}
+                y2={o.cy - ry + 0.5}
+                stroke="#FDE047"
+                strokeWidth="0.75"
+                strokeOpacity="0.8"
+              />
+
+              {isAnniversary ? (
+                // Anniversary: Hanging 3D Faceted Diamond Gems
+                <G>
+                  <Polygon
+                    points={`${o.x},${o.cy - ry} ${o.x + rx},${o.cy} ${o.x},${o.cy + ry} ${o.x - rx},${o.cy}`}
+                    fill={`url(#${uid}_orb_${pi})`}
+                  />
+                  <Circle cx={o.x - rx * 0.2} cy={o.cy - ry * 0.28} r={rx * 0.28} fill="#FFFFFF" opacity="0.95" />
+                </G>
+              ) : isChristmas ? (
+                // Christmas: Hanging 3D Glossy Round Baubles with Gold Cap
+                <G>
+                  <Circle cx={o.x} cy={o.cy - rx - 0.5} r={1.4 * o.scale} fill="#FDE047" />
+                  <Circle cx={o.x} cy={o.cy} r={rx * 1.05} fill={`url(#${uid}_orb_${pi})`} />
+                  <Path
+                    d={`M ${(o.x - rx * 0.55).toFixed(1)} ${(o.cy - rx * 0.2).toFixed(1)} Q ${(o.x - rx * 0.35).toFixed(1)} ${(o.cy - rx * 0.65).toFixed(1)} ${(o.x + rx * 0.05).toFixed(1)} ${(o.cy - rx * 0.58).toFixed(1)}`}
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth={1.1 * o.scale}
+                    strokeLinecap="round"
+                    opacity="0.9"
+                  />
+                </G>
+              ) : (
+                // New Year, Eid, Ramadan, Muharram, Custom: True 3D Teardrop Glossy Hanging Mini-Balloons!
+                <G>
+                  {/* Tiny metallic balloon collar/knot at top */}
+                  <Polygon
+                    points={`${(o.x - 1.5 * o.scale).toFixed(1)},${(o.cy - ry - 0.4).toFixed(1)} ${(o.x + 1.5 * o.scale).toFixed(1)},${(o.cy - ry - 0.4).toFixed(1)} ${o.x.toFixed(1)},${(o.cy - ry + 1.3 * o.scale).toFixed(1)}`}
+                    fill="#FDE047"
+                  />
+                  {/* True 3D Ovoid/Teardrop Glossy Balloon Body */}
+                  <Path
+                    d={`M ${o.x.toFixed(1)} ${(o.cy - ry).toFixed(1)} C ${(o.x + rx * 1.25).toFixed(1)} ${(o.cy - ry * 0.8).toFixed(1)} ${(o.x + rx * 1.15).toFixed(1)} ${(o.cy + ry * 0.65).toFixed(1)} ${o.x.toFixed(1)} ${(o.cy + ry).toFixed(1)} C ${(o.x - rx * 1.15).toFixed(1)} ${(o.cy + ry * 0.65).toFixed(1)} ${(o.x - rx * 1.25).toFixed(1)} ${(o.cy - ry * 0.8).toFixed(1)} ${o.x.toFixed(1)} ${(o.cy - ry).toFixed(1)} Z`}
+                    fill={`url(#${uid}_orb_${pi})`}
+                  />
+                  {/* Curved Specular Window Reflection Highlight */}
+                  <Path
+                    d={`M ${(o.x - rx * 0.55).toFixed(1)} ${(o.cy - ry * 0.25).toFixed(1)} Q ${(o.x - rx * 0.42).toFixed(1)} ${(o.cy - ry * 0.68).toFixed(1)} ${(o.x - rx * 0.05).toFixed(1)} ${(o.cy - ry * 0.62).toFixed(1)}`}
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth={1.15 * o.scale}
+                    strokeLinecap="round"
+                    opacity="0.94"
+                  />
+                  <Circle
+                    cx={o.x - rx * 0.52}
+                    cy={o.cy + ry * 0.08}
+                    r={0.65 * o.scale}
+                    fill="#FFFFFF"
+                    opacity="0.82"
+                  />
+                </G>
+              )}
             </G>
           );
         })}
+
+        {/* Celebration-Specific Hanging 3D Centerpiece Stars / Lanterns / Crescents / Crowns */}
+        {stars.map((st) => (
+          <G key={`st-${st.idx}`}>
+            <Line
+              x1={st.x}
+              y1={st.wireY}
+              x2={st.x}
+              y2={st.y - st.outerR + 1.5}
+              stroke="#FDE047"
+              strokeWidth="0.95"
+              strokeOpacity="0.9"
+            />
+            <Circle cx={st.x} cy={st.y} r={st.outerR * 1.5} fill={`url(#${uid}_starGlow)`} />
+
+            {isRamadan ? (
+              st.idx % 2 === 0 ? (
+                <G>
+                  <Path
+                    d={`M ${st.x - 3.6} ${st.y - 3.6} L ${st.x + 3.6} ${st.y - 3.6} L ${st.x + 2.6} ${st.y + 4.8} L ${st.x - 2.6} ${st.y + 4.8} Z`}
+                    fill="#041036"
+                    stroke="#FDE047"
+                    strokeWidth="1.1"
+                  />
+                  <Path
+                    d={`M ${st.x - 2} ${st.y - 2} L ${st.x + 2} ${st.y - 2} L ${st.x + 1.5} ${st.y + 3.2} L ${st.x - 1.5} ${st.y + 3.2} Z`}
+                    fill="#FEF08A"
+                  />
+                  <Path d={`M ${st.x - 3} ${st.y - 3.6} Q ${st.x} ${st.y - 7} ${st.x + 3} ${st.y - 3.6} Z`} fill="#F5B82E" />
+                </G>
+              ) : (
+                <Path
+                  d={`M ${st.x + 2.8} ${st.y - 5.2} A 5.6 5.6 0 1 0 ${st.x + 2.8} ${st.y + 5.2} A 4 4 0 1 1 ${st.x + 2.8} ${st.y - 5.2} Z`}
+                  fill="#FDE047"
+                />
+              )
+            ) : isEid || isMuharram ? (
+              st.idx % 2 === 0 ? (
+                <Path
+                  d={`M ${st.x + 2.8} ${st.y - 5.2} A 5.6 5.6 0 1 0 ${st.x + 2.8} ${st.y + 5.2} A 4 4 0 1 1 ${st.x + 2.8} ${st.y - 5.2} Z`}
+                  fill={isMuharram ? '#E2E8F0' : '#FDE047'}
+                />
+              ) : (
+                <FacetedStar3D cx={st.x} cy={st.y} outerR={st.outerR} innerR={st.innerR} />
+              )
+            ) : isAnniversary ? (
+              st.idx % 2 === 0 ? (
+                <Path
+                  d={`M ${st.x - 5.2} ${st.y + 3.5} L ${st.x - 5.8} ${st.y - 2.8} L ${st.x - 2.2} ${st.y} L ${st.x} ${st.y - 4.8} L ${st.x + 2.2} ${st.y} L ${st.x + 5.8} ${st.y - 2.8} L ${st.x + 5.2} ${st.y + 3.5} Z`}
+                  fill="#FDE047"
+                  stroke="#B45309"
+                  strokeWidth="0.7"
+                />
+              ) : (
+                <FacetedStar3D cx={st.x} cy={st.y} outerR={st.outerR} innerR={st.innerR} />
+              )
+            ) : (
+              <FacetedStar3D cx={st.x} cy={st.y} outerR={st.outerR} innerR={st.innerR} />
+            )}
+          </G>
+        ))}
       </Svg>
     </View>
   );
 }
 
 /**
- * True 3D Beveled / Faceted 5-Point Metallic Gold Star (light & shadow facets meeting at center).
- * Looks like a genuine 3D gold star ornament instead of a flat polygon.
+ * Real 3D Beveled / Faceted 5-Point Metallic Gold Star (alternating specular gold & deep gold shadow facets).
  */
 function FacetedStar3D({
   cx,
@@ -380,13 +443,11 @@ function FacetedStar3D({
     });
   }
 
-  // 10 triangular 3D facets alternating bright specular gold (#FEF08A) and deep metallic gold (#D97706)
   return (
     <G>
       {vertices.map((v, idx) => {
         const next = vertices[(idx + 1) % 10];
-        const isBrightFace = idx % 2 === 0;
-        const fill = isBrightFace ? '#FEF08A' : '#D97706';
+        const fill = idx % 2 === 0 ? '#FEF08A' : '#D97706';
         return (
           <Polygon
             key={`f-${idx}`}
@@ -395,8 +456,7 @@ function FacetedStar3D({
           />
         );
       })}
-      {/* Crisp white specular glint at center */}
-      <Circle cx={cx - outerR * 0.12} cy={cy - outerR * 0.12} r={outerR * 0.16} fill="#FFFFFF" opacity="0.88" />
+      <Circle cx={cx - outerR * 0.14} cy={cy - outerR * 0.14} r={outerR * 0.17} fill="#FFFFFF" opacity="0.92" />
     </G>
   );
 }

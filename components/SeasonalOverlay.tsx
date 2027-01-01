@@ -20,6 +20,7 @@ import Svg, {
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSeasonalCelebration } from '../contexts/SeasonalContext';
+import SeasonalGarlandBar from './SeasonalGarlandBar';
 import {
   AnimationIntensity,
   SEASONAL_BRAND,
@@ -821,6 +822,13 @@ export default function SeasonalOverlay({
 
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.root]}>
+      {/* 0. Hanging 3D Balloons & Stars Garland Draped Across Top Edge of ALL Service Screens (Data, Airtime, Bills, CAC, NIN, BVN, Transfer...) */}
+      {!isPreviewStage && mergedConfig.enableBottomGarland && (
+        <View pointerEvents="none" style={[styles.globalHeaderGarland, { top: Math.max(insets.top - 4, 2) }]}>
+          <SeasonalGarlandBar variant="header" />
+        </View>
+      )}
+
       {/* 1. Celebration-Specific Top Ambient Decorations */}
       {mergedConfig.enableTopDecorations && (
         <View pointerEvents="none" style={[styles.topDecorRow, { top: topOffset }]}>
@@ -1060,6 +1068,13 @@ const styles = StyleSheet.create({
     zIndex: 9998,
     elevation: 98,
     overflow: 'hidden',
+  },
+  globalHeaderGarland: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 10,
   },
   topDecorRow: {
     position: 'absolute',
