@@ -92,7 +92,8 @@ const REQUIRED_SECRETS = [
     { key: 'LIVEKIT_API_SECRET', aliases: ['LIVEKIT_SECRET'], desc: 'LiveKit Cloud API Secret for Video Conference JWT Tokens', provider: 'LiveKit Meetings' },
     { key: 'WHATSAPP_PHONE_NUMBER_ID', aliases: ['WA_PHONE_NUMBER_ID', 'META_PHONE_NUMBER_ID'], desc: 'Meta WhatsApp Cloud API Phone Number ID (From Meta Developers Console)', provider: 'WhatsApp Bot' },
     { key: 'WHATSAPP_ACCESS_TOKEN', aliases: ['WA_ACCESS_TOKEN', 'META_ACCESS_TOKEN'], desc: 'Meta Permanent System User Access Token for sending WhatsApp messages', provider: 'WhatsApp Bot' },
-    { key: 'WHATSAPP_VERIFY_TOKEN', aliases: ['WA_VERIFY_TOKEN'], desc: 'Meta WhatsApp Webhook Verification Token (Default: abumafhal_wa_verify_2026)', provider: 'WhatsApp Bot' },
+    { key: 'WHATSAPP_VERIFY_TOKEN', aliases: ['WA_VERIFY_TOKEN'], desc: 'Meta WhatsApp Webhook Verification Token (Configured in Meta Developers Webhook settings)', provider: 'WhatsApp Bot' },
+    { key: 'WHATSAPP_APP_SECRET', aliases: ['META_APP_SECRET', 'WA_APP_SECRET'], desc: 'Meta App Secret for strict HMAC-SHA256 X-Hub-Signature-256 webhook security (Meta Developers → App Settings → Basic → App Secret)', provider: 'WhatsApp Bot' },
     { key: 'WHATSAPP_BOT_NUMBER', aliases: ['WA_BOT_NUMBER', 'WHATSAPP_NUMBER'], desc: 'Official WhatsApp Bot Phone Number (e.g. 2348145853539)', provider: 'WhatsApp Bot' },
     { key: 'WHATSAPP_ADMIN_CALL_PHONE', aliases: ['WA_ADMIN_PHONE', 'ADMIN_CALL_PHONE'], desc: 'Admin Phone Number for urgent calls & WhatsApp bot escalations', provider: 'WhatsApp Bot' }
 ];
