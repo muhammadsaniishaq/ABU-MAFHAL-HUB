@@ -22,99 +22,41 @@ import Animated, {
   withRepeat,
   withSequence,
   withDelay,
-  interpolate,
   Easing,
 } from 'react-native-reanimated';
-import { supabase, processOAuthReturn } from '../services/supabase';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { supabase, processOAuthReturn } from '../services/supabase';
+import {
+  TopLeftSilkRibbon,
+  BottomSilkWave,
+  Edition2027Badge,
+  Brand2027Header,
+  DualMascotHero3D,
+  MascotPhoneHero3D,
+} from '../components/Splash2027Artwork';
 
-const { width: SW, height: SH } = Dimensions.get('window');
-
-export type LuxuryTheme = 'sapphire' | 'emerald' | 'pearl';
-
-const GOLD_MOTES = [
-  { left: SW * 0.12, top: SH * 0.19, size: 4.5 },
-  { left: SW * 0.85, top: SH * 0.24, size: 5 },
-  { left: SW * 0.18, top: SH * 0.56, size: 3.8 },
-  { left: SW * 0.82, top: SH * 0.54, size: 4.6 },
-  { left: SW * 0.5, top: SH * 0.14, size: 3.5 },
-  { left: SW * 0.72, top: SH * 0.68, size: 4 },
-];
-
-const THEME_PALETTES: Record<
-  LuxuryTheme,
-  {
-    name: string;
-    bg: [string, string, string];
-    isDark: boolean;
-    title: string;
-    sub: string;
-    gold: string;
-    goldBright: string;
-    cardBg: [string, string];
-    cardBorder: string;
-    pillBg: string;
-    pillBorder: string;
-  }
-> = {
-  sapphire: {
-    name: 'Royal Navy',
-    bg: ['#020717', '#071742', '#030A21'],
-    isDark: true,
-    title: '#FFFFFF',
-    sub: '#CBD5E1',
-    gold: '#F5B82E',
-    goldBright: '#FDE047',
-    cardBg: ['rgba(16, 36, 92, 0.78)', 'rgba(5, 14, 42, 0.92)'],
-    cardBorder: 'rgba(253, 224, 71, 0.42)',
-    pillBg: 'rgba(255, 255, 255, 0.08)',
-    pillBorder: 'rgba(245, 184, 46, 0.32)',
-  },
-  emerald: {
-    name: 'Royal Emerald',
-    bg: ['#021412', '#06362E', '#031A17'],
-    isDark: true,
-    title: '#FFFFFF',
-    sub: '#A7F3D0',
-    gold: '#F5B82E',
-    goldBright: '#FDE047',
-    cardBg: ['rgba(10, 68, 56, 0.76)', 'rgba(3, 26, 23, 0.92)'],
-    cardBorder: 'rgba(253, 224, 71, 0.42)',
-    pillBg: 'rgba(255, 255, 255, 0.08)',
-    pillBorder: 'rgba(245, 184, 46, 0.32)',
-  },
-  pearl: {
-    name: 'Ivory Pearl',
-    bg: ['#F8FAFC', '#EDF2FA', '#FFFFFF'],
-    isDark: false,
-    title: '#041036',
-    sub: '#475569',
-    gold: '#D97706',
-    goldBright: '#F5B82E',
-    cardBg: ['#FFFFFF', '#F1F5F9'],
-    cardBorder: 'rgba(217, 119, 6, 0.32)',
-    pillBg: 'rgba(4, 16, 54, 0.06)',
-    pillBorder: 'rgba(4, 16, 54, 0.12)',
-  },
-};
+const { width: SW } = Dimensions.get('window');
 
 const SLIDES = [
   {
-    eyebrow: 'GLOBAL FINTECH',
-    title: 'Banking Without\nBoundaries',
-    subtitle: 'Instant Nigerian bank transfers, virtual accounts, and seamless digital payments in one refined hub.',
-    fallbackImg: require('../assets/images/splash_globe_3d.png'),
+    key: 'dual_mascot_welcome',
+    eyebrow: 'WELCOME TO 2027 EDITION',
+    title: 'Your Trusted Digital\nServices Hub',
+    subtitle: 'Join thousands of Nigerians enjoying instant Airtime, Data, Bills, Identity & Smart Transfers.',
+    fallbackImg: null, // Uses DualMascotHero3D (Male & Female Mascots + Glowing Pedestal + 3D Orbital Ring)
   },
   {
+    key: 'mascot_phone_hub',
     eyebrow: 'ALL-IN-ONE SERVICES',
-    title: 'Airtime, Data, Bills\n& Identity',
-    subtitle: 'Refill data, settle electricity & cable bills, verify NIN/BVN, and register CAC effortlessly in seconds.',
-    fallbackImg: require('../assets/images/splash_hub_phone_3d.png'),
+    title: 'Airtime, Data, TV &\nEducation PINs',
+    subtitle: 'Top up any network, pay electricity & cable bills, and convert airtime to cash in seconds.',
+    fallbackImg: null, // Uses MascotPhoneHero3D (Mascot + 3D Tilted Luxury Smartphone)
   },
   {
-    eyebrow: 'BANK-GRADE TRUST',
-    title: 'Protected. Instant.\nAlways Reliable.',
-    subtitle: 'Secured with biometric locks, encrypted PIN protection, and real-time transaction receipts.',
+    key: 'bank_security',
+    eyebrow: 'BANK-GRADE PROTECTION',
+    title: 'Protected. Verified.\nAlways Reliable.',
+    subtitle: 'Secured with biometric locks, encrypted PIN protection, and instant 24/7 digital delivery.',
     fallbackImg: require('../assets/images/splash_skyline_3d.png'),
   },
 ];
@@ -126,7 +68,7 @@ export default function SplashScreen() {
 
   const [pageIdx, setPageIdx] = useState(0);
   const [slideDir, setSlideDir] = useState<'forward' | 'backward'>('forward');
-  const [theme, setTheme] = useState<LuxuryTheme>('sapphire');
+  const [isDark, setIsDark] = useState(false);
   const [hasValidSession, setHasValidSession] = useState(false);
   const [customSlideImages, setCustomSlideImages] = useState<(string | null)[]>([null, null, null]);
   const [adminLogoUrl, setAdminLogoUrl] = useState<string | null>(null);
@@ -134,16 +76,11 @@ export default function SplashScreen() {
   const touchStartX = useRef(0);
   const touchStartY = useRef(0);
 
-  // 60 FPS True 3D Perspective & Shimmer Shared Values
-  const floatY = useSharedValue(0);
-  const tilt3D = useSharedValue(0);
-  const cardShimmerX = useSharedValue(-220);
-  const ctaShimmerX = useSharedValue(-160);
-  const moteBreath = useSharedValue(0);
   const slideX = useSharedValue(0);
-  const slideRotY = useSharedValue(0);
   const slideOpacity = useSharedValue(1);
   const slideScale = useSharedValue(1);
+  const ctaShimmerX = useSharedValue(-160);
+  const floatY = useSharedValue(0);
 
   const haptic = () => {
     if (Platform.OS !== 'web') {
@@ -152,62 +89,30 @@ export default function SplashScreen() {
   };
 
   useEffect(() => {
-    // 3D Zero-Gravity Levitation
     floatY.value = withRepeat(
       withSequence(
-        withTiming(-10, { duration: 2400, easing: Easing.inOut(Easing.sin) }),
-        withTiming(2, { duration: 2400, easing: Easing.inOut(Easing.sin) })
+        withTiming(-8, { duration: 2300, easing: Easing.inOut(Easing.sin) }),
+        withTiming(2, { duration: 2300, easing: Easing.inOut(Easing.sin) })
       ),
       -1,
       true
     );
 
-    // Subtle 3D Spatial Tilt Breathing (-3.5deg <-> +3.5deg)
-    tilt3D.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 3000, easing: Easing.inOut(Easing.sin) }),
-        withTiming(-1, { duration: 3000, easing: Easing.inOut(Easing.sin) })
-      ),
-      -1,
-      true
-    );
-
-    // Periodic Liquid-Gold Shimmer Sweep across 3D Hero Card
-    cardShimmerX.value = withRepeat(
-      withSequence(
-        withDelay(900, withTiming(380, { duration: 1350, easing: Easing.inOut(Easing.cubic) })),
-        withDelay(2400, withTiming(-220, { duration: 0 }))
-      ),
-      -1,
-      false
-    );
-
-    // Periodic Shimmer Sweep across 24K Gold CTA Button
     ctaShimmerX.value = withRepeat(
       withSequence(
-        withDelay(1500, withTiming(420, { duration: 1100, easing: Easing.inOut(Easing.quad) })),
+        withDelay(1200, withTiming(380, { duration: 1100, easing: Easing.inOut(Easing.quad) })),
         withDelay(2600, withTiming(-160, { duration: 0 }))
       ),
       -1,
       false
     );
 
-    // Ambient Gold Light Motes
-    moteBreath.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 2400, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0, { duration: 2400, easing: Easing.inOut(Easing.sin) })
-      ),
-      -1,
-      true
-    );
-
-    loadSavedTheme();
+    loadSavedMode();
     loadAdminConfig();
     checkAuthSession();
 
     const channel = supabase
-      .channel('public:app_settings:splash_sync')
+      .channel('public:app_settings:splash_sync_2027')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'app_settings', filter: 'key=eq.app_splash_slides' },
@@ -224,59 +129,28 @@ export default function SplashScreen() {
     };
   }, []);
 
-  // Crisp 3D Perspective Slide Flip-In Transition
   useEffect(() => {
     const dir = slideDir === 'forward' ? 1 : -1;
-    slideOpacity.value = 0.25;
-    slideX.value = dir * 38;
-    slideRotY.value = dir * 12;
-    slideScale.value = 0.94;
+    slideOpacity.value = 0.28;
+    slideX.value = dir * 32;
+    slideScale.value = 0.96;
 
-    slideOpacity.value = withTiming(1, { duration: 280, easing: Easing.out(Easing.cubic) });
-    slideX.value = withSpring(0, { damping: 17, stiffness: 165 });
-    slideRotY.value = withSpring(0, { damping: 16, stiffness: 140 });
-    slideScale.value = withSpring(1, { damping: 17, stiffness: 165 });
+    slideOpacity.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.cubic) });
+    slideX.value = withSpring(0, { damping: 18, stiffness: 170 });
+    slideScale.value = withSpring(1, { damping: 18, stiffness: 170 });
   }, [pageIdx, slideDir]);
-
-  const card3DStyle = useAnimatedStyle(() => ({
-    transform: [
-      { perspective: 950 },
-      { translateY: floatY.value },
-      { rotateY: `${tilt3D.value * 4.2}deg` },
-      { rotateX: `${tilt3D.value * -2.2}deg` },
-    ],
-  }));
-
-  const groundShadowStyle = useAnimatedStyle(() => {
-    const sc = interpolate(floatY.value, [-10, 2], [0.76, 1.04]);
-    const op = interpolate(floatY.value, [-10, 2], [0.16, 0.38]);
-    return {
-      opacity: op,
-      transform: [{ scaleX: sc }],
-    };
-  });
 
   const slideAnimStyle = useAnimatedStyle(() => ({
     opacity: slideOpacity.value,
-    transform: [
-      { perspective: 1000 },
-      { translateX: slideX.value },
-      { rotateY: `${slideRotY.value}deg` },
-      { scale: slideScale.value },
-    ],
+    transform: [{ translateX: slideX.value }, { scale: slideScale.value }],
   }));
 
-  const cardShimmerStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: cardShimmerX.value }, { rotate: '22deg' }],
+  const floatStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: floatY.value }],
   }));
 
   const ctaShimmerStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: ctaShimmerX.value }, { rotate: '22deg' }],
-  }));
-
-  const moteStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(moteBreath.value, [0, 1], [0.18, 0.65]),
-    transform: [{ translateY: interpolate(moteBreath.value, [0, 1], [0, -10]) }],
   }));
 
   const isValidSlideUrl = (url: any): string | null => {
@@ -306,21 +180,18 @@ export default function SplashScreen() {
     ];
   };
 
-  const loadSavedTheme = async () => {
+  const loadSavedMode = async () => {
     try {
-      const saved = await AsyncStorage.getItem('app_splash_luxury_theme');
-      if (saved === 'sapphire' || saved === 'emerald' || saved === 'pearl') {
-        setTheme(saved);
-      }
+      const saved = await AsyncStorage.getItem('app_splash_2027_mode');
+      if (saved === 'dark') setIsDark(true);
     } catch {}
   };
 
-  const cycleTheme = async () => {
+  const toggleMode = () => {
     haptic();
-    const order: LuxuryTheme[] = ['sapphire', 'emerald', 'pearl'];
-    const next = order[(order.indexOf(theme) + 1) % order.length];
-    setTheme(next);
-    AsyncStorage.setItem('app_splash_luxury_theme', next).catch(() => {});
+    const next = !isDark;
+    setIsDark(next);
+    AsyncStorage.setItem('app_splash_2027_mode', next ? 'dark' : 'light').catch(() => {});
   };
 
   const loadAdminConfig = async () => {
@@ -423,11 +294,12 @@ export default function SplashScreen() {
     router.replace('/(auth)/login' as any);
   };
 
-  const T = THEME_PALETTES[theme];
   const activeSlide = SLIDES[pageIdx];
-  const heroSource = customSlideImages[pageIdx]
-    ? { uri: customSlideImages[pageIdx]! }
-    : activeSlide.fallbackImg;
+  const customUrl = customSlideImages[pageIdx];
+  const titleColor = isDark ? '#FFFFFF' : '#051540';
+  const subColor = isDark ? '#CBD5E1' : '#475569';
+  const pillBg = isDark ? 'rgba(255,255,255,0.1)' : 'rgba(6,26,77,0.06)';
+  const pillBorder = isDark ? 'rgba(253,224,71,0.3)' : 'rgba(6,26,77,0.12)';
 
   return (
     <View
@@ -445,191 +317,171 @@ export default function SplashScreen() {
         }
       }}
     >
-      <StatusBar barStyle={T.isDark ? 'light-content' : 'dark-content'} translucent backgroundColor="transparent" />
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} translucent backgroundColor="transparent" />
 
-      <LinearGradient colors={T.bg} locations={[0, 0.5, 1]} style={StyleSheet.absoluteFillObject} />
-
-      {/* Warm Subtle Gold Backlight Aura */}
-      <View
-        pointerEvents="none"
-        style={[
-          st.ambientAura,
-          { backgroundColor: T.isDark ? 'rgba(245,184,46,0.09)' : 'rgba(245,184,46,0.12)' },
-        ]}
+      {/* Pearl White / Optional Royal Navy Studio Backdrop */}
+      <LinearGradient
+        colors={
+          isDark
+            ? ['#02081B', '#071845', '#030C26']
+            : ['#FFFFFF', '#F6F9FE', '#ECF2FA', '#F8FAFD']
+        }
+        style={StyleSheet.absoluteFillObject}
       />
 
-      {/* Subtle Floating 24K Gold Bokeh Motes */}
-      {T.isDark &&
-        GOLD_MOTES.map((m, idx) => (
-          <Animated.View
-            key={idx}
-            pointerEvents="none"
-            style={[
-              st.goldMote,
-              {
-                left: m.left,
-                top: m.top,
-                width: m.size,
-                height: m.size,
-                borderRadius: m.size / 2,
-              },
-              moteStyle,
-            ]}
-          />
-        ))}
+      {/* Sweeping Top-Left Royal Navy & 24K Liquid Gold Ribbon */}
+      <TopLeftSilkRibbon dark={isDark} />
 
-      {/* 1. CLEAN EXECUTIVE TOP BAR */}
-      <View style={[st.topBar, { paddingTop: Math.max(insets.top, Platform.OS === 'android' ? 30 : 48) + 8 }]}>
-        <View style={st.brandRow}>
-          <LinearGradient colors={['#FEF08A', '#F5B82E', '#B45309']} style={st.miniCrestBezel}>
-            <View style={st.miniCrestInner}>
-              <Image
-                source={adminLogoUrl ? { uri: adminLogoUrl } : require('../assets/images/logo.png')}
-                style={st.miniLogo}
-                resizeMode="contain"
-              />
-            </View>
-          </LinearGradient>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Text style={[st.brandName, { color: T.title }]}>ABU MAFHAL</Text>
-            <LinearGradient colors={['#FEF08A', '#F5B82E']} style={st.brandSubBadge}>
-              <Text style={st.brandSubTxt}>SUB</Text>
-            </LinearGradient>
-          </View>
-        </View>
+      {/* Top-Right Controls: 2027 Badge + Theme Switch + Skip */}
+      <View
+        style={[
+          st.topRightBar,
+          { top: Math.max(insets.top, Platform.OS === 'android' ? 28 : 44) + 6 },
+        ]}
+      >
+        <TouchableOpacity
+          onPress={toggleMode}
+          style={[st.iconBtn, { backgroundColor: pillBg, borderColor: pillBorder }]}
+          activeOpacity={0.75}
+        >
+          <Ionicons name={isDark ? 'sunny' : 'moon'} size={14} color={isDark ? '#FDE047' : '#061A4D'} />
+        </TouchableOpacity>
 
-        <View style={st.topActions}>
+        {pageIdx < SLIDES.length - 1 ? (
           <TouchableOpacity
-            onPress={cycleTheme}
-            style={[st.themeBtn, { backgroundColor: T.pillBg, borderColor: T.pillBorder }]}
+            onPress={handleSignIn}
+            style={[st.skipBtn, { backgroundColor: pillBg, borderColor: pillBorder }]}
             activeOpacity={0.75}
           >
-            <Ionicons name={T.isDark ? 'moon' : 'sunny'} size={14} color={T.gold} />
+            <Text style={[st.skipTxt, { color: titleColor }]}>Skip</Text>
           </TouchableOpacity>
-
-          {pageIdx < SLIDES.length - 1 && (
-            <TouchableOpacity
-              onPress={handleSignIn}
-              style={[st.skipBtn, { backgroundColor: T.pillBg, borderColor: T.pillBorder }]}
-              activeOpacity={0.75}
-            >
-              <Text style={[st.skipTxt, { color: T.title }]}>Skip</Text>
-            </TouchableOpacity>
-          )}
-        </View>
+        ) : (
+          <Edition2027Badge dark={isDark} />
+        )}
       </View>
 
-      {/* 2. TRUE 3D PERSPECTIVE LUXURY HERO STAGE */}
-      <Animated.View style={[st.stageContainer, slideAnimStyle]}>
-        <View style={st.hero3DCluster}>
-          <Animated.View style={[st.heroOuterBevel, card3DStyle]}>
-            <LinearGradient
-              colors={T.isDark ? ['#FEF08A', '#F5B82E', '#78350F', '#F5B82E'] : ['#FDE047', '#D97706', '#F5B82E']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={st.heroGoldRim}
-            >
+      {/* Main Content */}
+      <View
+        style={[
+          st.mainContent,
+          {
+            paddingTop: Math.max(insets.top, Platform.OS === 'android' ? 36 : 52) + 14,
+            paddingBottom: Math.max(insets.bottom, 16) + 76,
+          },
+        ]}
+      >
+        {/* Crest + Metallic ABU MAFHAL [SUB] Header */}
+        <Brand2027Header adminLogo={adminLogoUrl} dark={isDark} compact squircle />
+
+        {/* Dynamic Slide Showcase */}
+        <Animated.View style={[st.slideStage, slideAnimStyle]}>
+          {pageIdx === 0 && !customUrl ? (
+            <DualMascotHero3D dark={isDark} compact />
+          ) : pageIdx === 1 && !customUrl ? (
+            <MascotPhoneHero3D adminLogo={adminLogoUrl} dark={isDark} compact />
+          ) : (
+            <Animated.View style={[st.card3DWrap, floatStyle]}>
               <LinearGradient
-                colors={T.cardBg}
+                colors={['#FEF08A', '#F5B82E', '#B45309', '#FDE047']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
-                style={st.heroGlassCard}
+                style={st.cardGoldRim}
               >
-                {/* Top Curved Specular Glass Sheen */}
                 <LinearGradient
-                  colors={['rgba(255,255,255,0.16)', 'rgba(255,255,255,0)']}
-                  start={{ x: 0.5, y: 0 }}
-                  end={{ x: 0.5, y: 1 }}
-                  pointerEvents="none"
-                  style={st.topGlassGloss}
-                />
-
-                {/* Animated Liquid-Gold Shimmer Sweep */}
-                <Animated.View pointerEvents="none" style={[st.cardShimmer, cardShimmerStyle]} />
-
-                <Image source={heroSource} style={st.heroImg} resizeMode="contain" />
+                  colors={
+                    isDark
+                      ? ['rgba(12, 32, 86, 0.9)', 'rgba(4, 14, 42, 0.96)']
+                      : ['#FFFFFF', '#F1F5FA']
+                  }
+                  style={st.cardInner}
+                >
+                  <Image
+                    source={customUrl ? { uri: customUrl } : activeSlide.fallbackImg}
+                    style={st.cardHeroImg}
+                    resizeMode="contain"
+                  />
+                </LinearGradient>
               </LinearGradient>
-            </LinearGradient>
-          </Animated.View>
+            </Animated.View>
+          )}
 
-          {/* Dynamic 3D Ground Shadow synced with levitation */}
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              st.groundShadow,
-              { backgroundColor: T.isDark ? '#F5B82E' : '#041036' },
-              groundShadowStyle,
-            ]}
-          />
-        </View>
+          {/* Crisp Editorial Copy */}
+          <View style={st.copyBlock}>
+            <Text style={[st.headline, { color: titleColor }]}>{activeSlide.title}</Text>
+            <Text style={[st.subCopy, { color: subColor }]}>{activeSlide.subtitle}</Text>
+          </View>
+        </Animated.View>
 
-        {/* Crisp Editorial Copy */}
-        <View style={st.copyBlock}>
-          <View style={st.eyebrowRow}>
-            <View style={[st.eyebrowLine, { backgroundColor: T.gold }]} />
-            <Text style={[st.eyebrowTxt, { color: T.gold }]}>{activeSlide.eyebrow}</Text>
-            <View style={[st.eyebrowLine, { backgroundColor: T.gold }]} />
+        {/* Bottom Interactive Controls (above Bottom Silk Wave) */}
+        <View style={st.controlsBlock}>
+          {/* Animated Dots */}
+          <View style={st.dotsRow}>
+            {SLIDES.map((_, idx) => {
+              const active = idx === pageIdx;
+              return (
+                <TouchableOpacity
+                  key={idx}
+                  onPress={() => {
+                    haptic();
+                    setSlideDir(idx > pageIdx ? 'forward' : 'backward');
+                    setPageIdx(idx);
+                  }}
+                  hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+                >
+                  <View
+                    style={[
+                      st.dot,
+                      {
+                        width: active ? 26 : 8,
+                        backgroundColor: active
+                          ? '#F5B82E'
+                          : isDark
+                          ? 'rgba(255,255,255,0.22)'
+                          : '#CBD5E1',
+                      },
+                    ]}
+                  />
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
-          <Text style={[st.headline, { color: T.title }]}>{activeSlide.title}</Text>
-          <Text style={[st.subCopy, { color: T.sub }]}>{activeSlide.subtitle}</Text>
-        </View>
-      </Animated.View>
-
-      {/* 3. REFINED BOTTOM DOCK */}
-      <View style={[st.bottomDock, { paddingBottom: Math.max(insets.bottom, 20) + 12 }]}>
-        <View style={st.dotsRow}>
-          {SLIDES.map((_, idx) => {
-            const active = idx === pageIdx;
-            return (
-              <TouchableOpacity
-                key={idx}
-                onPress={() => {
-                  haptic();
-                  setSlideDir(idx > pageIdx ? 'forward' : 'backward');
-                  setPageIdx(idx);
-                }}
-                hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+          {/* Primary Luxury Royal Navy & 24K Gold CTA */}
+          <TouchableOpacity onPress={goNext} activeOpacity={0.88} style={st.ctaOuter}>
+            <LinearGradient
+              colors={['#FEF08A', '#F5B82E', '#B45309']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={st.ctaGoldBorder}
+            >
+              <LinearGradient
+                colors={isDark ? ['#FEF08A', '#F5B82E', '#D97706'] : ['#061A4D', '#0B2870', '#041136']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={st.ctaBtn}
               >
-                <View
-                  style={[
-                    st.dot,
-                    {
-                      width: active ? 30 : 8,
-                      backgroundColor: active ? T.gold : T.isDark ? 'rgba(255,255,255,0.22)' : 'rgba(4,16,54,0.18)',
-                    },
-                  ]}
-                />
-              </TouchableOpacity>
-            );
-          })}
+                <Animated.View pointerEvents="none" style={[st.ctaShimmer, ctaShimmerStyle]} />
+                <Text style={[st.ctaTxt, { color: isDark ? '#041036' : '#FEF08A' }]}>
+                  {pageIdx < SLIDES.length - 1
+                    ? 'Continue'
+                    : hasValidSession
+                    ? 'Open Dashboard'
+                    : 'Create Free Account'}
+                </Text>
+                <Ionicons name="arrow-forward" size={18} color={isDark ? '#041036' : '#FDE047'} />
+              </LinearGradient>
+            </LinearGradient>
+          </TouchableOpacity>
+
+          <TouchableOpacity onPress={handleSignIn} activeOpacity={0.75} style={st.signInRow}>
+            <Text style={[st.signInMuted, { color: subColor }]}>Already have an account? </Text>
+            <Text style={[st.signInLink, { color: isDark ? '#FDE047' : '#061A4D' }]}>Sign In</Text>
+          </TouchableOpacity>
         </View>
-
-        {/* Shimmering 24K Liquid Gold Primary CTA */}
-        <TouchableOpacity onPress={goNext} activeOpacity={0.88} style={st.primaryCtaWrap}>
-          <LinearGradient
-            colors={['#FEF08A', '#F5B82E', '#D97706']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={st.primaryCta}
-          >
-            <Animated.View pointerEvents="none" style={[st.ctaShimmer, ctaShimmerStyle]} />
-            <Text style={st.primaryCtaTxt}>
-              {pageIdx < SLIDES.length - 1
-                ? 'Continue'
-                : hasValidSession
-                ? 'Open Dashboard'
-                : 'Create Free Account'}
-            </Text>
-            <Ionicons name="arrow-forward" size={18} color="#041036" />
-          </LinearGradient>
-        </TouchableOpacity>
-
-        <TouchableOpacity onPress={handleSignIn} activeOpacity={0.75} style={st.secondaryRow}>
-          <Text style={[st.secondaryMuted, { color: T.sub }]}>Already have an account? </Text>
-          <Text style={[st.secondaryAction, { color: T.gold }]}>Sign In</Text>
-        </TouchableOpacity>
       </View>
+
+      {/* Bottom Sweeping Royal Navy & 24K Liquid Gold Wave */}
+      <BottomSilkWave dark={isDark} />
     </View>
   );
 }
@@ -637,89 +489,28 @@ export default function SplashScreen() {
 const st = StyleSheet.create({
   root: {
     flex: 1,
-    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
   },
-  ambientAura: {
+  topRightBar: {
     position: 'absolute',
-    width: Math.min(SW * 0.96, 390),
-    height: Math.min(SW * 0.96, 390),
-    borderRadius: 200,
-    top: '16%',
-    alignSelf: 'center',
-  },
-  goldMote: {
-    position: 'absolute',
-    backgroundColor: '#FDE047',
-    shadowColor: '#FDE047',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.9,
-    shadowRadius: 6,
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-  },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  miniCrestBezel: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    padding: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  miniCrestInner: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 18,
-    backgroundColor: '#050F2B',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  miniLogo: {
-    width: 26,
-    height: 26,
-  },
-  brandName: {
-    fontSize: 15,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
-  brandSubBadge: {
-    paddingHorizontal: 6.5,
-    paddingVertical: 1.5,
-    borderRadius: 6,
-  },
-  brandSubTxt: {
-    fontSize: 9.5,
-    fontWeight: '900',
-    color: '#041036',
-    letterSpacing: 0.7,
-  },
-  topActions: {
+    right: 16,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    zIndex: 20,
   },
-  themeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+  iconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   skipBtn: {
-    paddingHorizontal: 14,
-    height: 36,
-    borderRadius: 12,
+    height: 34,
+    paddingHorizontal: 13,
+    borderRadius: 11,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -728,159 +519,126 @@ const st = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '800',
   },
-  stageContainer: {
+  mainContent: {
     flex: 1,
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 24,
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    zIndex: 10,
   },
-  hero3DCluster: {
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  heroOuterBevel: {
-    width: Math.min(SW - 56, 316),
-    height: Math.min(SW - 76, 282),
-    borderRadius: 34,
-    shadowColor: '#F5B82E',
-    shadowOffset: { width: 0, height: 18 },
-    shadowOpacity: 0.28,
-    shadowRadius: 28,
-    elevation: 14,
-  },
-  heroGoldRim: {
+  slideStage: {
+    flex: 1,
     width: '100%',
-    height: '100%',
-    borderRadius: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  card3DWrap: {
+    width: Math.min(SW - 64, 276),
+    height: Math.min(SW - 104, 224),
+    borderRadius: 28,
+    marginVertical: 10,
+    shadowColor: '#061A4D',
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.16,
+    shadowRadius: 22,
+    elevation: 10,
+  },
+  cardGoldRim: {
+    flex: 1,
+    borderRadius: 28,
     padding: 2,
   },
-  heroGlassCard: {
+  cardInner: {
     flex: 1,
-    borderRadius: 32,
+    borderRadius: 26,
+    padding: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 18,
-    overflow: 'hidden',
   },
-  topGlassGloss: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: '44%',
-    borderTopLeftRadius: 32,
-    borderTopRightRadius: 32,
-  },
-  cardShimmer: {
-    position: 'absolute',
-    top: -40,
-    bottom: -40,
-    width: 68,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-  },
-  heroImg: {
+  cardHeroImg: {
     width: '100%',
     height: '100%',
-  },
-  groundShadow: {
-    width: Math.min(SW * 0.52, 190),
-    height: 11,
-    borderRadius: 10,
-    marginTop: 14,
   },
   copyBlock: {
     alignItems: 'center',
-    paddingHorizontal: 8,
-  },
-  eyebrowRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 10,
-  },
-  eyebrowLine: {
-    width: 20,
-    height: 1.5,
-    borderRadius: 1,
-    opacity: 0.8,
-  },
-  eyebrowTxt: {
-    fontSize: 10.5,
-    fontWeight: '900',
-    letterSpacing: 2.2,
+    paddingHorizontal: 10,
+    marginTop: 2,
   },
   headline: {
-    fontSize: 28,
+    fontSize: 22,
     fontWeight: '900',
     textAlign: 'center',
-    lineHeight: 35,
+    lineHeight: 28,
     letterSpacing: -0.3,
-    marginBottom: 10,
+    marginBottom: 6,
   },
   subCopy: {
-    fontSize: 14,
-    lineHeight: 21,
-    textAlign: 'center',
+    fontSize: 13,
     fontWeight: '500',
-    maxWidth: 312,
+    textAlign: 'center',
+    lineHeight: 19,
+    maxWidth: 320,
   },
-  bottomDock: {
-    paddingHorizontal: 24,
+  controlsBlock: {
+    width: '100%',
     alignItems: 'center',
+    maxWidth: 360,
   },
   dotsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 20,
+    marginBottom: 14,
   },
   dot: {
-    height: 7,
-    borderRadius: 3.5,
+    height: 8,
+    borderRadius: 4,
   },
-  primaryCtaWrap: {
+  ctaOuter: {
     width: '100%',
-    maxWidth: 360,
     borderRadius: 18,
-    overflow: 'hidden',
-    shadowColor: '#F5B82E',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.36,
-    shadowRadius: 18,
-    elevation: 10,
+    shadowColor: '#061A4D',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.24,
+    shadowRadius: 14,
+    elevation: 8,
+    marginBottom: 10,
   },
-  primaryCta: {
-    height: 54,
+  ctaGoldBorder: {
+    borderRadius: 18,
+    padding: 1.8,
+  },
+  ctaBtn: {
+    height: 52,
+    borderRadius: 16.5,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 10,
     overflow: 'hidden',
   },
   ctaShimmer: {
     position: 'absolute',
     top: -20,
     bottom: -20,
-    width: 54,
-    backgroundColor: 'rgba(255, 255, 255, 0.32)',
+    width: 58,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
   },
-  primaryCtaTxt: {
+  ctaTxt: {
     fontSize: 15.5,
     fontWeight: '900',
-    color: '#041036',
-    letterSpacing: 0.3,
+    letterSpacing: 0.4,
   },
-  secondaryRow: {
+  signInRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 16,
     paddingVertical: 4,
   },
-  secondaryMuted: {
+  signInMuted: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '500',
   },
-  secondaryAction: {
+  signInLink: {
     fontSize: 13.5,
     fontWeight: '900',
   },
