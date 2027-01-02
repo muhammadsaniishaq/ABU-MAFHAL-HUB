@@ -6,6 +6,9 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+// Strict allowlist: ONLY signup availability fields on public.profiles are permitted.
+const ALLOWED_FIELDS = new Set(["username", "email", "phone"]);
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -17,74 +20,76 @@ serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
 
-    const { field, value, table = "profiles", filters = {} } = await req.json();
+    const body = await req.json().catch(() => ({}));
+    const field = String(body?.field || "").trim().toLowerCase();
+    const rawValue = String(body?.value || "").trim();
 
-    if (!value || !field) {
+    if (!ALLOWED_FIELDS.has(field) || !rawValue || rawValue.length > 120) {
       return new Response(
-        JSON.stringify({ error: "Invalid parameters" }),
+        JSON.stringify({ error: "Invalid availability check parameters" }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 }
       );
     }
 
-    // Check availability in profiles table (admin access)
-    // Prepare Query
-    console.log(`Checking ${table}.${field} for value: ${value}`);
-    let query: any = (supabaseClient as any).from(table).select(field);
+    // Hardcode table to public.profiles and ignore any caller-supplied table/filters
+    let query = supabaseClient.from("profiles").select("id").limit(1);
 
-    if (field === 'username' || field === 'email') {
-      query = query.ilike(field, value.trim());
-    } else if (field === 'phone') {
-      const digitsOnly = value.replace(/\D/g, '');
-      const last10 = digitsOnly.slice(-10);
-      if (last10.length >= 7) {
-        query = query.or(`phone.ilike.%${last10}%`);
-      } else {
-        query = query.eq(field, value.trim());
+    if (field === "username") {
+      const cleanUser = rawValue.toLowerCase().replace(/[^a-z0-9_]/g, "");
+      if (cleanUser.length < 3 || cleanUser.length > 32) {
+        return new Response(
+          JSON.stringify({ available: false, error: "Invalid username format" }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 }
+        );
       }
-    } else {
-      query = query.eq(field, value);
-    }
-
-    // Apply additional filters (e.g. { document_type: 'nin' })
-    if (filters && Object.keys(filters).length > 0) {
-        Object.entries(filters).forEach(([key, val]) => {
-            console.log(`Adding filter: ${key}=${val}`);
-            query = query.eq(key, val);
-        });
+      query = query.ilike("username", cleanUser);
+    } else if (field === "email") {
+      const cleanEmail = rawValue.toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return new Response(
+          JSON.stringify({ available: false, error: "Invalid email format" }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 }
+        );
+      }
+      query = query.ilike("email", cleanEmail);
+    } else if (field === "phone") {
+      const digitsOnly = rawValue.replace(/\D/g, "");
+      if (digitsOnly.length < 7 || digitsOnly.length > 15) {
+        return new Response(
+          JSON.stringify({ available: false, error: "Invalid phone format" }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 }
+        );
+      }
+      const last10 = digitsOnly.slice(-10);
+      query = query.ilike("phone", `%${last10}`);
     }
 
     const { data, error } = await query.maybeSingle();
-
     if (error) {
-        console.error("Query Error:", error);
-        throw error;
+      console.error("[check-availability] Query error:", error.message);
+      return new Response(
+        JSON.stringify({ error: "Unable to verify availability" }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 }
+      );
     }
 
-    // If data exists, it's TAKEN.
     const isAvailable = !data;
-    console.log(`Result: ${isAvailable ? 'Available' : 'Taken'}`);
 
-    // Suggest usernames if taken and checking username (only for profiles)
     let suggestions: string[] = [];
-    if (!isAvailable && field === 'username' && table === 'profiles') {
-       const _base = value.replace(/[0-9]/g, '');
-       const suffix = Math.floor(Math.random() * 1000);
-       const year = new Date().getFullYear();
-       suggestions = [
-           `${value}${suffix}`,
-           `${value}${year}`,
-           `real${value}`
-       ];
+    if (!isAvailable && field === "username") {
+      const cleanBase = rawValue.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 18);
+      const suffix = Math.floor(100 + Math.random() * 900);
+      const year = new Date().getFullYear();
+      suggestions = [`${cleanBase}${suffix}`, `${cleanBase}${year}`, `real${cleanBase}`];
     }
 
     return new Response(
       JSON.stringify({ available: isAvailable, suggestions }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 200 }
     );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+  } catch {
     return new Response(
-      JSON.stringify({ error: message }),
+      JSON.stringify({ error: "Unable to process request" }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 }
     );
   }
