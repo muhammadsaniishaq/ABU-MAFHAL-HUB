@@ -185,7 +185,7 @@ export default function AppIntroScreen() {
 
         const hasActive = await AsyncStorage.getItem('has_active_session');
         const { data: { session } } = await supabase.auth.getSession();
-        targetRoute.current = session?.user || hasActive === 'true' ? 'dashboard' : 'landing';
+        targetRoute.current = session?.user || hasActive === 'true' ? 'dashboard' : 'splash';
         sessionCheckDone.current = true;
         attemptTransition();
         return;
