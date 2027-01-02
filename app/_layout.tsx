@@ -226,12 +226,7 @@ export default function RootLayout() {
                 await AsyncStorage.removeItem('app_unlocked');
                 await AsyncStorage.removeItem('saved_user_identifier');
                 setAuthChecked(true);
-                if (Platform.OS === 'web') {
-                    if (typeof window !== 'undefined') window.location.replace('/landing.html');
-                    else router.replace('/splash' as any);
-                } else {
-                    router.replace('/splash' as any);
-                }
+                router.replace('/splash' as any);
                 return;
             }
 
@@ -479,15 +474,7 @@ export default function RootLayout() {
             })().catch(() => {});
         } else {
             if (!isPublicScreen && !isAuthGroup) {
-                if (Platform.OS === 'web') {
-                    if (typeof window !== 'undefined') {
-                        window.location.replace('/landing.html');
-                    } else {
-                        router.replace('/');
-                    }
-                } else {
-                    router.replace('/');
-                }
+                router.replace('/splash' as any);
             }
         }
     }, [session, userRole, authChecked, segments]);

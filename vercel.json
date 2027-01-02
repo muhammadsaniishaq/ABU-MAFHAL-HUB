@@ -33,7 +33,7 @@
     }
   ],
   "rewrites": [
-    { "source": "/", "destination": "/landing.html" },
+    { "source": "/", "destination": "/index.html" },
     { "source": "/landing", "destination": "/landing.html" },
     { "source": "/landing.html", "destination": "/landing.html" },
     { "source": "/about", "destination": "/about.html" },
@@ -44,7 +44,7 @@
     { "source": "/privacy.html", "destination": "/privacy.html" },
     { "source": "/terms", "destination": "/terms.html" },
     { "source": "/terms.html", "destination": "/terms.html" },
-    { "source": "/splash", "destination": "/splash.html" },
+    { "source": "/splash", "destination": "/index.html" },
     { "source": "/splash.html", "destination": "/splash.html" },
     { "source": "/preview", "destination": "/preview.html" },
     { "source": "/preview.html", "destination": "/preview.html" },
