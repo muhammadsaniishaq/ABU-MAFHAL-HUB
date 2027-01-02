@@ -15,7 +15,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { supabase } from '../services/supabase';
-import { Video, ResizeMode, Audio } from 'expo-av';
+import { Video, ResizeMode, Audio, InterruptionModeIOS, InterruptionModeAndroid } from 'expo-av';
 import { useFocusEffect, usePathname } from 'expo-router';
 
 const { width, height } = Dimensions.get('window');
@@ -153,15 +153,18 @@ export default function GlobalAnnouncementModal() {
         };
     }, []);
 
-    // Configure Audio Mode so that video plays with sound out loud by default
+    // Configure non-intrusive Audio Mode so background music NEVER pauses or ducks on announcements
     useEffect(() => {
         if (visible && isVideo) {
             Audio.setAudioModeAsync({
                 playsInSilentModeIOS: true,
                 staysActiveInBackground: false,
-                shouldDuckAndroid: true,
+                interruptionModeIOS: InterruptionModeIOS.MixWithOthers,
+                interruptionModeAndroid: InterruptionModeAndroid.DuckOthers,
+                shouldDuckAndroid: false,
             }).catch(() => {});
-            setIsMuted(false);
+            // Start video muted by default (user can tap speaker icon to unmute) so background music is never interrupted
+            setIsMuted(true);
             setIsVideoPlaying(true);
         } else if (!visible) {
             setIsVideoPlaying(false);

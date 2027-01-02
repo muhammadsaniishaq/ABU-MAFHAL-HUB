@@ -59,6 +59,19 @@ if (typeof document !== 'undefined') {
 // Auto-hide native splash immediately so screen never stays blank or frozen
 if (Platform.OS !== 'web') {
   SplashScreen.hideAsync().catch(() => {});
+  // Configure non-intrusive audio focus at startup so opening the app NEVER pauses or ducks background music
+  import('expo-av')
+    .then(({ Audio, InterruptionModeIOS, InterruptionModeAndroid }) => {
+      Audio.setAudioModeAsync({
+        playsInSilentModeIOS: false,
+        staysActiveInBackground: false,
+        interruptionModeIOS: InterruptionModeIOS.MixWithOthers,
+        interruptionModeAndroid: InterruptionModeAndroid.DuckOthers,
+        shouldDuckAndroid: false,
+        playThroughEarpieceAndroid: false,
+      }).catch(() => {});
+    })
+    .catch(() => {});
 }
 
 import { useAppSettings } from '../hooks/useAppSettings';

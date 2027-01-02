@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Platform, Alert, Linking } from 'react-native';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
-import { Audio } from 'expo-av';
+import { Audio, InterruptionModeIOS, InterruptionModeAndroid } from 'expo-av';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../services/supabase';
 import { useRouter } from 'expo-router';
@@ -248,11 +248,13 @@ export async function playDeviceAlertSound(toneKeyOrUri?: string, notificationId
       } catch (_) {}
     }
 
-    // --- Native Mobile Playback (Android / iOS) ---
+    // --- Native Mobile Playback (Android / iOS) — MixWithOthers so background music NEVER pauses or ducks ---
     await Audio.setAudioModeAsync({
       playsInSilentModeIOS: true,
       staysActiveInBackground: false,
-      shouldDuckAndroid: true,
+      interruptionModeIOS: InterruptionModeIOS.MixWithOthers,
+      interruptionModeAndroid: InterruptionModeAndroid.DuckOthers,
+      shouldDuckAndroid: false,
       playThroughEarpieceAndroid: false,
     }).catch(() => {});
 
