@@ -171,11 +171,9 @@ export const ClubKonnectProvider: AirtimeProvider & DataProvider & EducationProv
         }
 
         const url = `https://www.nellobytesystems.com/${endpoint}?${queryParams.toString()}`;
-        console.log(`[CLUBKONNECT-LIVE] Purchasing E-PIN (${examType}): ${url}`);
+        console.log(`[CLUBKONNECT-LIVE] Purchasing E-PIN (${examType}) [credentials redacted]`);
 
         try {
-            console.log(`[CLUBKONNECT-LIVE] Purchasing E-PIN (${examType}): ${url}`);
-            
             // Execute FETCH
             const response = await fetch(url);
             const result = await response.json();

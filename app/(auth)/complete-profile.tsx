@@ -213,7 +213,7 @@ export default function CompleteProfileScreen() {
                 AsyncStorage.getItem('user_transaction_pin').catch(() => null),
                 supabase
                     .from('profiles')
-                    .select('full_name, username, phone, whatsapp_number, state, phone_verified, whatsapp_verified, transaction_pin')
+                    .select('full_name, username, phone, whatsapp_number, state, phone_verified, whatsapp_verified, transaction_pin, transaction_pin_hash')
                     .eq('id', activeUser.id)
                     .maybeSingle(),
                 AsyncStorage.getItem('pending_reg_full_name').catch(() => null),
@@ -222,7 +222,7 @@ export default function CompleteProfileScreen() {
             ]);
 
             const profile = profRes?.data;
-            const pinExists = Boolean(profile?.transaction_pin || localPin);
+            const pinExists = Boolean(profile?.transaction_pin_hash || profile?.transaction_pin || localPin);
             setHasExistingPin(pinExists);
 
             // 🛡️ PERMANENT ONE-TIME GUARD: If user ALREADY completed profile, NEVER show this screen again!

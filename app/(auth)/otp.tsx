@@ -620,9 +620,7 @@ export default function OTP() {
       const confirmedUserId = user?.id || newlyCreatedUserId;
       if (confirmedUserId) {
         await AsyncStorage.setItem(`verified_user_${confirmedUserId}`, 'true');
-        try {
-          await supabase.from('profiles').update({ status: 'active' }).eq('id', confirmedUserId);
-        } catch {}
+        // Account activation is handled strictly server-side (never let client mutate profiles.status)
 
         // Trigger Automatic Virtual Account Generation in Background
         supabase.functions

@@ -229,26 +229,31 @@ async function verifyUserPin(
         try {
             const { data: freshProf, error: profErr } = await supabaseAdmin
                 .from('profiles')
-                .select('transaction_pin')
+                .select('transaction_pin, transaction_pin_hash')
                 .eq('id', userId)
                 .maybeSingle();
 
-            if (!profErr && freshProf && freshProf.transaction_pin !== undefined && freshProf.transaction_pin !== null) {
-                dbPin = freshProf.transaction_pin;
+            if (!profErr && freshProf) {
+                if (freshProf.transaction_pin !== undefined && freshProf.transaction_pin !== null) {
+                    dbPin = freshProf.transaction_pin;
+                }
+                if (freshProf.transaction_pin_hash && String(freshProf.transaction_pin_hash).length > 0) {
+                    dbPin = dbPin || 'HASHED_PIN_PRESENT';
+                }
             }
         } catch (fetchErr) {
             console.error("[WhatsApp Bot PIN] Error fetching fresh profile PIN:", fetchErr);
         }
     }
 
-    let cleanDbPin = String(dbPin ?? '').replace(/\D/g, '').trim();
+    const hasPinHash = dbPin === 'HASHED_PIN_PRESENT';
+    let cleanDbPin = hasPinHash ? '' : String(dbPin ?? '').replace(/\D/g, '').trim();
     if (cleanDbPin.toLowerCase() === 'null' || cleanDbPin.toLowerCase() === 'undefined') {
         cleanDbPin = '';
     }
 
-    // STRICT: User must have set their own Transaction PIN (minimum 4 digits)
-    if (!cleanDbPin || cleanDbPin.length < 4) {
-        console.warn(`[WhatsApp Bot PIN] User ${userId} has not set a transaction_pin in profiles!`);
+    // STRICT: User must have set their own Transaction PIN (bcrypt hash or legacy 4-digit)
+    if (!hasPinHash && (!cleanDbPin || cleanDbPin.length < 4)) {
         return { success: false, reason: 'not_set' };
     }
 
@@ -268,14 +273,26 @@ async function verifyUserPin(
     }
 
     if (!cleanInput || cleanInput.length !== 4) {
-        console.warn(`[WhatsApp Bot PIN] Could not extract 4-digit PIN from input: "${raw}"`);
         return { success: false, reason: 'invalid_input' };
     }
 
+    // 1. Primary: Verify against server-side bcrypt transaction_pin_hash via service_role RPC
+    try {
+        const { data: rpcRes, error: rpcErr } = await supabaseAdmin.rpc('verify_user_pin_service', {
+            p_user_id: userId,
+            p_pin: cleanInput,
+        });
+        if (!rpcErr && rpcRes && typeof rpcRes === 'object') {
+            return rpcRes.success ? { success: true } : { success: false, reason: rpcRes.reason || 'mismatch' };
+        }
+    } catch {}
+
+    // 2. Graceful fallback for legacy plaintext column if migration not yet run
+    if (!cleanDbPin || cleanDbPin.length < 4) {
+        return { success: false, reason: 'not_set' };
+    }
     const expectedPin = cleanDbPin.slice(-4);
     const isMatch = (cleanInput === expectedPin);
-
-    console.log(`[WhatsApp Bot PIN] Validation: userId=${userId}, inputRaw="${raw}", inputClean="${cleanInput}", expected="${expectedPin}", matched=${isMatch}`);
     return isMatch ? { success: true } : { success: false, reason: 'mismatch' };
 }
 
@@ -601,7 +618,7 @@ Deno.serve(async (req: Request) => {
         const token = url.searchParams.get('hub.verify_token');
         const challenge = url.searchParams.get('hub.challenge');
 
-        console.log(`[WhatsApp Bot] Webhook Verification: mode=${mode}, token=${token}`);
+        console.log(`[WhatsApp Bot] Webhook Verification: mode=${mode}, hasToken=${Boolean(token)}`);
 
         if (mode === 'subscribe' && Boolean(verifyToken) && token === verifyToken) {
             console.log("[WhatsApp Bot] Webhook Verified Successfully!");

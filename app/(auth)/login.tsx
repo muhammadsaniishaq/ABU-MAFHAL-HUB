@@ -17,6 +17,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Haptics from 'expo-haptics';
 
 import { supabase, processOAuthReturn } from '../../services/supabase';
+import { checkHasTransactionPin, purgePlaintextPinCache } from '../../services/pinSecurity';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import { useAuthTheme } from '../../hooks/useAuthTheme';
 import Mascot3D from '../../components/Mascot3D';
@@ -84,21 +85,9 @@ export default function LoginScreen() {
                 if (isOAuthSessionSet) {
                     const { data: { session } } = await supabase.auth.getSession();
                     if (session?.user) {
-                        let localPin = await AsyncStorage.getItem('user_transaction_pin');
-                        if (!localPin) {
-                            const { data } = await supabase
-                                .from('profiles')
-                                .select('transaction_pin')
-                                .eq('id', session.user.id)
-                                .maybeSingle();
-
-                            if (data?.transaction_pin) {
-                                localPin = data.transaction_pin;
-                                await AsyncStorage.setItem('user_transaction_pin', localPin as string);
-                            }
-                        }
-
-                        if (!localPin) {
+                        const hasPin = await checkHasTransactionPin();
+                        purgePlaintextPinCache(session.user.id).catch(() => {});
+                        if (!hasPin) {
                             router.replace('/(auth)/pin-setup' as any);
                         } else {
                             router.replace('/dashboard' as any);
@@ -445,25 +434,11 @@ export default function LoginScreen() {
                     console.log('Login MFA check notice:', mfaErr);
                 }
 
-                // Resolve PIN cleanly
-                let userPin: string | null = profile?.transaction_pin ? String(profile.transaction_pin) : null;
-                if (!userPin) {
-                    userPin = Platform.OS === 'web'
-                        ? await AsyncStorage.getItem('user_transaction_pin').catch(() => null)
-                        : await SecureStore.getItemAsync('user_transaction_pin').catch(() => null);
-                } else {
-                    if (Platform.OS === 'web') {
-                        if (typeof window !== 'undefined' && window.sessionStorage) {
-                            try { window.sessionStorage.setItem(`user_transaction_pin_${loggedInUser.id}`, userPin); } catch (_) {}
-                            try { window.sessionStorage.setItem('user_transaction_pin', userPin); } catch (_) {}
-                        }
-                        await AsyncStorage.setItem('user_transaction_pin', userPin).catch(() => {});
-                    } else {
-                        await SecureStore.setItemAsync('user_transaction_pin', userPin).catch(() => {});
-                    }
-                }
+                // Resolve PIN cleanly via server-side bcrypt check (never caches plaintext PIN locally)
+                const hasPin = await checkHasTransactionPin();
+                purgePlaintextPinCache(loggedInUser.id).catch(() => {});
 
-                if (!userPin) {
+                if (!hasPin) {
                     router.replace('/(auth)/pin-setup' as any);
                 } else if (Platform.OS === 'web') {
                     // On web, route straight into Dashboard cleanly (avoids conflicting PIN loop with _layout.tsx)

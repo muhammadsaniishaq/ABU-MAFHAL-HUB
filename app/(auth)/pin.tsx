@@ -22,6 +22,7 @@ import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { supabase, forceSignOut } from '../../services/supabase';
+import { verifyTransactionPinSecure } from '../../services/pinSecurity';
 import { useAppSettings } from '../../hooks/useAppSettings';
 
 const PIN_KEY = 'user_transaction_pin';
@@ -257,6 +258,23 @@ export default function PinUnlockScreen() {
 
     const verifyPin = async (enteredPin: string) => {
         setVerifying(true);
+
+        // 1. Primary: Server-side bcrypt verification via SECURITY DEFINER RPC (with 5-attempt lockout)
+        try {
+            const rpcRes = await verifyTransactionPinSecure(enteredPin);
+            if (rpcRes.valid) {
+                unlockSuccess();
+                return;
+            }
+            if (rpcRes.locked) {
+                setLockoutSeconds(rpcRes.lockSeconds || 900);
+                setPin('');
+                setVerifying(false);
+                Alert.alert('Account PIN Locked 🔒', rpcRes.error || 'Too many incorrect PIN attempts. Please wait 15 minutes.');
+                return;
+            }
+        } catch (_) {}
+
         let validPin = savedPin;
 
         // 1. Check local storage if state was unpopulated

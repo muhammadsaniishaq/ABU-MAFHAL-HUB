@@ -22,6 +22,7 @@ import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { supabase, forceSignOut } from '../../services/supabase';
+import { setTransactionPinSecure } from '../../services/pinSecurity';
 import { useAppSettings } from '../../hooks/useAppSettings';
 
 export default function PinSetupScreen() {
@@ -221,13 +222,10 @@ export default function PinSetupScreen() {
                         }
                     }
 
-                    // 4. Sync PIN to Supabase profiles DB
+                    // 4. Hash & sync PIN securely to Supabase via server-side bcrypt RPC
                     if (finalUser?.id) {
                         try {
-                            await supabase
-                                .from('profiles')
-                                .update({ transaction_pin: pin, status: 'active' })
-                                .eq('id', finalUser.id);
+                            await setTransactionPinSecure(pin);
                         } catch (syncErr) {
                             console.log('Profile PIN sync notice:', syncErr);
                         }
