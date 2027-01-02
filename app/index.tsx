@@ -26,127 +26,85 @@ import Animated, {
 } from 'react-native-reanimated';
 import { supabase, processOAuthReturn } from '../services/supabase';
 
-const { width: SW, height: SH } = Dimensions.get('window');
-
-// Local high-res luxury crest logo
+const { width: SW } = Dimensions.get('window');
 const FALLBACK_LOGO = require('../assets/images/logo.png');
-const APP_VERSION = Constants?.expoConfig?.version || '1.0.14';
+const APP_VERSION = Constants?.expoConfig?.version || '1.0.16';
 
 export default function AppIntroScreen() {
   const router = useRouter();
-
-  const [statusText, setStatusText] = useState('Securing Connection...');
   const [adminLogo, setAdminLogo] = useState<string | null>(null);
 
-  // Entrance & ambient 60fps Reanimated values
-  const logoScale = useSharedValue(0.68);
+  // Silky 60fps Reanimated values (clean, understated, zero visual clutter)
+  const logoScale = useSharedValue(0.82);
   const logoOpacity = useSharedValue(0);
   const logoFloatY = useSharedValue(0);
-
-  const ringScale = useSharedValue(0.92);
-  const ringOpacity = useSharedValue(0.3);
-  const orbitRotation = useSharedValue(0);
-  const counterOrbitRotation = useSharedValue(0);
-  const shimmerX = useSharedValue(-150);
-
-  const textOpacity = useSharedValue(0);
-  const textTranslateY = useSharedValue(22);
-  const chipsOpacity = useSharedValue(0);
-  const chipsTranslateY = useSharedValue(14);
-
+  const haloScale = useSharedValue(0.95);
+  const haloOpacity = useSharedValue(0.25);
+  const orbitRot = useSharedValue(0);
+  const shimmerX = useSharedValue(-160);
+  const brandOpacity = useSharedValue(0);
+  const brandTranslateY = useSharedValue(16);
   const progress = useSharedValue(0);
   const screenOpacity = useSharedValue(1);
 
-  // State refs to coordinate intro finish cleanly
   const sessionCheckDone = useRef(false);
   const targetRoute = useRef<'pin' | 'splash' | 'dashboard' | 'landing'>('splash');
   const timerDone = useRef(false);
 
   useEffect(() => {
-    // 1. Crisp spring entrance for the circular logo medallion
-    logoScale.value = withSpring(1, { damping: 13, stiffness: 110 });
-    logoOpacity.value = withTiming(1, { duration: 550, easing: Easing.out(Easing.cubic) });
+    logoScale.value = withSpring(1, { damping: 14, stiffness: 115 });
+    logoOpacity.value = withTiming(1, { duration: 520, easing: Easing.out(Easing.cubic) });
 
-    // Subtle zero-gravity levitation
     logoFloatY.value = withRepeat(
       withSequence(
-        withTiming(-5, { duration: 1800, easing: Easing.inOut(Easing.sin) }),
-        withTiming(3, { duration: 1800, easing: Easing.inOut(Easing.sin) })
+        withTiming(-5, { duration: 1900, easing: Easing.inOut(Easing.sin) }),
+        withTiming(2, { duration: 1900, easing: Easing.inOut(Easing.sin) })
       ),
       -1,
       true
     );
 
-    // Metallic light-sheen sweep across logo crest
     shimmerX.value = withDelay(
-      350,
-      withTiming(190, { duration: 1100, easing: Easing.inOut(Easing.cubic) })
+      320,
+      withTiming(190, { duration: 1050, easing: Easing.inOut(Easing.cubic) })
     );
 
-    // Precision orbital halo rings
-    orbitRotation.value = withRepeat(
-      withTiming(360, { duration: 9000, easing: Easing.linear }),
-      -1,
-      false
-    );
-    counterOrbitRotation.value = withRepeat(
-      withTiming(-360, { duration: 13000, easing: Easing.linear }),
+    orbitRot.value = withRepeat(
+      withTiming(360, { duration: 11000, easing: Easing.linear }),
       -1,
       false
     );
 
-    // Breathing golden halo pulse
-    ringScale.value = withRepeat(
+    haloScale.value = withRepeat(
       withSequence(
-        withTiming(1.14, { duration: 1500, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0.96, { duration: 1500, easing: Easing.inOut(Easing.sin) })
+        withTiming(1.1, { duration: 1600, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0.96, { duration: 1600, easing: Easing.inOut(Easing.sin) })
       ),
       -1,
       true
     );
-    ringOpacity.value = withRepeat(
+    haloOpacity.value = withRepeat(
       withSequence(
-        withTiming(0.65, { duration: 1500, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0.22, { duration: 1500, easing: Easing.inOut(Easing.sin) })
+        withTiming(0.55, { duration: 1600, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0.18, { duration: 1600, easing: Easing.inOut(Easing.sin) })
       ),
       -1,
       true
     );
 
-    // Staggered typography & feature pills entrance
-    textOpacity.value = withDelay(200, withTiming(1, { duration: 650, easing: Easing.out(Easing.cubic) }));
-    textTranslateY.value = withDelay(180, withSpring(0, { damping: 16, stiffness: 100 }));
+    brandOpacity.value = withDelay(180, withTiming(1, { duration: 600, easing: Easing.out(Easing.cubic) }));
+    brandTranslateY.value = withDelay(160, withSpring(0, { damping: 16, stiffness: 105 }));
+    progress.value = withTiming(1, { duration: 1750, easing: Easing.out(Easing.cubic) });
 
-    chipsOpacity.value = withDelay(420, withTiming(1, { duration: 600, easing: Easing.out(Easing.quad) }));
-    chipsTranslateY.value = withDelay(400, withSpring(0, { damping: 16, stiffness: 100 }));
-
-    // Smooth glowing progress bar fill
-    progress.value = withTiming(1, { duration: 1900, easing: Easing.out(Easing.cubic) });
-
-    // Progressive status updates
-    const t1 = setTimeout(() => {
-      setStatusText('Verifying Credentials...');
-    }, 620);
-
-    const t2 = setTimeout(() => {
-      setStatusText('Opening Abu Mafhal Sub...');
-    }, 1280);
-
-    // 2. Fetch Cached / Cloud Admin Logo
     loadLogoConfig();
-
-    // 3. Perform Fast Authentication Check
     checkUserSession();
 
-    // 4. Guaranteed Intro duration timer (~2050ms for silky smooth cinematic intro)
     const introTimer = setTimeout(() => {
       timerDone.current = true;
       attemptTransition();
-    }, 2050);
+    }, 1850);
 
     return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
       clearTimeout(introTimer);
     };
   }, []);
@@ -163,7 +121,7 @@ export default function AppIntroScreen() {
         .maybeSingle();
 
       if (data?.value) {
-        let logoUrl = null;
+        let logoUrl: string | null = null;
         if (typeof data.value === 'string') {
           if (data.value.trim().startsWith('{')) {
             try {
@@ -184,13 +142,14 @@ export default function AppIntroScreen() {
           await AsyncStorage.setItem('cached_app_logo_url', logoUrl);
         }
       }
-    } catch (_) {}
+    } catch {}
   };
 
   const checkUserSession = async () => {
     try {
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        const search = window.location.search || '', hash = window.location.hash || '';
+        const search = window.location.search || '';
+        const hash = window.location.hash || '';
         const hasAuth = (hash && hash.includes('access_token')) || (search && search.includes('code='));
         if (hasAuth) {
           await processOAuthReturn();
@@ -198,11 +157,7 @@ export default function AppIntroScreen() {
 
         const hasActive = await AsyncStorage.getItem('has_active_session');
         const { data: { session } } = await supabase.auth.getSession();
-        if (session?.user || hasActive === 'true') {
-          targetRoute.current = 'dashboard';
-        } else {
-          targetRoute.current = 'landing';
-        }
+        targetRoute.current = session?.user || hasActive === 'true' ? 'dashboard' : 'landing';
         sessionCheckDone.current = true;
         attemptTransition();
         return;
@@ -227,8 +182,7 @@ export default function AppIntroScreen() {
         await AsyncStorage.removeItem('saved_user_identifier');
         targetRoute.current = 'splash';
       }
-    } catch (e) {
-      console.log('Intro session notice:', e);
+    } catch {
       targetRoute.current = 'splash';
     } finally {
       sessionCheckDone.current = true;
@@ -239,7 +193,7 @@ export default function AppIntroScreen() {
   const attemptTransition = () => {
     if (!timerDone.current || !sessionCheckDone.current) return;
 
-    screenOpacity.value = withTiming(0, { duration: 260, easing: Easing.in(Easing.cubic) }, (finished) => {
+    screenOpacity.value = withTiming(0, { duration: 240, easing: Easing.in(Easing.cubic) }, (finished) => {
       if (finished) {
         runOnJS(navigateNext)();
       }
@@ -263,449 +217,287 @@ export default function AppIntroScreen() {
     }
   };
 
-  // Animated styles
-  const logoAnimatedStyle = useAnimatedStyle(() => ({
+  const logoStyle = useAnimatedStyle(() => ({
     opacity: logoOpacity.value,
-    transform: [
-      { scale: logoScale.value },
-      { translateY: logoFloatY.value },
-    ],
+    transform: [{ scale: logoScale.value }, { translateY: logoFloatY.value }],
   }));
 
-  const ringAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: ringOpacity.value,
-    transform: [{ scale: ringScale.value }],
+  const haloStyle = useAnimatedStyle(() => ({
+    opacity: haloOpacity.value,
+    transform: [{ scale: haloScale.value }],
   }));
 
-  const orbitAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${orbitRotation.value}deg` }],
+  const orbitStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${orbitRot.value}deg` }],
   }));
 
-  const counterOrbitAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${counterOrbitRotation.value}deg` }],
-  }));
-
-  const shimmerAnimatedStyle = useAnimatedStyle(() => ({
+  const shimmerStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: shimmerX.value }, { rotate: '25deg' }],
   }));
 
-  const textAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: textOpacity.value,
-    transform: [{ translateY: textTranslateY.value }],
+  const brandStyle = useAnimatedStyle(() => ({
+    opacity: brandOpacity.value,
+    transform: [{ translateY: brandTranslateY.value }],
   }));
 
-  const chipsAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: chipsOpacity.value,
-    transform: [{ translateY: chipsTranslateY.value }],
-  }));
-
-  const progressAnimatedStyle = useAnimatedStyle(() => ({
+  const progressStyle = useAnimatedStyle(() => ({
     width: `${progress.value * 100}%`,
   }));
 
-  const screenAnimatedStyle = useAnimatedStyle(() => ({
+  const screenStyle = useAnimatedStyle(() => ({
     opacity: screenOpacity.value,
   }));
 
   return (
-    <Animated.View style={[styles.container, screenAnimatedStyle]}>
+    <Animated.View style={[s.root, screenStyle]}>
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
 
-      {/* Deep Luxury Midnight Sapphire Backdrop */}
+      {/* Velvet Midnight Royal Navy Backdrop */}
       <LinearGradient
-        colors={['#020617', '#06122A', '#0B1E45', '#030917']}
-        locations={[0, 0.32, 0.68, 1]}
+        colors={['#020614', '#061233', '#0A1C4E', '#020614']}
+        locations={[0, 0.35, 0.7, 1]}
         style={StyleSheet.absoluteFillObject}
       />
 
-      {/* Ambient Dual Lighting Orbs */}
-      <View style={styles.ambientGoldOrb} />
-      <View style={styles.ambientBlueOrb} />
+      {/* Single Warm Subtle Gold Ambient Glow */}
+      <View pointerEvents="none" style={s.warmGoldGlow} />
 
-      {/* Top Subtle Status Pill */}
-      <Animated.View style={[styles.topBrandChip, textAnimatedStyle]}>
-        <View style={styles.liveDot} />
-        <Text style={styles.topBrandChipText}>NEXT-GEN DIGITAL FINTECH</Text>
-      </Animated.View>
+      {/* Centered Minimalist Brand Medallion */}
+      <View style={s.centerStage}>
+        <View style={s.medallionStage}>
+          <Animated.View style={[s.breathingHalo, haloStyle]} />
 
-      {/* Central Luxury Brand Medallion Showcase */}
-      <View style={styles.centerContent}>
-        <View style={styles.emblemStage}>
-          {/* Outer Breathing Golden Halo */}
-          <Animated.View style={[styles.haloOuter, ringAnimatedStyle]} />
-
-          {/* Precision Rotating Orbital Ring with Constellation Nodes */}
-          <Animated.View style={[styles.orbitRing, orbitAnimatedStyle]}>
-            <View style={styles.orbitNodeGold} />
-            <View style={styles.orbitNodeCyan} />
+          <Animated.View style={[s.orbitHairline, orbitStyle]}>
+            <View style={s.orbitGoldBead} />
           </Animated.View>
 
-          {/* Counter-Rotating Inner Subtle Tech Ring */}
-          <Animated.View style={[styles.innerTechRing, counterOrbitAnimatedStyle]}>
-            <View style={styles.innerTechDot} />
-          </Animated.View>
-
-          {/* Luxury Circular Gold-Bezel Medallion (Zero White Box Corners!) */}
-          <Animated.View style={[styles.medallionShadowWrap, logoAnimatedStyle]}>
+          <Animated.View style={[s.medallionShadow, logoStyle]}>
             <LinearGradient
-              colors={['#FDE68A', '#F5A623', '#B45309', '#FCD34D']}
+              colors={['#FEF08A', '#F5B82E', '#B45309', '#FDE047']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
-              style={styles.goldBezel}
+              style={s.goldBezel}
             >
-              <View style={styles.logoInnerMask}>
+              <View style={s.medallionCore}>
                 <Image
                   source={adminLogo ? { uri: adminLogo } : FALLBACK_LOGO}
-                  style={styles.logoImage}
-                  resizeMode="cover"
+                  style={s.logoImg}
+                  resizeMode="contain"
                 />
-                {/* Glass Light-Sheen Sweep */}
-                <Animated.View style={[styles.shimmerBeam, shimmerAnimatedStyle]} pointerEvents="none">
-                  <LinearGradient
-                    colors={['transparent', 'rgba(255,255,255,0.42)', 'transparent']}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={StyleSheet.absoluteFillObject}
-                  />
-                </Animated.View>
+                <Animated.View pointerEvents="none" style={[s.shimmerBeam, shimmerStyle]} />
               </View>
             </LinearGradient>
           </Animated.View>
         </View>
 
-        {/* Modern Split-Tone Brand Typography */}
-        <Animated.View style={[styles.brandDetails, textAnimatedStyle]}>
-          <View style={styles.titleRow}>
-            <Text style={styles.brandTitleWhite}>ABU MAFHAL</Text>
+        {/* Regal Clutter-Free Wordmark */}
+        <Animated.View style={[s.brandBlock, brandStyle]}>
+          <View style={s.wordmarkRow}>
+            <Text style={s.wordmarkMain}>ABU MAFHAL</Text>
             <LinearGradient
-              colors={['#FDE047', '#F5A623']}
+              colors={['#FDE047', '#F5B82E']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
-              style={styles.subAccentBadge}
+              style={s.subPill}
             >
-              <Text style={styles.subAccentText}>SUB</Text>
+              <Text style={s.subPillTxt}>SUB</Text>
             </LinearGradient>
           </View>
 
-          <Text style={styles.mottoText}>TRUST  •  QUALITY  •  VALUE</Text>
-        </Animated.View>
-
-        {/* Minimalist Glassmorphic Capability Pills */}
-        <Animated.View style={[styles.featureRow, chipsAnimatedStyle]}>
-          <View style={styles.featurePill}>
-            <Ionicons name="flash" size={12} color="#F5A623" />
-            <Text style={styles.featurePillText}>Instant Data</Text>
-          </View>
-          <View style={styles.featurePill}>
-            <Ionicons name="receipt" size={12} color="#38BDF8" />
-            <Text style={styles.featurePillText}>Smart Bills</Text>
-          </View>
-          <View style={styles.featurePill}>
-            <Ionicons name="wallet" size={12} color="#34D399" />
-            <Text style={styles.featurePillText}>Fast Wallet</Text>
+          <View style={s.dividerRow}>
+            <View style={s.hairline} />
+            <Text style={s.subtitle}>DIGITAL SERVICES</Text>
+            <View style={s.hairline} />
           </View>
         </Animated.View>
       </View>
 
-      {/* Bottom Sleek Progress & Bank-Grade Security Footer */}
-      <Animated.View style={[styles.bottomContainer, textAnimatedStyle]}>
-        <View style={styles.progressHeader}>
-          <Text style={styles.statusText}>{statusText}</Text>
-          <Ionicons name="lock-closed" size={11} color="#F5A623" />
-        </View>
-
-        {/* Glowing Gradient Progress Track */}
-        <View style={styles.progressBarBg}>
-          <Animated.View style={[styles.progressBarFillWrap, progressAnimatedStyle]}>
+      {/* Quiet Luxury Bottom Progress & Security Footer */}
+      <Animated.View style={[s.footer, brandStyle]}>
+        <View style={s.progressTrack}>
+          <Animated.View style={[s.progressFillWrap, progressStyle]}>
             <LinearGradient
-              colors={['#D97706', '#F5A623', '#FDE047']}
+              colors={['#B45309', '#F5B82E', '#FEF08A']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
-              style={StyleSheet.absoluteFillObject}
+              style={StyleSheet.absoluteFill}
             />
           </Animated.View>
         </View>
 
-        {/* Bank-Grade Encryption Badge */}
-        <View style={styles.securityTag}>
-          <Ionicons name="shield-checkmark" size={13} color="#34D399" style={{ marginRight: 6 }} />
-          <Text style={styles.securityText}>256-Bit SSL Bank-Grade Security</Text>
+        <View style={s.securityRow}>
+          <Ionicons name="shield-checkmark" size={12} color="#F5B82E" />
+          <Text style={s.securityTxt}>Bank-Grade Encryption  •  v{APP_VERSION}</Text>
         </View>
-
-        <Text style={styles.versionText}>v{APP_VERSION} • Powered by Abu Mafhal Tech</Text>
       </Animated.View>
     </Animated.View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
+const s = StyleSheet.create({
+  root: {
     flex: 1,
-    backgroundColor: '#020617',
+    backgroundColor: '#020614',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 36) + 20 : 62,
-    paddingBottom: 42,
   },
-  ambientGoldOrb: {
+  warmGoldGlow: {
     position: 'absolute',
-    top: SH * 0.2,
-    width: SW * 0.92,
-    height: SW * 0.92,
-    borderRadius: (SW * 0.92) / 2,
-    backgroundColor: 'rgba(245, 166, 35, 0.085)',
-    alignSelf: 'center',
+    width: Math.min(SW * 0.9, 360),
+    height: Math.min(SW * 0.9, 360),
+    borderRadius: 200,
+    backgroundColor: 'rgba(245, 184, 46, 0.08)',
+    top: '26%',
   },
-  ambientBlueOrb: {
-    position: 'absolute',
-    bottom: -SW * 0.25,
-    right: -SW * 0.2,
-    width: SW * 0.85,
-    height: SW * 0.85,
-    borderRadius: (SW * 0.85) / 2,
-    backgroundColor: 'rgba(37, 99, 235, 0.12)',
-  },
-  topBrandChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.09)',
-  },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#34D399',
-    marginRight: 8,
-  },
-  topBrandChipText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#CBD5E1',
-    letterSpacing: 1.8,
-  },
-  centerContent: {
+  centerStage: {
     flex: 1,
-    justifyContent: 'center',
     alignItems: 'center',
-    width: '100%',
-  },
-  emblemStage: {
-    width: 210,
-    height: 210,
     justifyContent: 'center',
+    paddingHorizontal: 28,
+  },
+  medallionStage: {
+    width: 176,
+    height: 176,
     alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 26,
   },
-  haloOuter: {
+  breathingHalo: {
     position: 'absolute',
-    width: 196,
-    height: 196,
-    borderRadius: 98,
-    backgroundColor: 'rgba(245, 166, 35, 0.07)',
-    borderWidth: 1,
-    borderColor: 'rgba(245, 166, 35, 0.24)',
+    width: 162,
+    height: 162,
+    borderRadius: 81,
+    backgroundColor: 'rgba(245, 184, 46, 0.14)',
   },
-  orbitRing: {
-    position: 'absolute',
-    width: 174,
-    height: 174,
-    borderRadius: 87,
-    borderWidth: 1.25,
-    borderColor: 'rgba(245, 166, 35, 0.35)',
-    borderStyle: 'dashed',
-  },
-  orbitNodeGold: {
-    position: 'absolute',
-    top: -4,
-    left: '50%',
-    marginLeft: -4,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#FDE047',
-    shadowColor: '#F5A623',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.95,
-    shadowRadius: 6,
-    elevation: 6,
-  },
-  orbitNodeCyan: {
-    position: 'absolute',
-    bottom: -3,
-    left: '50%',
-    marginLeft: -3,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#38BDF8',
-  },
-  innerTechRing: {
+  orbitHairline: {
     position: 'absolute',
     width: 152,
     height: 152,
     borderRadius: 76,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.22)',
+    borderColor: 'rgba(245, 184, 46, 0.28)',
+    alignItems: 'center',
   },
-  innerTechDot: {
-    position: 'absolute',
-    right: -3,
-    top: '50%',
+  orbitGoldBead: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#FDE047',
     marginTop: -3,
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: '#F5A623',
+    shadowColor: '#FDE047',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.9,
+    shadowRadius: 6,
   },
-  medallionShadowWrap: {
-    shadowColor: '#F5A623',
+  medallionShadow: {
+    width: 118,
+    height: 118,
+    borderRadius: 59,
+    shadowColor: '#F5B82E',
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.45,
-    shadowRadius: 24,
-    elevation: 18,
+    shadowOpacity: 0.35,
+    shadowRadius: 22,
+    elevation: 14,
   },
   goldBezel: {
-    width: 136,
-    height: 136,
-    borderRadius: 68,
-    padding: 3.5,
-    justifyContent: 'center',
+    width: 118,
+    height: 118,
+    borderRadius: 59,
+    padding: 3,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  logoInnerMask: {
+  medallionCore: {
     width: '100%',
     height: '100%',
-    borderRadius: 65,
-    backgroundColor: '#FFFFFF',
-    overflow: 'hidden',
-    justifyContent: 'center',
+    borderRadius: 56,
+    backgroundColor: '#050F2B',
     alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
-  logoImage: {
-    width: '108%',
-    height: '108%',
+  logoImg: {
+    width: 78,
+    height: 78,
   },
   shimmerBeam: {
     position: 'absolute',
     top: -30,
     bottom: -30,
-    width: 44,
+    width: 42,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
   },
-  brandDetails: {
+  brandBlock: {
     alignItems: 'center',
-    marginTop: 22,
-    paddingHorizontal: 24,
   },
-  titleRow: {
+  wordmarkRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 8,
   },
-  brandTitleWhite: {
-    fontSize: 27,
+  wordmarkMain: {
+    fontSize: 25,
     fontWeight: '900',
     color: '#FFFFFF',
-    letterSpacing: 2.2,
+    letterSpacing: 1.8,
   },
-  subAccentBadge: {
-    marginLeft: 8,
+  subPill: {
     paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: 8,
   },
-  subAccentText: {
-    fontSize: 13,
+  subPillTxt: {
+    fontSize: 12,
     fontWeight: '900',
-    color: '#030917',
-    letterSpacing: 1.2,
+    color: '#041036',
+    letterSpacing: 1,
   },
-  mottoText: {
-    marginTop: 9,
-    fontSize: 11,
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 10,
+  },
+  hairline: {
+    width: 26,
+    height: 1,
+    backgroundColor: 'rgba(245, 184, 46, 0.45)',
+  },
+  subtitle: {
+    fontSize: 10.5,
     fontWeight: '700',
-    color: '#F5A623',
-    letterSpacing: 2.4,
+    color: '#CBD5E1',
+    letterSpacing: 2.6,
   },
-  featureRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 20,
-    paddingHorizontal: 16,
-  },
-  featurePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(255, 255, 255, 0.055)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.09)',
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 16,
-  },
-  featurePillText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#E2E8F0',
-    letterSpacing: 0.2,
-  },
-  bottomContainer: {
-    width: '84%',
-    alignItems: 'center',
-  },
-  progressHeader: {
+  footer: {
     width: '100%',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
-    paddingHorizontal: 2,
+    paddingHorizontal: 44,
+    paddingBottom: Platform.OS === 'ios' ? 46 : 36,
   },
-  statusText: {
-    fontSize: 11.5,
-    color: '#94A3B8',
-    fontWeight: '600',
-    letterSpacing: 0.4,
-  },
-  progressBarBg: {
+  progressTrack: {
     width: '100%',
-    height: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.09)',
-    borderRadius: 3,
+    maxWidth: 220,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
     overflow: 'hidden',
-    marginBottom: 16,
+    marginBottom: 14,
   },
-  progressBarFillWrap: {
+  progressFillWrap: {
     height: '100%',
-    borderRadius: 3,
+    borderRadius: 2,
     overflow: 'hidden',
   },
-  securityTag: {
+  securityRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(16, 185, 129, 0.08)',
-    paddingHorizontal: 13,
-    paddingVertical: 6,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(52, 211, 153, 0.22)',
-    marginBottom: 10,
+    gap: 6,
   },
-  securityText: {
+  securityTxt: {
     fontSize: 11,
-    color: '#D1FAE5',
     fontWeight: '600',
-  },
-  versionText: {
-    fontSize: 10,
-    color: '#64748B',
-    fontWeight: '500',
+    color: '#94A3B8',
     letterSpacing: 0.3,
   },
 });
