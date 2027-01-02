@@ -18,6 +18,12 @@ import Animated, {
   runOnJS
 } from 'react-native-reanimated';
 import { supabase } from '../services/supabase';
+import {
+  checkHasTransactionPin,
+  purgePlaintextPinCache,
+  setTransactionPinSecure,
+  verifyTransactionPinSecure,
+} from '../services/pinSecurity';
 
 const PIN_KEY = 'user_transaction_pin';
 
@@ -150,28 +156,12 @@ export default function SecurityModal({ visible, onClose, onSuccess, title = "Se
 
   const initModalSecurity = async () => {
     try {
-      let existingPin: string | null = await getSecurePin();
-      
-      // If PIN is not found locally, query Supabase profiles database
-      if (!existingPin) {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('transaction_pin')
-            .eq('id', user.id)
-            .maybeSingle();
-          if (profile?.transaction_pin) {
-            const fetchedPin = String(profile.transaction_pin);
-            existingPin = fetchedPin;
-            // Cache locally for offline and quick access securely
-            await saveSecurePin(fetchedPin);
-          }
-        }
-      }
-      
-      setSavedPin(existingPin);
-      const isNewUser = !existingPin;
+      // Wipe any legacy plaintext PIN left in AsyncStorage/localStorage
+      purgePlaintextPinCache().catch(() => {});
+
+      const hasServerPin = await checkHasTransactionPin();
+      setSavedPin(hasServerPin ? '****' : null);
+      const isNewUser = !hasServerPin;
       setIsCreating(isNewUser);
 
       // Check Biometric Telemetry
@@ -197,7 +187,7 @@ export default function SecurityModal({ visible, onClose, onSuccess, title = "Se
         // Automatically prompt for biometrics if not creating PIN
         if (!isNewUser) {
           setTimeout(() => {
-            promptBiometric(detectedType, existingPin);
+            promptBiometric(detectedType, 'BIOMETRIC_VERIFIED');
           }, 350);
         }
       } else {
@@ -335,23 +325,17 @@ export default function SecurityModal({ visible, onClose, onSuccess, title = "Se
       } else {
         if (inputPin === confirmPin.join('')) {
           try {
-            await saveSecurePin(inputPin);
-
-            // Sync with Supabase database profiles table
-            const { data: { user } } = await supabase.auth.getUser();
-            if (user) {
-              const { error: dbError } = await supabase
-                .from('profiles')
-                .update({ transaction_pin: inputPin })
-                .eq('id', user.id);
-              if (dbError) throw dbError;
+            // Hash & save PIN strictly server-side via bcrypt RPC (zero plaintext local cache)
+            const res = await setTransactionPinSecure(inputPin);
+            if (!res.success) {
+              throw new Error(res.error || 'Failed to save PIN');
             }
 
-            setSavedPin(inputPin);
+            setSavedPin('****');
             setIsCreating(false);
             handleAuthSuccess(inputPin);
-          } catch (e) {
-            Alert.alert("Error", "Failed to save PIN");
+          } catch (e: any) {
+            Alert.alert("Error", e?.message || "Failed to save PIN");
           }
         } else {
           Alert.alert("Error", "PINs do not match. Try again.");
@@ -360,32 +344,32 @@ export default function SecurityModal({ visible, onClose, onSuccess, title = "Se
         }
       }
     } else {
-      if (inputPin === savedPin) {
+      // Strictly verify PIN server-side via bcrypt RPC with 5-attempt / 15-minute server lockout
+      const result = await verifyTransactionPinSecure(inputPin);
+      if (result.valid) {
         AsyncStorage.removeItem('pin_failed_attempts').catch(() => {});
         AsyncStorage.removeItem('pin_locked_until').catch(() => {});
         handleAuthSuccess(inputPin);
       } else {
         triggerShake();
-        try {
-          const rawAttempts = await AsyncStorage.getItem('pin_failed_attempts');
-          const attempts = (Number(rawAttempts) || 0) + 1;
-          await AsyncStorage.setItem('pin_failed_attempts', String(attempts));
-
-          if (attempts >= 3) {
-            const lockUntil = Date.now() + 15 * 60 * 1000;
-            await AsyncStorage.setItem('pin_locked_until', String(lockUntil));
-            setRemainingLockSeconds(15 * 60);
-            Alert.alert(
-              "Security Lockout 🔒",
-              "Too many incorrect PIN attempts. For your account protection, transactions are locked for 15 minutes."
-            );
-          } else {
-            Alert.alert(
-              "Incorrect PIN",
-              `Invalid transaction PIN. You have ${3 - attempts} attempt(s) remaining before a 15-minute security lockout.`
-            );
-          }
-        } catch (_) {}
+        if (result.locked) {
+          const lockSecs = result.lockSeconds || 15 * 60;
+          const lockUntil = Date.now() + lockSecs * 1000;
+          await AsyncStorage.setItem('pin_locked_until', String(lockUntil)).catch(() => {});
+          setRemainingLockSeconds(lockSecs);
+          Alert.alert(
+            "Security Lockout 🔒",
+            result.error || "Too many incorrect PIN attempts. For your account protection, transactions are locked for 15 minutes."
+          );
+        } else {
+          const rem = result.remainingAttempts;
+          Alert.alert(
+            "Incorrect PIN",
+            typeof rem === 'number'
+              ? `Invalid transaction PIN. You have ${rem} attempt(s) remaining before a 15-minute security lockout.`
+              : (result.error || "Invalid transaction PIN.")
+          );
+        }
       }
     }
   };
