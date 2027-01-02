@@ -21,14 +21,25 @@ import Animated, {
   withSpring,
   withRepeat,
   withSequence,
+  withDelay,
+  interpolate,
   Easing,
 } from 'react-native-reanimated';
 import { supabase, processOAuthReturn } from '../services/supabase';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-const { width: SW } = Dimensions.get('window');
+const { width: SW, height: SH } = Dimensions.get('window');
 
 export type LuxuryTheme = 'sapphire' | 'emerald' | 'pearl';
+
+const GOLD_MOTES = [
+  { left: SW * 0.12, top: SH * 0.19, size: 4.5 },
+  { left: SW * 0.85, top: SH * 0.24, size: 5 },
+  { left: SW * 0.18, top: SH * 0.56, size: 3.8 },
+  { left: SW * 0.82, top: SH * 0.54, size: 4.6 },
+  { left: SW * 0.5, top: SH * 0.14, size: 3.5 },
+  { left: SW * 0.72, top: SH * 0.68, size: 4 },
+];
 
 const THEME_PALETTES: Record<
   LuxuryTheme,
@@ -40,7 +51,7 @@ const THEME_PALETTES: Record<
     sub: string;
     gold: string;
     goldBright: string;
-    cardBg: string;
+    cardBg: [string, string];
     cardBorder: string;
     pillBg: string;
     pillBorder: string;
@@ -48,40 +59,40 @@ const THEME_PALETTES: Record<
 > = {
   sapphire: {
     name: 'Royal Navy',
-    bg: ['#020717', '#07163E', '#030A21'],
+    bg: ['#020717', '#071742', '#030A21'],
     isDark: true,
     title: '#FFFFFF',
     sub: '#CBD5E1',
     gold: '#F5B82E',
     goldBright: '#FDE047',
-    cardBg: 'rgba(12, 26, 66, 0.62)',
-    cardBorder: 'rgba(245, 184, 46, 0.35)',
+    cardBg: ['rgba(16, 36, 92, 0.78)', 'rgba(5, 14, 42, 0.92)'],
+    cardBorder: 'rgba(253, 224, 71, 0.42)',
     pillBg: 'rgba(255, 255, 255, 0.08)',
-    pillBorder: 'rgba(245, 184, 46, 0.3)',
+    pillBorder: 'rgba(245, 184, 46, 0.32)',
   },
   emerald: {
     name: 'Royal Emerald',
-    bg: ['#021412', '#06332B', '#031A17'],
+    bg: ['#021412', '#06362E', '#031A17'],
     isDark: true,
     title: '#FFFFFF',
     sub: '#A7F3D0',
     gold: '#F5B82E',
     goldBright: '#FDE047',
-    cardBg: 'rgba(6, 51, 43, 0.58)',
-    cardBorder: 'rgba(245, 184, 46, 0.38)',
+    cardBg: ['rgba(10, 68, 56, 0.76)', 'rgba(3, 26, 23, 0.92)'],
+    cardBorder: 'rgba(253, 224, 71, 0.42)',
     pillBg: 'rgba(255, 255, 255, 0.08)',
-    pillBorder: 'rgba(245, 184, 46, 0.3)',
+    pillBorder: 'rgba(245, 184, 46, 0.32)',
   },
   pearl: {
     name: 'Ivory Pearl',
-    bg: ['#F8FAFC', '#EFF3FA', '#FFFFFF'],
+    bg: ['#F8FAFC', '#EDF2FA', '#FFFFFF'],
     isDark: false,
     title: '#041036',
     sub: '#475569',
     gold: '#D97706',
     goldBright: '#F5B82E',
-    cardBg: '#FFFFFF',
-    cardBorder: 'rgba(217, 119, 6, 0.28)',
+    cardBg: ['#FFFFFF', '#F1F5F9'],
+    cardBorder: 'rgba(217, 119, 6, 0.32)',
     pillBg: 'rgba(4, 16, 54, 0.06)',
     pillBorder: 'rgba(4, 16, 54, 0.12)',
   },
@@ -123,9 +134,14 @@ export default function SplashScreen() {
   const touchStartX = useRef(0);
   const touchStartY = useRef(0);
 
-  // Smooth 60fps animations
+  // 60 FPS True 3D Perspective & Shimmer Shared Values
   const floatY = useSharedValue(0);
+  const tilt3D = useSharedValue(0);
+  const cardShimmerX = useSharedValue(-220);
+  const ctaShimmerX = useSharedValue(-160);
+  const moteBreath = useSharedValue(0);
   const slideX = useSharedValue(0);
+  const slideRotY = useSharedValue(0);
   const slideOpacity = useSharedValue(1);
   const slideScale = useSharedValue(1);
 
@@ -136,10 +152,51 @@ export default function SplashScreen() {
   };
 
   useEffect(() => {
+    // 3D Zero-Gravity Levitation
     floatY.value = withRepeat(
       withSequence(
-        withTiming(-8, { duration: 2400, easing: Easing.inOut(Easing.sin) }),
+        withTiming(-10, { duration: 2400, easing: Easing.inOut(Easing.sin) }),
         withTiming(2, { duration: 2400, easing: Easing.inOut(Easing.sin) })
+      ),
+      -1,
+      true
+    );
+
+    // Subtle 3D Spatial Tilt Breathing (-3.5deg <-> +3.5deg)
+    tilt3D.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 3000, easing: Easing.inOut(Easing.sin) }),
+        withTiming(-1, { duration: 3000, easing: Easing.inOut(Easing.sin) })
+      ),
+      -1,
+      true
+    );
+
+    // Periodic Liquid-Gold Shimmer Sweep across 3D Hero Card
+    cardShimmerX.value = withRepeat(
+      withSequence(
+        withDelay(900, withTiming(380, { duration: 1350, easing: Easing.inOut(Easing.cubic) })),
+        withDelay(2400, withTiming(-220, { duration: 0 }))
+      ),
+      -1,
+      false
+    );
+
+    // Periodic Shimmer Sweep across 24K Gold CTA Button
+    ctaShimmerX.value = withRepeat(
+      withSequence(
+        withDelay(1500, withTiming(420, { duration: 1100, easing: Easing.inOut(Easing.quad) })),
+        withDelay(2600, withTiming(-160, { duration: 0 }))
+      ),
+      -1,
+      false
+    );
+
+    // Ambient Gold Light Motes
+    moteBreath.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 2400, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0, { duration: 2400, easing: Easing.inOut(Easing.sin) })
       ),
       -1,
       true
@@ -167,23 +224,59 @@ export default function SplashScreen() {
     };
   }, []);
 
+  // Crisp 3D Perspective Slide Flip-In Transition
   useEffect(() => {
-    slideOpacity.value = 0.2;
-    slideX.value = slideDir === 'forward' ? 32 : -32;
-    slideScale.value = 0.96;
+    const dir = slideDir === 'forward' ? 1 : -1;
+    slideOpacity.value = 0.25;
+    slideX.value = dir * 38;
+    slideRotY.value = dir * 12;
+    slideScale.value = 0.94;
 
-    slideOpacity.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.cubic) });
-    slideX.value = withSpring(0, { damping: 18, stiffness: 170 });
-    slideScale.value = withSpring(1, { damping: 18, stiffness: 170 });
+    slideOpacity.value = withTiming(1, { duration: 280, easing: Easing.out(Easing.cubic) });
+    slideX.value = withSpring(0, { damping: 17, stiffness: 165 });
+    slideRotY.value = withSpring(0, { damping: 16, stiffness: 140 });
+    slideScale.value = withSpring(1, { damping: 17, stiffness: 165 });
   }, [pageIdx, slideDir]);
 
-  const floatStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: floatY.value }],
+  const card3DStyle = useAnimatedStyle(() => ({
+    transform: [
+      { perspective: 950 },
+      { translateY: floatY.value },
+      { rotateY: `${tilt3D.value * 4.2}deg` },
+      { rotateX: `${tilt3D.value * -2.2}deg` },
+    ],
   }));
+
+  const groundShadowStyle = useAnimatedStyle(() => {
+    const sc = interpolate(floatY.value, [-10, 2], [0.76, 1.04]);
+    const op = interpolate(floatY.value, [-10, 2], [0.16, 0.38]);
+    return {
+      opacity: op,
+      transform: [{ scaleX: sc }],
+    };
+  });
 
   const slideAnimStyle = useAnimatedStyle(() => ({
     opacity: slideOpacity.value,
-    transform: [{ translateX: slideX.value }, { scale: slideScale.value }],
+    transform: [
+      { perspective: 1000 },
+      { translateX: slideX.value },
+      { rotateY: `${slideRotY.value}deg` },
+      { scale: slideScale.value },
+    ],
+  }));
+
+  const cardShimmerStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: cardShimmerX.value }, { rotate: '22deg' }],
+  }));
+
+  const ctaShimmerStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: ctaShimmerX.value }, { rotate: '22deg' }],
+  }));
+
+  const moteStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(moteBreath.value, [0, 1], [0.18, 0.65]),
+    transform: [{ translateY: interpolate(moteBreath.value, [0, 1], [0, -10]) }],
   }));
 
   const isValidSlideUrl = (url: any): string | null => {
@@ -356,26 +449,52 @@ export default function SplashScreen() {
 
       <LinearGradient colors={T.bg} locations={[0, 0.5, 1]} style={StyleSheet.absoluteFillObject} />
 
-      {/* Subtle Ambient Gold Aura */}
-      <View pointerEvents="none" style={[st.ambientAura, { backgroundColor: T.isDark ? 'rgba(245,184,46,0.08)' : 'rgba(245,184,46,0.12)' }]} />
+      {/* Warm Subtle Gold Backlight Aura */}
+      <View
+        pointerEvents="none"
+        style={[
+          st.ambientAura,
+          { backgroundColor: T.isDark ? 'rgba(245,184,46,0.09)' : 'rgba(245,184,46,0.12)' },
+        ]}
+      />
+
+      {/* Subtle Floating 24K Gold Bokeh Motes */}
+      {T.isDark &&
+        GOLD_MOTES.map((m, idx) => (
+          <Animated.View
+            key={idx}
+            pointerEvents="none"
+            style={[
+              st.goldMote,
+              {
+                left: m.left,
+                top: m.top,
+                width: m.size,
+                height: m.size,
+                borderRadius: m.size / 2,
+              },
+              moteStyle,
+            ]}
+          />
+        ))}
 
       {/* 1. CLEAN EXECUTIVE TOP BAR */}
       <View style={[st.topBar, { paddingTop: Math.max(insets.top, Platform.OS === 'android' ? 30 : 48) + 8 }]}>
         <View style={st.brandRow}>
-          <View style={[st.miniCrest, { borderColor: T.gold }]}>
-            <Image
-              source={adminLogoUrl ? { uri: adminLogoUrl } : require('../assets/images/logo.png')}
-              style={st.miniLogo}
-              resizeMode="contain"
-            />
-          </View>
-          <View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <Text style={[st.brandName, { color: T.title }]}>ABU MAFHAL</Text>
-              <View style={[st.brandSubBadge, { backgroundColor: T.gold }]}>
-                <Text style={st.brandSubTxt}>SUB</Text>
-              </View>
+          <LinearGradient colors={['#FEF08A', '#F5B82E', '#B45309']} style={st.miniCrestBezel}>
+            <View style={st.miniCrestInner}>
+              <Image
+                source={adminLogoUrl ? { uri: adminLogoUrl } : require('../assets/images/logo.png')}
+                style={st.miniLogo}
+                resizeMode="contain"
+              />
             </View>
+          </LinearGradient>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text style={[st.brandName, { color: T.title }]}>ABU MAFHAL</Text>
+            <LinearGradient colors={['#FEF08A', '#F5B82E']} style={st.brandSubBadge}>
+              <Text style={st.brandSubTxt}>SUB</Text>
+            </LinearGradient>
           </View>
         </View>
 
@@ -400,11 +519,49 @@ export default function SplashScreen() {
         </View>
       </View>
 
-      {/* 2. UNCLUTTERED 3D HERO STAGE */}
+      {/* 2. TRUE 3D PERSPECTIVE LUXURY HERO STAGE */}
       <Animated.View style={[st.stageContainer, slideAnimStyle]}>
-        <Animated.View style={[st.heroFrame, { backgroundColor: T.cardBg, borderColor: T.cardBorder }, floatStyle]}>
-          <Image source={heroSource} style={st.heroImg} resizeMode="contain" />
-        </Animated.View>
+        <View style={st.hero3DCluster}>
+          <Animated.View style={[st.heroOuterBevel, card3DStyle]}>
+            <LinearGradient
+              colors={T.isDark ? ['#FEF08A', '#F5B82E', '#78350F', '#F5B82E'] : ['#FDE047', '#D97706', '#F5B82E']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={st.heroGoldRim}
+            >
+              <LinearGradient
+                colors={T.cardBg}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={st.heroGlassCard}
+              >
+                {/* Top Curved Specular Glass Sheen */}
+                <LinearGradient
+                  colors={['rgba(255,255,255,0.16)', 'rgba(255,255,255,0)']}
+                  start={{ x: 0.5, y: 0 }}
+                  end={{ x: 0.5, y: 1 }}
+                  pointerEvents="none"
+                  style={st.topGlassGloss}
+                />
+
+                {/* Animated Liquid-Gold Shimmer Sweep */}
+                <Animated.View pointerEvents="none" style={[st.cardShimmer, cardShimmerStyle]} />
+
+                <Image source={heroSource} style={st.heroImg} resizeMode="contain" />
+              </LinearGradient>
+            </LinearGradient>
+          </Animated.View>
+
+          {/* Dynamic 3D Ground Shadow synced with levitation */}
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              st.groundShadow,
+              { backgroundColor: T.isDark ? '#F5B82E' : '#041036' },
+              groundShadowStyle,
+            ]}
+          />
+        </View>
 
         {/* Crisp Editorial Copy */}
         <View style={st.copyBlock}>
@@ -419,9 +576,8 @@ export default function SplashScreen() {
         </View>
       </Animated.View>
 
-      {/* 3. REFINED BOTTOM NAVIGATION DOCK */}
+      {/* 3. REFINED BOTTOM DOCK */}
       <View style={[st.bottomDock, { paddingBottom: Math.max(insets.bottom, 20) + 12 }]}>
-        {/* Minimalist Expanding Gold Dots */}
         <View style={st.dotsRow}>
           {SLIDES.map((_, idx) => {
             const active = idx === pageIdx;
@@ -439,7 +595,7 @@ export default function SplashScreen() {
                   style={[
                     st.dot,
                     {
-                      width: active ? 28 : 8,
+                      width: active ? 30 : 8,
                       backgroundColor: active ? T.gold : T.isDark ? 'rgba(255,255,255,0.22)' : 'rgba(4,16,54,0.18)',
                     },
                   ]}
@@ -449,14 +605,15 @@ export default function SplashScreen() {
           })}
         </View>
 
-        {/* Primary 24K Liquid Gold CTA */}
+        {/* Shimmering 24K Liquid Gold Primary CTA */}
         <TouchableOpacity onPress={goNext} activeOpacity={0.88} style={st.primaryCtaWrap}>
           <LinearGradient
-            colors={['#FDE047', '#F5B82E', '#D97706']}
+            colors={['#FEF08A', '#F5B82E', '#D97706']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={st.primaryCta}
           >
+            <Animated.View pointerEvents="none" style={[st.ctaShimmer, ctaShimmerStyle]} />
             <Text style={st.primaryCtaTxt}>
               {pageIdx < SLIDES.length - 1
                 ? 'Continue'
@@ -468,7 +625,6 @@ export default function SplashScreen() {
           </LinearGradient>
         </TouchableOpacity>
 
-        {/* Clean Secondary Sign In Action */}
         <TouchableOpacity onPress={handleSignIn} activeOpacity={0.75} style={st.secondaryRow}>
           <Text style={[st.secondaryMuted, { color: T.sub }]}>Already have an account? </Text>
           <Text style={[st.secondaryAction, { color: T.gold }]}>Sign In</Text>
@@ -485,11 +641,19 @@ const st = StyleSheet.create({
   },
   ambientAura: {
     position: 'absolute',
-    width: Math.min(SW * 0.95, 380),
-    height: Math.min(SW * 0.95, 380),
+    width: Math.min(SW * 0.96, 390),
+    height: Math.min(SW * 0.96, 390),
     borderRadius: 200,
-    top: '18%',
+    top: '16%',
     alignSelf: 'center',
+  },
+  goldMote: {
+    position: 'absolute',
+    backgroundColor: '#FDE047',
+    shadowColor: '#FDE047',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.9,
+    shadowRadius: 6,
   },
   topBar: {
     flexDirection: 'row',
@@ -502,11 +666,18 @@ const st = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  miniCrest: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: 1.6,
+  miniCrestBezel: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    padding: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniCrestInner: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 18,
     backgroundColor: '#050F2B',
     alignItems: 'center',
     justifyContent: 'center',
@@ -519,10 +690,10 @@ const st = StyleSheet.create({
   brandName: {
     fontSize: 15,
     fontWeight: '900',
-    letterSpacing: 0.9,
+    letterSpacing: 1,
   },
   brandSubBadge: {
-    paddingHorizontal: 6,
+    paddingHorizontal: 6.5,
     paddingVertical: 1.5,
     borderRadius: 6,
   },
@@ -530,7 +701,7 @@ const st = StyleSheet.create({
     fontSize: 9.5,
     fontWeight: '900',
     color: '#041036',
-    letterSpacing: 0.6,
+    letterSpacing: 0.7,
   },
   topActions: {
     flexDirection: 'row',
@@ -563,24 +734,59 @@ const st = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 24,
   },
-  heroFrame: {
-    width: Math.min(SW - 52, 320),
-    height: Math.min(SW - 72, 286),
+  hero3DCluster: {
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  heroOuterBevel: {
+    width: Math.min(SW - 56, 316),
+    height: Math.min(SW - 76, 282),
+    borderRadius: 34,
+    shadowColor: '#F5B82E',
+    shadowOffset: { width: 0, height: 18 },
+    shadowOpacity: 0.28,
+    shadowRadius: 28,
+    elevation: 14,
+  },
+  heroGoldRim: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 34,
+    padding: 2,
+  },
+  heroGlassCard: {
+    flex: 1,
     borderRadius: 32,
-    borderWidth: 1.2,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 18,
-    marginBottom: 28,
-    shadowColor: '#041036',
-    shadowOffset: { width: 0, height: 14 },
-    shadowOpacity: 0.28,
-    shadowRadius: 24,
-    elevation: 10,
+    overflow: 'hidden',
+  },
+  topGlassGloss: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '44%',
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+  },
+  cardShimmer: {
+    position: 'absolute',
+    top: -40,
+    bottom: -40,
+    width: 68,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
   },
   heroImg: {
     width: '100%',
     height: '100%',
+  },
+  groundShadow: {
+    width: Math.min(SW * 0.52, 190),
+    height: 11,
+    borderRadius: 10,
+    marginTop: 14,
   },
   copyBlock: {
     alignItems: 'center',
@@ -593,15 +799,15 @@ const st = StyleSheet.create({
     marginBottom: 10,
   },
   eyebrowLine: {
-    width: 18,
+    width: 20,
     height: 1.5,
     borderRadius: 1,
-    opacity: 0.75,
+    opacity: 0.8,
   },
   eyebrowTxt: {
     fontSize: 10.5,
     fontWeight: '900',
-    letterSpacing: 2,
+    letterSpacing: 2.2,
   },
   headline: {
     fontSize: 28,
@@ -616,7 +822,7 @@ const st = StyleSheet.create({
     lineHeight: 21,
     textAlign: 'center',
     fontWeight: '500',
-    maxWidth: 310,
+    maxWidth: 312,
   },
   bottomDock: {
     paddingHorizontal: 24,
@@ -638,10 +844,10 @@ const st = StyleSheet.create({
     borderRadius: 18,
     overflow: 'hidden',
     shadowColor: '#F5B82E',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.32,
-    shadowRadius: 16,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.36,
+    shadowRadius: 18,
+    elevation: 10,
   },
   primaryCta: {
     height: 54,
@@ -649,6 +855,14 @@ const st = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+    overflow: 'hidden',
+  },
+  ctaShimmer: {
+    position: 'absolute',
+    top: -20,
+    bottom: -20,
+    width: 54,
+    backgroundColor: 'rgba(255, 255, 255, 0.32)',
   },
   primaryCtaTxt: {
     fontSize: 15.5,
